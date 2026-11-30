@@ -1,0 +1,132 @@
+// Projet = une composition de modules (caissons) positionnés dans la pièce, avec réglages par pièce.
+import { TYPOLOGIES, POSE_Y, genererCaisson } from './caisson.js';
+
+export function nouveauProjet() {
+  return {
+    modules: [],
+    compteur: 0,
+    cartouche: {
+      societe: 'Atelier Paramétrique', projet: 'Cuisine', client: '', designation: 'Implantation et élévations',
+      numero: 'PL-001', indice: 'A', dessine: 'M.', verifie: '', date: new Date().toLocaleDateString('fr-FR'),
+    },
+  };
+}
+
+export function ajouterModule(projet, typo, pres) {
+  const t = TYPOLOGIES[typo];
+  projet.compteur++;
+  const m = {
+    id: 'M' + projet.compteur, typo, params: { ...t.defauts },
+    position: [0, POSE_Y[typo] || 0, 0], surcharges: {},
+  };
+  // Placement : à droite du dernier module de même hauteur de pose, alignés au dos.
+  const memes = projet.modules.filter((x) => (POSE_Y[x.typo] || 0) === (POSE_Y[typo] || 0));
+  if (memes.length) {
+    const droite = Math.max(...memes.map((x) => x.position[0] + x.params.largeur / 2));
+    m.position[0] = droite + m.params.largeur / 2;
+  }
+  m.position[2] = m.params.profondeur / 2; // dos contre le mur (z = 0)
+  projet.modules.push(m);
+  return m;
+}
+
+export function dupliquer(projet, id) {
+  const src = projet.modules.find((m) => m.id === id);
+  projet.compteur++;
+  const m = JSON.parse(JSON.stringify(src));
+  m.id = 'M' + projet.compteur;
+  const droite = Math.max(...projet.modules.filter((x) => Math.abs(x.position[1] - src.position[1]) < 1)
+    .map((x) => x.position[0] + x.params.largeur / 2));
+  m.position[0] = droite + m.params.largeur / 2;
+  projet.modules.push(m);
+  return m;
+}
+
+export function superposer(projet, id) {
+  const src = projet.modules.find((m) => m.id === id);
+  const enc = genererModule(src).encombrement;
+  projet.compteur++;
+  const m = JSON.parse(JSON.stringify(src));
+  m.id = 'M' + projet.compteur;
+  m.params.pieds = false;
+  m.params.plan = false;
+  m.position[1] = src.position[1] + enc.hauteur;
+  projet.modules.push(m);
+  return m;
+}
+
+export function supprimer(projet, id) {
+  projet.modules = projet.modules.filter((m) => m.id !== id);
+}
+
+// Applique les réglages faits pièce par pièce (matériau, chants, sens du fil).
+function appliquerSurcharges(pan, s) {
+  if (!s) return pan;
+  const p = { ...pan, chants: { ...pan.chants } };
+  if (s.materiau) p.materiau = s.materiau;
+  if (s.chants) Object.assign(p.chants, s.chants);
+  if (s.filTourne) {
+    [p.longueur, p.largeur] = [p.largeur, p.longueur];
+    p.chants = { L1: p.chants.l1, L2: p.chants.l2, l1: p.chants.L1, l2: p.chants.L2 };
+    const axes = ['x', 'y', 'z'];
+    const iEp = p.taille.indexOf(Math.min(...p.taille));
+    const plan = [0, 1, 2].filter((i) => i !== iEp).map((i) => axes[i]);
+    p.axeFil = plan.find((a) => a !== p.axeFil);
+    p.fil = true;
+  }
+  p.surcharge = true;
+  return p;
+}
+
+export function genererModule(m) {
+  const t = TYPOLOGIES[m.typo];
+  const res = genererCaisson({ ...m.params, __typo: m.typo }, `${m.id} · ${t.nom} ${m.params.largeur}`);
+  res.panneaux = res.panneaux.map((p) => appliquerSurcharges(p, m.surcharges[p.id]));
+  return res;
+}
+
+// Tous les panneaux et objets du projet, en coordonnées « pièce » (mm).
+export function aplatir(projet) {
+  const panneaux = [], objets = [], quinc = [], modules = [];
+  for (const m of projet.modules) {
+    const g = genererModule(m);
+    const [ox, oy, oz] = m.position;
+    modules.push({ module: m, gen: g });
+    for (const p of g.panneaux) panneaux.push({ ...p, moduleId: m.id, meuble: g.nomMeuble, monde: [p.centre[0] + ox, p.centre[1] + oy, p.centre[2] + oz] });
+    for (const o of g.objets3d) objets.push({ ...o, moduleId: m.id, monde: [o.position[0] + ox, o.position[1] + oy, o.position[2] + oz] });
+    for (const q of g.quinc) quinc.push({ ...q, moduleId: m.id });
+  }
+  return { panneaux, objets, quinc, modules };
+}
+
+// Boîte englobante d'un module en coordonnées pièce.
+export function boiteModule(m, gen) {
+  const e = gen.encombrement;
+  const [ox, oy, oz] = m.position;
+  return { x0: ox - e.largeur / 2, x1: ox + e.largeur / 2, y0: oy, y1: oy + e.hauteur, z0: oz + e.zArriere, z1: oz + e.zAvant };
+}
+
+// Aimantation : colle le module aux voisins (côte à côte, dessus, alignement du dos) si proche.
+export function aimanter(projet, id, pos, seuil = 40) {
+  const m = projet.modules.find((x) => x.id === id);
+  const w = m.params.largeur;
+  let [x, y, z] = pos;
+  let meilleurX = null, meilleurY = null;
+  for (const o of projet.modules) {
+    if (o.id === id) continue;
+    const g = genererModule(o).encombrement;
+    const ow = o.params.largeur;
+    for (const cand of [o.position[0] + ow / 2 + w / 2, o.position[0] - ow / 2 - w / 2, o.position[0]]) {
+      if (Math.abs(cand - x) < seuil && (meilleurX === null || Math.abs(cand - x) < Math.abs(meilleurX - x))) meilleurX = cand;
+    }
+    for (const cand of [o.position[1] + g.hauteur, o.position[1]]) {
+      if (Math.abs(cand - y) < seuil && (meilleurY === null || Math.abs(cand - y) < Math.abs(meilleurY - y))) meilleurY = cand;
+    }
+  }
+  if (meilleurX !== null) x = meilleurX;
+  if (meilleurY !== null) y = meilleurY;
+  if (Math.abs(y) < seuil) y = 0;
+  const zMur = m.params.profondeur / 2 + (m.params.fond === 'visse' ? 8 : 0);
+  if (Math.abs(z - zMur) < seuil) z = zMur;
+  return [Math.round(x), Math.round(y), Math.round(z)];
+}

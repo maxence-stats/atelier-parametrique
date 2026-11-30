@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atelier Paramétrique</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="src/style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header class="barre">
+    <div class="gauche">
+      <div class="marque"><span class="logo">▣</span> Atelier Paramétrique <span class="version">V2</span></div>
+      <nav class="menus">
+        <details class="menu">
+          <summary>Ajouter</summary>
+          <div class="liste" id="menu-ajouter"></div>
+        </details>
+        <details class="menu">
+          <summary>Affichage</summary>
+          <div class="liste" id="menu-affichage"></div>
+        </details>
+        <details class="menu">
+          <summary>Fichier</summary>
+          <div class="liste">
+            <button data-action="excel">Fiche de débit (Excel / Google Sheets)</button>
+            <button data-action="csv">Fiche de débit (CSV optimiseur)</button>
+            <button data-action="image">Image 3D (PNG)</button>
+            <hr>
+            <button data-action="sauver">Enregistrer le projet (.json)</button>
+            <button data-action="ouvrir">Ouvrir un projet…</button>
+            <button data-action="nouveau">Nouveau projet</button>
+          </div>
+        </details>
+      </nav>
+    </div>
+    <div class="onglets">
+      <button class="onglet actif" data-onglet="3d">Modèle 3D</button>
+      <button class="onglet" data-onglet="plans">Plans</button>
+    </div>
+    <div class="actions">
+      <button id="btn-deplacer" class="btn" title="Déplacer le meuble sélectionné avec les flèches (aimantation aux voisins)">✥ Déplacer</button>
+      <button id="btn-hd" class="btn">Rendu HD</button>
+    </div>
+  </header>
+
+  <main class="espace" id="espace">
+    <aside class="panneau-gauche" id="panneau">
+      <div id="inspecteur"></div>
+      <div id="panneau-plans" hidden></div>
+    </aside>
+    <button id="replier" class="replier" title="Replier le panneau">‹</button>
+
+    <section class="vue" id="vue-3d">
+      <div id="canvas-3d"></div>
+      <div class="vue-outils">
+        <label>Vue éclatée <input id="eclate" type="range" min="0" max="1" step="0.01" value="0"></label>
+        <span class="sep"></span>
+        <button class="btn-mini" id="btn-recadrer" title="Recadrer la vue">⤢ Recadrer</button>
+      </div>
+      <div id="resume" class="resume"></div>
+      <div id="aide" class="aide">Clic sur une pièce : la sélectionner · Clic dans le vide : désélectionner · Molette : zoom · Clic droit : panoramique</div>
+    </section>
+
+    <section class="vue vue-plans" id="vue-plans" hidden>
+      <div class="feuille-wrap"><div id="feuille"></div></div>
+    </section>
+  </main>
+  <input type="file" id="fichier" accept=".json" hidden>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

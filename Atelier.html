@@ -1,0 +1,2080 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atelier Paramétrique</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+:root {
+  --fond: #eceae6;
+  --surface: #f8f7f5;
+  --ligne: #d8d4cd;
+  --texte: #24221f;
+  --texte-2: #6d685f;
+  --accent: #b5652d;
+  --accent-doux: #f3e3d6;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: 'Inter', system-ui, sans-serif; font-size: 13px; color: var(--texte); background: var(--fond);
+  display: flex; flex-direction: column;
+}
+button { font: inherit; }
+
+/* ---------- Barre */
+.barre {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px;
+  padding: 8px 14px; background: var(--surface); border-bottom: 1px solid var(--ligne); position: relative; z-index: 20;
+}
+.barre .gauche { display: flex; align-items: center; gap: 18px; }
+.marque { font-weight: 600; font-size: 15px; white-space: nowrap; }
+.logo { color: var(--accent); margin-right: 4px; }
+.version { font-family: var(--mono); font-size: 11px; color: var(--texte-2); margin-left: 6px; }
+.menus { display: flex; gap: 2px; }
+.menu { position: relative; }
+.menu summary {
+  list-style: none; cursor: pointer; padding: 6px 10px; border-radius: 6px; font-weight: 500;
+}
+.menu summary::-webkit-details-marker { display: none; }
+.menu summary::after { content: ' ▾'; color: var(--texte-2); font-size: 10px; }
+.menu[open] summary, .menu summary:hover { background: #ece8e2; }
+.menu .liste {
+  position: absolute; top: calc(100% + 4px); left: 0; min-width: 270px; background: white; border: 1px solid var(--ligne);
+  border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 6px; display: flex; flex-direction: column;
+}
+.menu .liste button, .menu .liste label {
+  display: flex; align-items: center; gap: 8px; text-align: left; background: none; border: 0; padding: 7px 10px; border-radius: 6px; cursor: pointer;
+}
+.menu .liste button:hover, .menu .liste label:hover { background: var(--accent-doux); }
+.menu .liste hr { border: 0; border-top: 1px solid var(--ligne); margin: 4px 2px; }
+.menu .liste small { color: var(--texte-2); margin-left: auto; font-size: 11px; }
+.menu .liste input { accent-color: var(--accent); }
+.onglets { display: flex; background: #e6e2dc; border-radius: 8px; padding: 3px; }
+.onglet { border: 0; background: none; padding: 6px 16px; border-radius: 6px; cursor: pointer; font-weight: 500; color: var(--texte-2); }
+.onglet.actif { background: white; color: var(--texte); box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+.actions { display: flex; gap: 8px; justify-content: flex-end; }
+.btn {
+  font-weight: 500; padding: 7px 12px; border-radius: 6px; border: 1px solid var(--ligne); background: white; color: var(--texte); cursor: pointer;
+}
+.btn:hover { border-color: var(--accent); }
+.btn.actif { background: var(--texte); color: white; border-color: var(--texte); }
+.btn-plein { background: var(--accent); color: white; border-color: var(--accent); }
+.btn-mini { border: 1px solid var(--ligne); background: white; border-radius: 5px; padding: 3px 8px; cursor: pointer; font-size: 12px; }
+.btn-mini:hover { border-color: var(--accent); }
+.btn-mini.danger:hover { border-color: #b33; color: #b33; }
+
+/* ---------- Espace */
+.espace { flex: 1; display: grid; grid-template-columns: 330px 1fr; min-height: 0; position: relative; }
+.espace.replie { grid-template-columns: 0 1fr; }
+.espace.replie .panneau-gauche { display: none; }
+.replier {
+  position: absolute; z-index: 5; top: 12px; left: 330px; transform: translateX(-50%); width: 22px; height: 40px;
+  border: 1px solid var(--ligne); background: white; border-radius: 6px; cursor: pointer; color: var(--texte-2);
+}
+.espace.replie .replier { left: 12px; transform: none; }
+.panneau-gauche { background: var(--surface); overflow-y: auto; padding: 14px 16px 40px; border-right: 1px solid var(--ligne); }
+h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--texte-2); margin: 0 0 8px; font-weight: 600; }
+select, input[type=number], input[type=text] {
+  font: inherit; width: 100%; padding: 6px 8px; border: 1px solid var(--ligne); border-radius: 6px; background: white;
+}
+.carte { background: white; border: 1px solid var(--ligne); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+.carte.piece { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-doux); }
+.carte-titre { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.carte-titre b { font-size: 14px; }
+.ligne-btn { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+.modules { display: flex; flex-direction: column; gap: 4px; }
+.mod {
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; border: 1px solid transparent;
+}
+.mod:hover { background: #f3f0eb; }
+.mod.actif { background: var(--accent-doux); border-color: #e6c9b2; }
+.mod .pastille { font-family: var(--mono); font-size: 11px; background: var(--texte); color: white; border-radius: 4px; padding: 1px 5px; }
+.mod .dim { margin-left: auto; color: var(--texte-2); font-family: var(--mono); font-size: 11px; }
+
+details.groupe { border-top: 1px solid #eeeae4; padding: 6px 0; }
+details.groupe summary { cursor: pointer; font-weight: 600; font-size: 12px; padding: 4px 0; list-style: none; display: flex; justify-content: space-between; }
+details.groupe summary::-webkit-details-marker { display: none; }
+details.groupe summary::after { content: '+'; color: var(--texte-2); }
+details.groupe[open] summary::after { content: '–'; }
+.champ { display: grid; grid-template-columns: 1fr 160px; align-items: center; gap: 8px; margin: 6px 0; }
+.champ .unite { position: relative; }
+.champ .unite input { padding-right: 30px; }
+.champ .unite span { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); color: var(--texte-2); font-size: 11px; }
+.champ-case { display: flex; align-items: center; gap: 8px; margin: 8px 0; cursor: pointer; }
+.champ-case input { accent-color: var(--accent); width: 15px; height: 15px; }
+.trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.trio label { font-size: 11px; color: var(--texte-2); }
+
+.biblio { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.biblio .fam { font-size: 10.5px; color: var(--texte-2); margin-bottom: 3px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.swatch {
+  width: 30px; height: 30px; border-radius: 6px; border: 2px solid white; box-shadow: 0 0 0 1px var(--ligne); cursor: pointer; position: relative;
+}
+.swatch.bois { background-image: repeating-linear-gradient(90deg, rgba(0,0,0,.08) 0 2px, transparent 2px 5px); }
+.swatch.actif { box-shadow: 0 0 0 2px var(--accent); }
+.swatch:hover { transform: scale(1.08); }
+.note { font-size: 11px; color: var(--texte-2); line-height: 1.45; }
+
+/* ---------- Vue 3D */
+.vue { position: relative; min-width: 0; }
+#canvas-3d { position: absolute; inset: 0; }
+.vue-outils {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: 12px; display: flex; gap: 12px; align-items: center;
+  background: rgba(248,247,245,.94); border: 1px solid var(--ligne); border-radius: 8px; padding: 7px 12px;
+}
+.vue-outils label { display: flex; align-items: center; gap: 6px; }
+.vue-outils input[type=range] { accent-color: var(--accent); width: 130px; }
+.sep { width: 1px; height: 18px; background: var(--ligne); }
+.resume {
+  position: absolute; right: 12px; top: 12px; background: rgba(248,247,245,.94);
+  border: 1px solid var(--ligne); border-radius: 8px; padding: 8px 12px; font-family: var(--mono); font-size: 12px; line-height: 1.6;
+}
+.aide { position: absolute; left: 12px; top: 12px; font-size: 11px; color: var(--texte-2); background: rgba(248,247,245,.8); padding: 4px 8px; border-radius: 6px; }
+.espace:not(.replie) .aide { left: 24px; }
+.cote-label { font-family: var(--mono); font-size: 11px; background: var(--texte); color: white; padding: 1px 5px; border-radius: 3px; pointer-events: none; }
+
+/* ---------- Plans */
+.vue-plans { background: #d9d5cf; overflow: auto; }
+.feuille-wrap { padding: 24px; display: flex; justify-content: center; }
+#feuille svg { width: min(100%, 1400px); height: auto; background: white; box-shadow: 0 6px 30px rgba(0,0,0,.18); }
+
+@media print {
+  @page { size: A3 landscape; margin: 0; }
+  body { background: white; display: block; }
+  .barre, .panneau-gauche, .replier, #vue-3d { display: none !important; }
+  .espace { display: block; }
+  .vue-plans { background: white; overflow: visible; }
+  .feuille-wrap { padding: 0; }
+  #feuille svg { width: 420mm; height: 297mm; box-shadow: none; }
+}
+</style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header class="barre">
+    <div class="gauche">
+      <div class="marque"><span class="logo">▣</span> Atelier Paramétrique <span class="version">V2</span></div>
+      <nav class="menus">
+        <details class="menu">
+          <summary>Ajouter</summary>
+          <div class="liste" id="menu-ajouter"></div>
+        </details>
+        <details class="menu">
+          <summary>Affichage</summary>
+          <div class="liste" id="menu-affichage"></div>
+        </details>
+        <details class="menu">
+          <summary>Fichier</summary>
+          <div class="liste">
+            <button data-action="excel">Fiche de débit (Excel / Google Sheets)</button>
+            <button data-action="csv">Fiche de débit (CSV optimiseur)</button>
+            <button data-action="image">Image 3D (PNG)</button>
+            <hr>
+            <button data-action="sauver">Enregistrer le projet (.json)</button>
+            <button data-action="ouvrir">Ouvrir un projet…</button>
+            <button data-action="nouveau">Nouveau projet</button>
+          </div>
+        </details>
+      </nav>
+    </div>
+    <div class="onglets">
+      <button class="onglet actif" data-onglet="3d">Modèle 3D</button>
+      <button class="onglet" data-onglet="plans">Plans</button>
+    </div>
+    <div class="actions">
+      <button id="btn-deplacer" class="btn" title="Déplacer le meuble sélectionné avec les flèches (aimantation aux voisins)">✥ Déplacer</button>
+      <button id="btn-hd" class="btn">Rendu HD</button>
+    </div>
+  </header>
+
+  <main class="espace" id="espace">
+    <aside class="panneau-gauche" id="panneau">
+      <div id="inspecteur"></div>
+      <div id="panneau-plans" hidden></div>
+    </aside>
+    <button id="replier" class="replier" title="Replier le panneau">‹</button>
+
+    <section class="vue" id="vue-3d">
+      <div id="canvas-3d"></div>
+      <div class="vue-outils">
+        <label>Vue éclatée <input id="eclate" type="range" min="0" max="1" step="0.01" value="0"></label>
+        <span class="sep"></span>
+        <button class="btn-mini" id="btn-recadrer" title="Recadrer la vue">⤢ Recadrer</button>
+      </div>
+      <div id="resume" class="resume"></div>
+      <div id="aide" class="aide">Clic sur une pièce : la sélectionner · Clic dans le vide : désélectionner · Molette : zoom · Clic droit : panoramique</div>
+    </section>
+
+    <section class="vue vue-plans" id="vue-plans" hidden>
+      <div class="feuille-wrap"><div id="feuille"></div></div>
+    </section>
+  </main>
+  <input type="file" id="fichier" accept=".json" hidden>
+  <script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// Bibliothèque de matériaux. Densités moyennes indicatives (kg/m³) et formats de panneaux bruts (mm), à ajuster selon fournisseur.
+// aspect : melamine | bois | laque | metal. Pour « bois », essence = palette de texture procédurale.
+const MATERIAUX = {
+  // Mélaminés
+  'agglo-blanc':   { famille: 'Mélaminés', nom: 'Mélaminé blanc',        densite: 650, aspect: 'melamine', couleur: '#eeece7', format: [2800, 2070] },
+  'agglo-gris':    { famille: 'Mélaminés', nom: 'Mélaminé gris perle',   densite: 650, aspect: 'melamine', couleur: '#c9c7c2', format: [2800, 2070] },
+  'agglo-anthra':  { famille: 'Mélaminés', nom: 'Mélaminé anthracite',   densite: 650, aspect: 'melamine', couleur: '#3b3c3e', format: [2800, 2070] },
+  'agglo-chene':   { famille: 'Mélaminés', nom: 'Mélaminé chêne naturel', densite: 650, aspect: 'bois', essence: 'chene', format: [2800, 2070] },
+  'agglo-noyer':   { famille: 'Mélaminés', nom: 'Mélaminé noyer',        densite: 650, aspect: 'bois', essence: 'noyer', format: [2800, 2070] },
+  // Plaqués / massifs
+  'plaque-chene':  { famille: 'Plaqués bois', nom: 'MDF plaqué chêne vernis', densite: 720, aspect: 'bois', essence: 'chene', vernis: true, format: [2500, 1220] },
+  'plaque-noyer':  { famille: 'Plaqués bois', nom: 'MDF plaqué noyer vernis', densite: 720, aspect: 'bois', essence: 'noyer', vernis: true, format: [2500, 1220] },
+  'cp-bouleau':    { famille: 'Plaqués bois', nom: 'Contreplaqué bouleau',    densite: 680, aspect: 'bois', essence: 'bouleau', format: [2500, 1250] },
+  'chene-massif':  { famille: 'Plaqués bois', nom: 'Chêne lamellé-collé',     densite: 700, aspect: 'bois', essence: 'chene', vernis: true, format: [3000, 650] },
+  // Laqués
+  'mdf-laque-blanc':  { famille: 'MDF laqués', nom: 'MDF laqué blanc mat',     densite: 750, aspect: 'laque', couleur: '#f1efea', format: [2800, 2070] },
+  'mdf-laque-sauge':  { famille: 'MDF laqués', nom: 'MDF laqué vert sauge',    densite: 750, aspect: 'laque', couleur: '#8d9b86', format: [2800, 2070] },
+  'mdf-laque-bleu':   { famille: 'MDF laqués', nom: 'MDF laqué bleu nuit',     densite: 750, aspect: 'laque', couleur: '#2e3a4f', format: [2800, 2070] },
+  'mdf-laque-terra':  { famille: 'MDF laqués', nom: 'MDF laqué terracotta',    densite: 750, aspect: 'laque', couleur: '#b4664a', format: [2800, 2070] },
+  'mdf-laque-noir':   { famille: 'MDF laqués', nom: 'MDF laqué noir',          densite: 750, aspect: 'laque', couleur: '#1f1f21', format: [2800, 2070] },
+  // Plans de travail
+  'strat-beton':   { famille: 'Plans de travail', nom: 'Stratifié béton clair', densite: 700, aspect: 'melamine', couleur: '#b9b5ad', format: [4100, 650] },
+  'strat-chene':   { famille: 'Plans de travail', nom: 'Stratifié chêne',       densite: 700, aspect: 'bois', essence: 'chene', format: [4100, 650] },
+  // Fonds
+  'hdf-blanc':     { famille: 'Fonds', nom: 'HDF blanc', densite: 900, aspect: 'melamine', couleur: '#f3f2ef', format: [2800, 2070] },
+};
+
+const CHANTS = {
+  '':      { nom: '—', ep: 0 },
+  'ABS1':  { nom: 'ABS 1 mm', ep: 1 },
+  'ABS2':  { nom: 'ABS 2 mm', ep: 2 },
+  'BOIS6': { nom: 'Alaise bois 6 mm', ep: 6 },
+};
+
+// Couleur représentative (pastilles de la bibliothèque).
+function couleurApercu(id) {
+  const m = MATERIAUX[id];
+  if (m.couleur) return m.couleur;
+  return { chene: '#c49a6c', noyer: '#6e4a33', bouleau: '#e2cfae' }[m.essence] || '#ccc';
+}
+
+// Catalogue de quincaillerie. Les modèles 3D sont pour l'instant simplifiés (forme = type de dessin) ;
+// le champ `fichier3d` accueillera les vrais fichiers fabricants (GLB/STEP) quand ils seront importés.
+// Les références sont indicatives : à vérifier sur le catalogue fabricant avant commande.
+const CATALOGUE = {
+  charniere: [
+    { id: 'blum-cliptop-110', marque: 'Blum', nom: 'CLIP top BLUMOTION 110°, recouvrement total', ref: '71B3550', poids: 0.11, forme: 'charniere', embase: 'Embase croisée Blum CLIP 0 mm' },
+    { id: 'blum-cliptop-155', marque: 'Blum', nom: 'CLIP top 155° grand angle', ref: 'à vérifier', poids: 0.14, forme: 'charniere', embase: 'Embase croisée Blum CLIP 0 mm' },
+    { id: 'hettich-sensys-110', marque: 'Hettich', nom: 'Sensys 110° amortie intégrée', ref: 'à vérifier', poids: 0.11, forme: 'charniere', embase: 'Embase Hettich Sensys 0 mm' },
+    { id: 'grass-tiomos-110', marque: 'Grass', nom: 'Tiomos 110° amortie', ref: 'à vérifier', poids: 0.12, forme: 'charniere', embase: 'Embase Grass Tiomos 0 mm' },
+  ],
+  assemblage: [
+    { id: 'tourillon', marque: '—', nom: 'Tourillon hêtre Ø8×35 + colle', ref: '', poids: 0.002, forme: 'tourillon', usinage: 'Perçages tourillons Ø8', parJoint: (P) => Math.max(2, Math.round(P / 150)) },
+    { id: 'clamex-p14', marque: 'Lamello', nom: 'Clamex P-14 (démontable)', ref: 'à vérifier', poids: 0.012, forme: 'clamex', usinage: 'Rainures P-System (Zeta P2)', parJoint: (P) => Math.max(2, Math.round(P / 250)) },
+    { id: 'tenso-p14', marque: 'Lamello', nom: 'Tenso P-14 (serrage sans serre-joint)', ref: 'à vérifier', poids: 0.01, forme: 'clamex', usinage: 'Rainures P-System (Zeta P2)', parJoint: (P) => Math.max(2, Math.round(P / 250)) },
+    { id: 'divario-p18', marque: 'Lamello', nom: 'Divario P-18 (démontable)', ref: 'à vérifier', poids: 0.012, forme: 'clamex', usinage: 'Rainures P-System (Zeta P2)', parJoint: (P) => Math.max(2, Math.round(P / 250)) },
+    { id: 'minifix', marque: 'Häfele', nom: 'Excentrique Minifix 15 + tige', ref: 'à vérifier', poids: 0.015, forme: 'excentrique', usinage: 'Perçages Ø15 excentriques + Ø8 tiges', parJoint: (P) => Math.max(2, Math.round(P / 250)) },
+  ],
+  poignee: [
+    { id: 'barre-160', marque: '—', nom: 'Poignée barre inox brossé, entraxe 160', poids: 0.12, forme: 'barre', entraxe: 160 },
+    { id: 'barre-320', marque: '—', nom: 'Poignée barre inox brossé, entraxe 320', poids: 0.2, forme: 'barre', entraxe: 320 },
+    { id: 'bouton', marque: '—', nom: 'Bouton inox Ø30', poids: 0.04, forme: 'bouton' },
+    { id: 'tip-on', marque: 'Blum', nom: 'TIP-ON (ouverture par pression, sans poignée)', ref: 'à vérifier', poids: 0.03, forme: 'aucune' },
+  ],
+  fixation: [
+    { id: 'aucune', marque: '—', nom: 'Aucune', poids: 0, forme: 'aucune' },
+    { id: 'rail-camar', marque: 'Camar', nom: 'Rail de suspension acier + 2 ferrures réglables (type 807)', ref: 'à vérifier', poids: 1.2, forme: 'rail' },
+    { id: 'rail-hettich', marque: 'Hettich', nom: 'Rail de suspension + 2 ferrures réglables', ref: 'à vérifier', poids: 1.2, forme: 'rail' },
+  ],
+  pied: [
+    { id: 'verin-100', marque: '—', nom: 'Vérin réglable plastique', poids: 0.08, forme: 'pied' },
+    { id: 'verin-inox', marque: '—', nom: 'Pied réglable inox Ø30', poids: 0.2, forme: 'pied-inox' },
+  ],
+};
+
+const article = (famille, id) => CATALOGUE[famille].find((a) => a.id === id) || CATALOGUE[famille][0];
+const libelle = (a) => (a.marque && a.marque !== '—' ? `${a.marque} ${a.nom}` : a.nom);
+
+// Modèle paramétrique des caissons (bas, évier, haut, colonne).
+// Tout est en millimètres. Repère LOCAL du module : x = largeur (centré), y = hauteur (bas du module = 0), z = profondeur (avant du corps = +P/2).
+// Le modèle renvoie une liste de panneaux + quincailleries. 3D, plans, fiche de débit et poids se lisent tous sur cette liste.
+
+const optCat = (famille, CAT) => CAT[famille].map((a) => [a.id, libelle(a)]);
+
+function schemaCaisson(CAT) {
+  return [
+    { groupe: 'Dimensions', champs: [
+      { cle: 'largeur',    label: 'Largeur',    type: 'nombre', min: 150, max: 1200, pas: 1, unite: 'mm' },
+      { cle: 'hauteur',    label: 'Hauteur',    type: 'nombre', min: 200, max: 2600, pas: 1, unite: 'mm' },
+      { cle: 'profondeur', label: 'Profondeur', type: 'nombre', min: 200, max: 800,  pas: 1, unite: 'mm' },
+      { cle: 'ep',         label: 'Épaisseur corps', type: 'nombre', min: 8, max: 40, pas: 1, unite: 'mm' },
+    ]},
+    { groupe: 'Matériaux par défaut', champs: [
+      { cle: 'matCorps',  label: 'Corps',   type: 'materiau' },
+      { cle: 'matFacade', label: 'Façade',  type: 'materiau' },
+      { cle: 'chant',     label: 'Chant',   type: 'choix', options: [['ABS1', 'ABS 1 mm'], ['ABS2', 'ABS 2 mm']] },
+    ]},
+    { groupe: 'Construction', champs: [
+      { cle: 'fond',  label: 'Fond', type: 'choix', options: [['rainure', 'Rainuré 8 mm'], ['visse', 'Vissé 8 mm'], ['aucun', 'Sans fond']] },
+      { cle: 'dessus', label: 'Dessus', type: 'choix', options: [['plein', 'Plein'], ['traverses', '2 traverses 100 mm']] },
+      { cle: 'nbEtageres', label: 'Étagères', type: 'nombre', min: 0, max: 8, pas: 1, unite: '' },
+      { cle: 'assemblage', label: 'Assemblage', type: 'choix', options: optCat('assemblage', CAT) },
+      { cle: 'pieds', label: 'Pieds réglables', type: 'case' },
+      { cle: 'hPieds', label: 'Hauteur pieds', type: 'nombre', min: 60, max: 200, pas: 1, unite: 'mm', si: 'pieds' },
+      { cle: 'pied', label: 'Modèle de pied', type: 'choix', options: optCat('pied', CAT), si: 'pieds' },
+      { cle: 'fixation', label: 'Fixation murale', type: 'choix', options: optCat('fixation', CAT) },
+    ]},
+    { groupe: 'Façade', champs: [
+      { cle: 'porte', label: 'Portes', type: 'case' },
+      { cle: 'nbPortes', label: 'Nombre de portes', type: 'choix', options: [['1', '1 porte'], ['2', '2 portes']], si: 'porte' },
+      { cle: 'epPorte', label: 'Épaisseur porte', type: 'nombre', min: 16, max: 30, pas: 1, unite: 'mm', si: 'porte' },
+      { cle: 'jeu', label: 'Jeu périphérique', type: 'nombre', min: 0, max: 5, pas: 0.5, unite: 'mm', si: 'porte' },
+      { cle: 'ouverture', label: 'Charnières (1 porte)', type: 'choix', options: [['gauche', 'À gauche'], ['droite', 'À droite']], si: 'porte' },
+      { cle: 'charniere', label: 'Charnière', type: 'choix', options: optCat('charniere', CAT), si: 'porte' },
+      { cle: 'poignee', label: 'Poignée', type: 'choix', options: optCat('poignee', CAT), si: 'porte' },
+    ]},
+    { groupe: 'Plan de travail', champs: [
+      { cle: 'plan', label: 'Plan de travail', type: 'case' },
+      { cle: 'epPlan', label: 'Épaisseur', type: 'nombre', min: 12, max: 60, pas: 1, unite: 'mm', si: 'plan' },
+      { cle: 'matPlan', label: 'Matériau', type: 'materiau', si: 'plan' },
+      { cle: 'debord', label: 'Débord avant', type: 'nombre', min: 0, max: 80, pas: 1, unite: 'mm', si: 'plan' },
+      { cle: 'evier', label: 'Évier encastré', type: 'case', si: 'plan' },
+    ]},
+  ];
+}
+
+const BASE = {
+  largeur: 600, hauteur: 800, profondeur: 600, ep: 21,
+  matCorps: 'agglo-blanc', matFacade: 'agglo-chene', chant: 'ABS1',
+  fond: 'rainure', dessus: 'plein', nbEtageres: 1, assemblage: 'tourillon',
+  pieds: false, hPieds: 100, pied: 'verin-100', fixation: 'aucune',
+  porte: true, nbPortes: '1', epPorte: 21, jeu: 2, ouverture: 'gauche', charniere: 'blum-cliptop-110', poignee: 'barre-160',
+  plan: false, epPlan: 38, matPlan: 'strat-chene', debord: 20, evier: false,
+};
+
+const TYPOLOGIES = {
+  'caisson-bas':    { nom: 'Caisson bas',    defauts: { ...BASE } },
+  'caisson-evier':  { nom: 'Caisson évier',  defauts: { ...BASE, largeur: 800, nbPortes: '2', dessus: 'traverses', nbEtageres: 0, pieds: true, hauteur: 720, plan: true, evier: true } },
+  'caisson-haut':   { nom: 'Caisson haut',   defauts: { ...BASE, hauteur: 700, profondeur: 350, nbEtageres: 2, fixation: 'rail-camar', poignee: 'tip-on' } },
+  'colonne':        { nom: 'Colonne',        defauts: { ...BASE, hauteur: 2100, nbEtageres: 4, pieds: true } },
+  'casier':         { nom: 'Casier ouvert',  defauts: { ...BASE, largeur: 400, hauteur: 1200, profondeur: 350, nbEtageres: 3, porte: false, fond: 'visse', matCorps: 'cp-bouleau' } },
+};
+const POSE_Y = { 'caisson-haut': 1450 }; // hauteur de pose par défaut
+
+const RAINURE = { retrait: 16, prof: 10, ep: 8 };
+const EP_FOND = 8;
+
+function genererCaisson(p, nomMeuble) {
+  const W = p.largeur, H = p.hauteur, P = p.profondeur, e = p.ep;
+  const y0 = p.pieds ? p.hPieds : 0;
+  const ch = p.chant;
+  const panneaux = [], quinc = [], objets3d = [];
+  const ajouterQ = (a, qte, extra = '') => qte > 0 && quinc.push({ ref: libelle(a) + extra, marque: a.marque, refFab: a.ref || '', qte, poids: a.poids });
+  const ass = article('assemblage', p.assemblage);
+  const nbParJoint = ass.parJoint(P);
+  const charn = article('charniere', p.charniere);
+  const poig = article('poignee', p.poignee);
+  const fixa = article('fixation', p.fixation);
+
+  const usinagesCote = (cote) => {
+    const u = [];
+    if (p.fond === 'rainure') u.push(`Rainure fond ${RAINURE.ep}×${RAINURE.prof} à ${RAINURE.retrait} du dos`);
+    if (p.nbEtageres > 0) u.push('Taquets Ø5 système 32');
+    if (p.porte && (p.nbPortes === '2' || p.ouverture === cote)) u.push('Embases charnières (37 du chant avant)');
+    u.push(ass.usinage);
+    return u;
+  };
+
+  // Côtés
+  for (const [cote, sx] of [['gauche', -1], ['droite', 1]]) {
+    panneaux.push({
+      id: 'cote-' + cote, nom: `Côté ${cote === 'gauche' ? 'G' : 'D'}`, categorie: 'corps', materiau: p.matCorps, ep: e,
+      longueur: H, largeur: P, fil: true, chants: { L1: ch, L2: '', l1: '', l2: '' },
+      usinages: usinagesCote(cote),
+      taille: [e, H, P], centre: [sx * (W / 2 - e / 2), y0 + H / 2, 0], axeFil: 'y', eclate: [sx, 0, 0],
+    });
+  }
+  const Li = W - 2 * e;
+  const usHB = () => [...(p.fond === 'rainure' ? [`Rainure fond ${RAINURE.ep}×${RAINURE.prof}`] : []), ass.usinage];
+  panneaux.push({
+    id: 'dessous', nom: 'Dessous', categorie: 'corps', materiau: p.matCorps, ep: e,
+    longueur: Li, largeur: P, fil: false, chants: { L1: ch, L2: '', l1: '', l2: '' }, usinages: usHB(),
+    taille: [Li, e, P], centre: [0, y0 + e / 2, 0], axeFil: 'x', eclate: [0, -1, 0],
+  });
+  if (p.dessus === 'plein') {
+    panneaux.push({
+      id: 'dessus', nom: 'Dessus', categorie: 'corps', materiau: p.matCorps, ep: e,
+      longueur: Li, largeur: P, fil: false, chants: { L1: ch, L2: '', l1: '', l2: '' }, usinages: usHB(),
+      taille: [Li, e, P], centre: [0, y0 + H - e / 2, 0], axeFil: 'x', eclate: [0, 1, 0],
+    });
+  } else {
+    const lt = 100;
+    panneaux.push({
+      id: 'traverse-av', nom: 'Traverse avant', categorie: 'corps', materiau: p.matCorps, ep: e,
+      longueur: Li, largeur: lt, fil: false, chants: { L1: ch, L2: '', l1: '', l2: '' }, usinages: [ass.usinage],
+      taille: [Li, e, lt], centre: [0, y0 + H - e / 2, P / 2 - lt / 2], axeFil: 'x', eclate: [0, 1, 0.3],
+    });
+    panneaux.push({
+      id: 'traverse-ar', nom: 'Traverse arrière', categorie: 'corps', materiau: p.matCorps, ep: e,
+      longueur: Li, largeur: lt, fil: false, chants: { L1: '', L2: '', l1: '', l2: '' }, usinages: [ass.usinage],
+      taille: [Li, e, lt], centre: [0, y0 + H - e / 2, -P / 2 + lt / 2 + (p.fond === 'rainure' ? RAINURE.retrait + RAINURE.ep : 0)],
+      axeFil: 'x', eclate: [0, 1, -0.3],
+    });
+  }
+
+  // Organes d'assemblage (visibles en vue éclatée) : 4 joints côtés / dessus-dessous
+  const formeAss = ass.forme;
+  for (const sx of [-1, 1]) for (const yj of [y0 + e / 2, y0 + H - e / 2]) {
+    for (let k = 0; k < nbParJoint; k++) {
+      const z = -P / 2 + 50 + (k * (P - 100)) / Math.max(1, nbParJoint - 1);
+      objets3d.push({ type: formeAss, categorie: 'quincaillerie', position: [sx * (W / 2 - e), yj, z], sens: sx, eclate: [sx * 0.5, yj > y0 + H / 2 ? 0.5 : -0.5, 0] });
+    }
+  }
+  ajouterQ(ass, 4 * nbParJoint);
+
+  // Fond
+  if (p.fond === 'rainure') {
+    const lf = W - 2 * e + 2 * (RAINURE.prof - 1), hf = H - 2 * e + 2 * (RAINURE.prof - 1);
+    panneaux.push({
+      id: 'fond', nom: 'Fond', categorie: 'fond', materiau: 'hdf-blanc', ep: EP_FOND,
+      longueur: hf, largeur: lf, fil: false, chants: { L1: '', L2: '', l1: '', l2: '' }, usinages: [],
+      taille: [lf, hf, EP_FOND], centre: [0, y0 + H / 2, -P / 2 + RAINURE.retrait + EP_FOND / 2], axeFil: 'y', eclate: [0, 0, -1.4],
+    });
+  } else if (p.fond === 'visse') {
+    panneaux.push({
+      id: 'fond', nom: 'Fond', categorie: 'fond', materiau: 'hdf-blanc', ep: EP_FOND,
+      longueur: H, largeur: W, fil: false, chants: { L1: '', L2: '', l1: '', l2: '' }, usinages: ['Vissage périphérique'],
+      taille: [W, H, EP_FOND], centre: [0, y0 + H / 2, -P / 2 - EP_FOND / 2], axeFil: 'y', eclate: [0, 0, -1.4],
+    });
+  }
+
+  // Étagères
+  const retraitAr = p.fond === 'rainure' ? RAINURE.retrait + EP_FOND : 0;
+  const retraitAv = 20;
+  const Pe = P - retraitAr - retraitAv, Le = Li - 2, hInt = H - 2 * e;
+  const yEtageres = [];
+  for (let i = 0; i < p.nbEtageres; i++) {
+    const y = y0 + e + (hInt * (i + 1)) / (p.nbEtageres + 1);
+    yEtageres.push(y);
+    panneaux.push({
+      id: 'etagere-' + i, nom: 'Étagère', categorie: 'corps', materiau: p.matCorps, ep: e,
+      longueur: Le, largeur: Pe, fil: false, chants: { L1: ch, L2: '', l1: '', l2: '' }, usinages: [],
+      taille: [Le, e, Pe], centre: [0, y, (retraitAr - retraitAv) / 2], axeFil: 'x', eclate: [0, 0, 0.9],
+    });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      objets3d.push({ type: 'taquet', categorie: 'quincaillerie', position: [sx * (Le / 2 - 6), y - e / 2 - 3, (retraitAr - retraitAv) / 2 + sz * (Pe / 2 - 40)], eclate: [0, 0, 0.9] });
+    }
+  }
+  if (p.nbEtageres > 0) quinc.push({ ref: 'Taquet d’étagère Ø5', marque: '—', refFab: '', qte: 4 * p.nbEtageres, poids: 0.002 });
+
+  // Portes (recouvrement total)
+  let profAvant = P / 2;
+  if (p.porte) {
+    const ep = p.epPorte, j = p.jeu;
+    const n = p.nbPortes === '2' ? 2 : 1;
+    const Hp = H - 2 * j;
+    const Lp = n === 1 ? W - 2 * j : W / 2 - 1.5 * j;
+    const zP = P / 2 + 2 + ep / 2;
+    profAvant = P / 2 + 2 + ep;
+    const nbCh = Hp <= 900 ? 2 : Hp <= 1600 ? 3 : Hp <= 2000 ? 4 : 5;
+    for (let k = 0; k < n; k++) {
+      const sens = n === 1 ? (p.ouverture === 'gauche' ? -1 : 1) : (k === 0 ? -1 : 1); // côté charnières
+      const xc = n === 1 ? 0 : sens * (W / 4 - j / 4);
+      const usP = [`${nbCh}× Ø35 prof. 13 (charnières)`];
+      if (poig.forme === 'barre') usP.push(`Poignée 2× Ø5 entraxe ${poig.entraxe}`);
+      if (poig.forme === 'bouton') usP.push('Bouton 1× Ø5');
+      panneaux.push({
+        id: 'porte-' + k, nom: n === 1 ? 'Porte' : `Porte ${sens < 0 ? 'G' : 'D'}`, categorie: 'facade', materiau: p.matFacade, ep,
+        longueur: Hp, largeur: Lp, fil: true, chants: { L1: ch, L2: ch, l1: ch, l2: ch }, usinages: usP,
+        taille: [Lp, Hp, ep], centre: [xc, y0 + H / 2, zP], axeFil: 'y', eclate: [0, 0, 1.6],
+      });
+      const xCup = xc + sens * (Lp / 2 - 21.5);
+      for (let i = 0; i < nbCh; i++) {
+        const y = y0 + j + 100 + (i * (Hp - 200)) / (nbCh - 1);
+        objets3d.push({ type: 'charniere', categorie: 'quincaillerie', position: [xCup, y, zP - ep / 2], sens, cote: sens * (W / 2 - e), zCorps: P / 2, eclate: [0, 0, 1.6] });
+      }
+      if (poig.forme !== 'aucune') {
+        const xP = xc - sens * (Lp / 2 - 40);
+        const haut = p.__typo === 'caisson-haut';
+        const yP = haut ? y0 + j + 60 + (poig.entraxe || 0) / 2 : y0 + H - j - 60 - (poig.entraxe || 0) / 2;
+        objets3d.push({ type: poig.forme === 'barre' ? 'poignee-barre' : 'poignee-bouton', entraxe: poig.entraxe, categorie: 'quincaillerie', position: [xP, yP, zP + ep / 2], eclate: [0, 0, 1.6] });
+      }
+    }
+    ajouterQ(charn, n * nbCh);
+    quinc.push({ ref: charn.embase, marque: charn.marque, refFab: '', qte: n * nbCh, poids: 0.03 });
+    ajouterQ(poig, n);
+  }
+
+  // Plan de travail + évier
+  let hTotal = H + y0;
+  if (p.plan) {
+    const zAr = -P / 2, zAv = profAvant + p.debord;
+    const Pp = zAv - zAr;
+    panneaux.push({
+      id: 'plan', nom: 'Plan de travail', categorie: 'plan', materiau: p.matPlan, ep: p.epPlan,
+      longueur: W, largeur: Pp, fil: false, chants: { L1: 'ABS2', L2: '', l1: '', l2: '' },
+      usinages: p.evier ? [`Découpe évier ${Math.min(W - 160, 560)}×${Math.min(Pp - 160, 420)}`, 'Joint silicone'] : [],
+      taille: [W, p.epPlan, Pp], centre: [0, y0 + H + p.epPlan / 2, (zAr + zAv) / 2], axeFil: 'x', eclate: [0, 1.4, 0],
+    });
+    if (p.evier) {
+      objets3d.push({ type: 'evier', categorie: 'quincaillerie', position: [0, y0 + H + p.epPlan, (zAr + zAv) / 2 + 10],
+        lc: Math.min(W - 120, 600), pc: Math.min(Pp - 120, 460), eclate: [0, 1.4, 0] });
+      quinc.push({ ref: `Évier inox à encastrer ${Math.min(W - 120, 600)}×${Math.min(Pp - 120, 460)} + mitigeur`, marque: '—', refFab: '', qte: 1, poids: 6 });
+    }
+    hTotal += p.epPlan;
+  }
+
+  // Pieds
+  if (p.pieds) {
+    const pied = article('pied', p.pied);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      objets3d.push({ type: pied.forme, categorie: 'quincaillerie', position: [sx * (W / 2 - 50), 0, sz * (P / 2 - 50)], hauteur: p.hPieds, eclate: [0, -1, 0] });
+    }
+    ajouterQ(pied, 4, ` ${p.hPieds} mm`);
+  }
+
+  // Fixation murale (rail de suspension)
+  if (fixa.forme === 'rail') {
+    objets3d.push({ type: 'rail', categorie: 'quincaillerie', position: [0, y0 + H - 40, -P / 2 - 6], longueur: W, eclate: [0, 0, -2] });
+    for (const sx of [-1, 1]) objets3d.push({ type: 'ferrure', categorie: 'quincaillerie', position: [sx * (W / 2 - e - 25), y0 + H - e - 40, -P / 2 + 30], eclate: [0, 0, -1] });
+    ajouterQ(fixa, 1, ` (rail ${W} mm)`);
+  }
+
+  const profTotale = (p.plan ? profAvant + p.debord : profAvant) + P / 2 + (p.fond === 'visse' ? EP_FOND : 0);
+  return {
+    nomMeuble, panneaux, quinc, objets3d, yEtageres,
+    encombrement: { largeur: W, hauteur: hTotal, profondeur: profTotale, y0, zArriere: -P / 2 - (p.fond === 'visse' ? EP_FOND : 0), zAvant: p.plan ? profAvant + p.debord : profAvant },
+  };
+}
+
+// Projet = une composition de modules (caissons) positionnés dans la pièce, avec réglages par pièce.
+
+function nouveauProjet() {
+  return {
+    modules: [],
+    compteur: 0,
+    cartouche: {
+      societe: 'Atelier Paramétrique', projet: 'Cuisine', client: '', designation: 'Implantation et élévations',
+      numero: 'PL-001', indice: 'A', dessine: 'M.', verifie: '', date: new Date().toLocaleDateString('fr-FR'),
+    },
+  };
+}
+
+function ajouterModule(projet, typo, pres) {
+  const t = TYPOLOGIES[typo];
+  projet.compteur++;
+  const m = {
+    id: 'M' + projet.compteur, typo, params: { ...t.defauts },
+    position: [0, POSE_Y[typo] || 0, 0], surcharges: {},
+  };
+  // Placement : à droite du dernier module de même hauteur de pose, alignés au dos.
+  const memes = projet.modules.filter((x) => (POSE_Y[x.typo] || 0) === (POSE_Y[typo] || 0));
+  if (memes.length) {
+    const droite = Math.max(...memes.map((x) => x.position[0] + x.params.largeur / 2));
+    m.position[0] = droite + m.params.largeur / 2;
+  }
+  m.position[2] = m.params.profondeur / 2; // dos contre le mur (z = 0)
+  projet.modules.push(m);
+  return m;
+}
+
+function dupliquer(projet, id) {
+  const src = projet.modules.find((m) => m.id === id);
+  projet.compteur++;
+  const m = JSON.parse(JSON.stringify(src));
+  m.id = 'M' + projet.compteur;
+  const droite = Math.max(...projet.modules.filter((x) => Math.abs(x.position[1] - src.position[1]) < 1)
+    .map((x) => x.position[0] + x.params.largeur / 2));
+  m.position[0] = droite + m.params.largeur / 2;
+  projet.modules.push(m);
+  return m;
+}
+
+function superposer(projet, id) {
+  const src = projet.modules.find((m) => m.id === id);
+  const enc = genererModule(src).encombrement;
+  projet.compteur++;
+  const m = JSON.parse(JSON.stringify(src));
+  m.id = 'M' + projet.compteur;
+  m.params.pieds = false;
+  m.params.plan = false;
+  m.position[1] = src.position[1] + enc.hauteur;
+  projet.modules.push(m);
+  return m;
+}
+
+function supprimer(projet, id) {
+  projet.modules = projet.modules.filter((m) => m.id !== id);
+}
+
+// Applique les réglages faits pièce par pièce (matériau, chants, sens du fil).
+function appliquerSurcharges(pan, s) {
+  if (!s) return pan;
+  const p = { ...pan, chants: { ...pan.chants } };
+  if (s.materiau) p.materiau = s.materiau;
+  if (s.chants) Object.assign(p.chants, s.chants);
+  if (s.filTourne) {
+    [p.longueur, p.largeur] = [p.largeur, p.longueur];
+    p.chants = { L1: p.chants.l1, L2: p.chants.l2, l1: p.chants.L1, l2: p.chants.L2 };
+    const axes = ['x', 'y', 'z'];
+    const iEp = p.taille.indexOf(Math.min(...p.taille));
+    const plan = [0, 1, 2].filter((i) => i !== iEp).map((i) => axes[i]);
+    p.axeFil = plan.find((a) => a !== p.axeFil);
+    p.fil = true;
+  }
+  p.surcharge = true;
+  return p;
+}
+
+function genererModule(m) {
+  const t = TYPOLOGIES[m.typo];
+  const res = genererCaisson({ ...m.params, __typo: m.typo }, `${m.id} · ${t.nom} ${m.params.largeur}`);
+  res.panneaux = res.panneaux.map((p) => appliquerSurcharges(p, m.surcharges[p.id]));
+  return res;
+}
+
+// Tous les panneaux et objets du projet, en coordonnées « pièce » (mm).
+function aplatir(projet) {
+  const panneaux = [], objets = [], quinc = [], modules = [];
+  for (const m of projet.modules) {
+    const g = genererModule(m);
+    const [ox, oy, oz] = m.position;
+    modules.push({ module: m, gen: g });
+    for (const p of g.panneaux) panneaux.push({ ...p, moduleId: m.id, meuble: g.nomMeuble, monde: [p.centre[0] + ox, p.centre[1] + oy, p.centre[2] + oz] });
+    for (const o of g.objets3d) objets.push({ ...o, moduleId: m.id, monde: [o.position[0] + ox, o.position[1] + oy, o.position[2] + oz] });
+    for (const q of g.quinc) quinc.push({ ...q, moduleId: m.id });
+  }
+  return { panneaux, objets, quinc, modules };
+}
+
+// Boîte englobante d'un module en coordonnées pièce.
+function boiteModule(m, gen) {
+  const e = gen.encombrement;
+  const [ox, oy, oz] = m.position;
+  return { x0: ox - e.largeur / 2, x1: ox + e.largeur / 2, y0: oy, y1: oy + e.hauteur, z0: oz + e.zArriere, z1: oz + e.zAvant };
+}
+
+// Aimantation : colle le module aux voisins (côte à côte, dessus, alignement du dos) si proche.
+function aimanter(projet, id, pos, seuil = 40) {
+  const m = projet.modules.find((x) => x.id === id);
+  const w = m.params.largeur;
+  let [x, y, z] = pos;
+  let meilleurX = null, meilleurY = null;
+  for (const o of projet.modules) {
+    if (o.id === id) continue;
+    const g = genererModule(o).encombrement;
+    const ow = o.params.largeur;
+    for (const cand of [o.position[0] + ow / 2 + w / 2, o.position[0] - ow / 2 - w / 2, o.position[0]]) {
+      if (Math.abs(cand - x) < seuil && (meilleurX === null || Math.abs(cand - x) < Math.abs(meilleurX - x))) meilleurX = cand;
+    }
+    for (const cand of [o.position[1] + g.hauteur, o.position[1]]) {
+      if (Math.abs(cand - y) < seuil && (meilleurY === null || Math.abs(cand - y) < Math.abs(meilleurY - y))) meilleurY = cand;
+    }
+  }
+  if (meilleurX !== null) x = meilleurX;
+  if (meilleurY !== null) y = meilleurY;
+  if (Math.abs(y) < seuil) y = 0;
+  const zMur = m.params.profondeur / 2 + (m.params.fond === 'visse' ? 8 : 0);
+  if (Math.abs(z - zMur) < seuil) z = zMur;
+  return [Math.round(x), Math.round(y), Math.round(z)];
+}
+
+// Fiche de débit : regroupe les pièces identiques d'un même meuble, calcule cotes de débit, surfaces et poids.
+// Convention des chants : L1 / L2 = rives le long de la longueur (sens du fil), l1 / l2 = rives le long de la largeur.
+// Cote de débit = cote finie − épaisseur des chants posés sur les rives concernées.
+
+const epChant = (c) => (CHANTS[c] ? CHANTS[c].ep : 0);
+
+function ficheDeDebit(plat) {
+  const lignes = [];
+  const index = new Map();
+  const compteurs = {};
+  for (const pan of plat.panneaux) {
+    const c = pan.chants;
+    const cle = [pan.moduleId, pan.materiau, pan.ep, pan.longueur, pan.largeur, c.L1, c.L2, c.l1, c.l2, pan.fil, pan.usinages.join('|')].join(';');
+    if (index.has(cle)) {
+      const l = index.get(cle);
+      l.qte++; l.ids.push(pan.moduleId + '/' + pan.id);
+      if (!l.nom.split(' / ').includes(pan.nom)) l.nom += ' / ' + pan.nom;
+      continue;
+    }
+    const mat = MATERIAUX[pan.materiau];
+    compteurs[pan.moduleId] = (compteurs[pan.moduleId] || 0) + 1;
+    const ligne = {
+      ids: [pan.moduleId + '/' + pan.id],
+      repere: `${pan.moduleId}-${String(compteurs[pan.moduleId]).padStart(2, '0')}`,
+      nom: pan.nom, meuble: pan.meuble, moduleId: pan.moduleId,
+      materiau: mat.nom, materiauId: pan.materiau, famille: mat.famille,
+      ep: pan.ep, longueur: pan.longueur, largeur: pan.largeur, qte: 1, fil: pan.fil, chants: c,
+      longueurDebit: pan.longueur - epChant(c.l1) - epChant(c.l2),
+      largeurDebit: pan.largeur - epChant(c.L1) - epChant(c.L2),
+      usinages: pan.usinages, densite: mat.densite, format: mat.format,
+    };
+    index.set(cle, ligne);
+    lignes.push(ligne);
+  }
+  for (const l of lignes) {
+    l.surface = (l.longueur * l.largeur * l.qte) / 1e6;
+    l.poids = l.surface * (l.ep / 1000) * l.densite;
+  }
+  return lignes;
+}
+
+// Regroupe les quincailleries identiques de tout le projet.
+function nomenclatureQuinc(quinc) {
+  const m = new Map();
+  for (const q of quinc) {
+    const k = q.ref;
+    if (!m.has(k)) m.set(k, { ...q, qte: 0, modules: [] });
+    const x = m.get(k);
+    x.qte += q.qte;
+    if (!x.modules.includes(q.moduleId)) x.modules.push(q.moduleId);
+  }
+  return [...m.values()];
+}
+
+function totaux(lignes, quinc) {
+  const parMat = {};
+  for (const l of lignes) {
+    const k = `${l.materiau} ${l.ep} mm`;
+    parMat[k] = parMat[k] || { materiau: l.materiau, ep: l.ep, surface: 0, poids: 0, format: l.format, pieces: 0 };
+    parMat[k].surface += l.surface;
+    parMat[k].poids += l.poids;
+    parMat[k].pieces += l.qte;
+  }
+  const chants = {};
+  for (const l of lignes) {
+    for (const [rive, code] of Object.entries(l.chants)) {
+      if (!code) continue;
+      const long = rive.startsWith('L') ? l.longueur : l.largeur;
+      chants[code] = (chants[code] || 0) + (long * l.qte) / 1000;
+    }
+  }
+  const poidsPanneaux = lignes.reduce((s, l) => s + l.poids, 0);
+  const poidsQuinc = quinc.reduce((s, q) => s + q.qte * q.poids, 0);
+  const pieces = lignes.reduce((s, l) => s + l.qte, 0);
+  return { parMat, chants, poidsPanneaux, poidsQuinc, poidsTotal: poidsPanneaux + poidsQuinc, pieces };
+}
+
+const fr = (n, d = 2) => n.toFixed(d).replace('.', ',');
+
+function exportCSV(lignes, quinc) {
+  const entetes = ['Repère', 'Meuble', 'Désignation', 'Matériau', 'Épaisseur', 'Longueur finie (fil)', 'Largeur finie',
+    'Quantité', 'Fil imposé', 'Chant L1', 'Chant L2', 'Chant l1', 'Chant l2', 'Longueur débit', 'Largeur débit',
+    'Surface m²', 'Poids kg', 'Usinages'];
+  const esc = (v) => {
+    const s = String(v ?? '');
+    return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const rows = [entetes];
+  for (const l of lignes) {
+    rows.push([l.repere, l.meuble, l.nom, l.materiau, l.ep, l.longueur, l.largeur, l.qte, l.fil ? 'Oui' : 'Non',
+      CHANTS[l.chants.L1].nom, CHANTS[l.chants.L2].nom, CHANTS[l.chants.l1].nom, CHANTS[l.chants.l2].nom,
+      fr(l.longueurDebit, 1), fr(l.largeurDebit, 1), fr(l.surface, 3), fr(l.poids, 2), l.usinages.join(' / ')]);
+  }
+  rows.push([]);
+  rows.push(['Quincaillerie', 'Quantité']);
+  for (const q of quinc) rows.push([q.ref, q.qte]);
+  return '﻿' + rows.map((r) => r.map(esc).join(';')).join('\r\n');
+}
+
+// Export Excel mis en page (.xlsx) : s'ouvre tel quel dans Excel et Google Sheets (Fichier › Importer).
+// Onglets : Fiche de débit (groupée par matériau) · Récap matières · Chants · Quincaillerie.
+
+const URL_EXCELJS = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
+let chargement;
+function chargerExcelJS() {
+  if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+  chargement = chargement || new Promise((ok, ko) => {
+    const s = document.createElement('script');
+    s.src = URL_EXCELJS;
+    s.onload = () => ok(window.ExcelJS);
+    s.onerror = () => ko(new Error('Impossible de charger ExcelJS (connexion Internet ?)'));
+    document.head.appendChild(s);
+  });
+  return chargement;
+}
+
+const C = { encre: 'FF24221F', accent: 'FFB5652D', doux: 'FFF3E3D6', gris: 'FFF3F1ED', ligne: 'FFD8D4CD', blanc: 'FFFFFFFF' };
+const bord = { style: 'thin', color: { argb: C.ligne } };
+const bords = { top: bord, left: bord, bottom: bord, right: bord };
+const remplir = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+
+function enTeteFeuille(ws, titre, cartouche, nbCol, infos) {
+  ws.mergeCells(1, 1, 1, nbCol);
+  const t = ws.getCell(1, 1);
+  t.value = titre;
+  t.font = { name: 'Arial', size: 18, bold: true, color: { argb: C.accent } };
+  ws.getRow(1).height = 30;
+  const lignes = [
+    ['Projet', cartouche.projet, 'Plan n°', `${cartouche.numero} ind. ${cartouche.indice}`],
+    ['Client', cartouche.client || '—', 'Date', cartouche.date],
+    ['Société', cartouche.societe, 'Dessiné par', cartouche.dessine],
+    ...(infos || []),
+  ];
+  lignes.forEach((l, i) => {
+    const r = ws.getRow(2 + i);
+    r.getCell(1).value = l[0]; r.getCell(2).value = l[1];
+    r.getCell(4).value = l[2]; r.getCell(5).value = l[3];
+    for (const c of [1, 4]) r.getCell(c).font = { name: 'Arial', size: 9, color: { argb: 'FF6D685F' } };
+    for (const c of [2, 5]) r.getCell(c).font = { name: 'Arial', size: 10, bold: true };
+  });
+  return 2 + lignes.length + 1;
+}
+
+function styleEntete(row) {
+  row.height = 30;
+  row.eachCell((c) => {
+    c.font = { name: 'Arial', size: 9, bold: true, color: { argb: C.blanc } };
+    c.fill = remplir(C.encre);
+    c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    c.border = bords;
+  });
+}
+
+function miseEnPageImpression(ws, ligneEntete) {
+  ws.pageSetup = { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+    margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 }, printTitlesRow: `${ligneEntete}:${ligneEntete}` };
+  ws.headerFooter.oddFooter = '&L&8Atelier Paramétrique&R&8Page &P / &N';
+}
+
+async function exporterExcel({ lignes, quinc, cartouche, nomFichier }) {
+  const ExcelJS = await chargerExcelJS();
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Atelier Paramétrique';
+  wb.created = new Date();
+  const t = totaux(lignes, quinc);
+
+  // ---------- Onglet 1 : fiche de débit
+  const ws = wb.addWorksheet('Fiche de débit', { properties: { tabColor: { argb: C.accent } } });
+  const cols = [
+    ['Repère', 9], ['Meuble', 24], ['Désignation', 20], ['Qté', 6], ['Long. finie\n(fil)', 11], ['Larg. finie', 11], ['Ép.', 6],
+    ['Fil\nimposé', 7], ['Chant\nL1', 7], ['Chant\nL2', 7], ['Chant\nl1', 7], ['Chant\nl2', 7], ['Long.\ndébit', 10], ['Larg.\ndébit', 10],
+    ['Surface\nm²', 9], ['Poids\nkg', 9], ['Usinages', 48], ['Débité\n✓', 8],
+  ];
+  ws.columns = cols.map(([, w]) => ({ width: w }));
+  let r = enTeteFeuille(ws, 'FICHE DE DÉBIT', cartouche, cols.length, [
+    ['Pièces', t.pieces, 'Poids total', `${t.poidsTotal.toFixed(1).replace('.', ',')} kg`],
+  ]);
+  const legende = ws.getRow(r - 1);
+  legende.getCell(7).value = 'Chants : épaisseur en mm · L1/L2 le long du fil, l1/l2 en travers · cote de débit = cote finie − chants';
+  legende.getCell(7).font = { name: 'Arial', size: 8, italic: true, color: { argb: 'FF6D685F' } };
+  const ligneEntete = r;
+  const head = ws.getRow(r);
+  cols.forEach(([n], i) => (head.getCell(i + 1).value = n));
+  styleEntete(head);
+  ws.views = [{ state: 'frozen', ySplit: r, xSplit: 3 }];
+  r++;
+
+  const groupes = {};
+  for (const l of lignes) (groupes[`${l.materiau} — ${l.ep} mm`] ||= []).push(l);
+  const sousTotaux = [];
+  for (const [nom, ls] of Object.entries(groupes)) {
+    ws.mergeCells(r, 1, r, cols.length);
+    const g = ws.getCell(r, 1);
+    const f = ls[0].format;
+    g.value = `${nom}${f ? `   ·   format brut ${f[0]} × ${f[1]}` : ''}`;
+    g.font = { name: 'Arial', size: 10, bold: true, color: { argb: C.encre } };
+    g.fill = remplir(C.doux);
+    ws.getRow(r).height = 20;
+    r++;
+    const debut = r;
+    for (const l of ls) {
+      const row = ws.getRow(r);
+      const ch = (c) => (c ? CHANTS[c].ep : '');
+      row.values = [l.repere, l.meuble, l.nom, l.qte, l.longueur, l.largeur, l.ep, l.fil ? 'Oui' : '',
+        ch(l.chants.L1), ch(l.chants.L2), ch(l.chants.l1), ch(l.chants.l2), l.longueurDebit, l.largeurDebit,
+        { formula: `E${r}*F${r}*D${r}/1000000`, result: l.surface }, Math.round(l.poids * 100) / 100, l.usinages.join(' · '), '☐'];
+      row.eachCell({ includeEmpty: true }, (c, i) => {
+        if (i > cols.length) return;
+        c.font = { name: 'Arial', size: 9, bold: i === 1 };
+        c.border = bords;
+        c.alignment = { vertical: 'middle', horizontal: i === 2 || i === 3 || i === 17 ? 'left' : 'center', wrapText: i === 17 };
+      });
+      row.getCell(15).numFmt = '0.000';
+      row.getCell(16).numFmt = '0.00';
+      row.getCell(13).numFmt = row.getCell(14).numFmt = '0.0';
+      if ((r - debut) % 2) row.eachCell((c) => (c.fill = remplir('FFFAF9F7')));
+      r++;
+    }
+    const st = ws.getRow(r);
+    st.getCell(3).value = 'Sous-total';
+    st.getCell(4).value = { formula: `SUM(D${debut}:D${r - 1})` };
+    st.getCell(15).value = { formula: `SUM(O${debut}:O${r - 1})` };
+    st.getCell(16).value = { formula: `SUM(P${debut}:P${r - 1})` };
+    st.getCell(15).numFmt = '0.000'; st.getCell(16).numFmt = '0.00';
+    for (const i of [3, 4, 15, 16]) { st.getCell(i).font = { name: 'Arial', size: 9, bold: true }; st.getCell(i).alignment = { horizontal: 'center' }; }
+    sousTotaux.push(r);
+    r += 2;
+  }
+  const tot = ws.getRow(r);
+  tot.getCell(3).value = 'TOTAL PANNEAUX';
+  tot.getCell(4).value = { formula: sousTotaux.map((x) => `D${x}`).join('+') };
+  tot.getCell(15).value = { formula: sousTotaux.map((x) => `O${x}`).join('+') };
+  tot.getCell(16).value = { formula: sousTotaux.map((x) => `P${x}`).join('+') };
+  tot.getCell(15).numFmt = '0.000'; tot.getCell(16).numFmt = '0.00';
+  for (const i of [3, 4, 15, 16]) {
+    const c = tot.getCell(i);
+    c.font = { name: 'Arial', size: 10, bold: true, color: { argb: C.blanc } };
+    c.fill = remplir(C.accent); c.alignment = { horizontal: 'center' };
+  }
+  miseEnPageImpression(ws, ligneEntete);
+
+  // ---------- Onglet 2 : récap matières (achat panneaux)
+  const wm = wb.addWorksheet('Récap matières');
+  wm.columns = [{ width: 34 }, { width: 8 }, { width: 9 }, { width: 12 }, { width: 16 }, { width: 12 }, { width: 12 }, { width: 16 }, { width: 12 }];
+  r = enTeteFeuille(wm, 'RÉCAPITULATIF MATIÈRES', cartouche, 9);
+  const hm = wm.getRow(r);
+  hm.values = ['Matériau', 'Ép.', 'Pièces', 'Surface\nnette m²', 'Format brut', 'm² par\npanneau', 'Rendement\nestimé', 'Panneaux bruts\nà commander', 'Poids kg'];
+  styleEntete(hm);
+  const lr = r + 1;
+  r++;
+  for (const v of Object.values(t.parMat)) {
+    const row = wm.getRow(r);
+    const f = v.format || [2800, 2070];
+    row.values = [v.materiau, v.ep, v.pieces, Math.round(v.surface * 1000) / 1000, `${f[0]} × ${f[1]}`, (f[0] * f[1]) / 1e6, 0.8,
+      { formula: `ROUNDUP(D${r}/(F${r}*G${r}),0)` }, Math.round(v.poids * 10) / 10];
+    row.getCell(7).numFmt = '0%';
+    row.getCell(6).numFmt = '0.00';
+    row.eachCell((c, i) => { c.font = { name: 'Arial', size: 9, bold: i === 8 }; c.border = bords; c.alignment = { horizontal: i === 1 ? 'left' : 'center' }; });
+    row.getCell(7).fill = remplir(C.doux);
+    r++;
+  }
+  wm.getCell(r + 1, 1).value = 'Le rendement (case colorée) est modifiable : le nombre de panneaux se recalcule. À affiner avec l’optimiseur de découpe.';
+  wm.getCell(r + 1, 1).font = { name: 'Arial', size: 8, italic: true, color: { argb: 'FF6D685F' } };
+  miseEnPageImpression(wm, lr - 1);
+
+  // ---------- Onglet 3 : chants
+  const wc = wb.addWorksheet('Chants');
+  wc.columns = [{ width: 24 }, { width: 14 }, { width: 12 }, { width: 16 }];
+  r = enTeteFeuille(wc, 'CHANTS', cartouche, 4);
+  const hc = wc.getRow(r);
+  hc.values = ['Type de chant', 'Linéaire net\nml', 'Chute', 'À commander\nml'];
+  styleEntete(hc);
+  r++;
+  for (const [code, ml] of Object.entries(t.chants)) {
+    const row = wc.getRow(r);
+    row.values = [CHANTS[code].nom, Math.round(ml * 100) / 100, 0.1, { formula: `ROUNDUP(B${r}*(1+C${r}),0)` }];
+    row.getCell(3).numFmt = '0%';
+    row.eachCell((c, i) => { c.font = { name: 'Arial', size: 9, bold: i === 4 }; c.border = bords; c.alignment = { horizontal: i === 1 ? 'left' : 'center' }; });
+    r++;
+  }
+
+  // ---------- Onglet 4 : quincaillerie
+  const wq = wb.addWorksheet('Quincaillerie');
+  wq.columns = [{ width: 12 }, { width: 62 }, { width: 14 }, { width: 8 }, { width: 18 }, { width: 11 }, { width: 11 }];
+  r = enTeteFeuille(wq, 'QUINCAILLERIE', cartouche, 7);
+  const hq = wq.getRow(r);
+  hq.values = ['Marque', 'Article', 'Réf. fabricant', 'Qté', 'Meubles', 'Poids\nunit. kg', 'Poids\ntotal kg'];
+  styleEntete(hq);
+  const lq = r;
+  r++;
+  for (const q of quinc) {
+    const row = wq.getRow(r);
+    row.values = [q.marque || '—', q.ref, q.refFab || '', q.qte, (q.modules || []).join(', '), q.poids, { formula: `D${r}*F${r}` }];
+    row.getCell(6).numFmt = row.getCell(7).numFmt = '0.000';
+    row.eachCell((c, i) => { c.font = { name: 'Arial', size: 9 }; c.border = bords; c.alignment = { horizontal: i === 2 || i === 1 ? 'left' : 'center' }; });
+    r++;
+  }
+  miseEnPageImpression(wq, lq);
+
+  const buf = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = nomFichier;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  return blob;
+}
+
+// Plans cotés automatiques : feuille A3 paysage, projection européenne (1er dièdre).
+// Vue de face, vue de dessus (sous la face), vue de gauche (à droite de la face), perspective, cartouche.
+// Tout est généré en SVG (unités = mm papier) à partir de la même liste de panneaux que la 3D.
+
+const FEUILLE = { l: 420, h: 297 };
+const ZONES = {
+  face:  { x0: 18, x1: 248, y0: 18, y1: 168 },
+  dessus:{ x0: 18, x1: 248, y0: 178, y1: 282 },
+  cote:  { x0: 260, x1: 402, y0: 18, y1: 168 },
+  persp: { x0: 260, x1: 402, y0: 174, y1: 226 },
+  cart:  { x0: 256, x1: 410, y0: 230, y1: 287 },
+};
+const ECHELLES = [1, 2, 5, 10, 15, 20, 25, 30, 40, 50, 75, 100];
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+function boites(plat, options) {
+  const b = [];
+  for (const p of plat.panneaux) {
+    if (!options.facades && p.categorie === 'facade') continue;
+    if (options.moduleId && p.moduleId !== options.moduleId) continue;
+    b.push({ c: p.monde, t: p.taille, type: p.categorie });
+  }
+  for (const o of plat.objets) {
+    if (options.moduleId && o.moduleId !== options.moduleId) continue;
+    const [x, y, z] = o.monde;
+    if (o.type === 'poignee-barre' && options.facades) b.push({ c: [x, y, z + 18], t: [12, (o.entraxe || 160) + 40, 36], type: 'quinc' });
+    if (o.type === 'poignee-bouton' && options.facades) b.push({ c: [x, y, z + 14], t: [30, 30, 28], type: 'quinc' });
+    if (o.type === 'pied' || o.type === 'pied-inox') b.push({ c: [x, o.hauteur / 2, z], t: [30, o.hauteur, 30], type: 'quinc' });
+    if (o.type === 'evier') b.push({ c: [x, y + 1, z], t: [o.lc, 2, o.pc], type: 'evier' });
+  }
+  return b;
+}
+
+function englobant(bs) {
+  const e = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity };
+  for (const b of bs) {
+    e.x0 = Math.min(e.x0, b.c[0] - b.t[0] / 2); e.x1 = Math.max(e.x1, b.c[0] + b.t[0] / 2);
+    e.y0 = Math.min(e.y0, b.c[1] - b.t[1] / 2); e.y1 = Math.max(e.y1, b.c[1] + b.t[1] / 2);
+    e.z0 = Math.min(e.z0, b.c[2] - b.t[2] / 2); e.z1 = Math.max(e.z1, b.c[2] + b.t[2] / 2);
+  }
+  e.y0 = Math.min(e.y0, 0);
+  return e;
+}
+
+// Cote linéaire (horizontale ou verticale) avec lignes d'attache et traits obliques.
+function cote(a, b, decal, texte, vertical) {
+  const T = 1.4; // demi-longueur du trait oblique
+  let s = '';
+  if (!vertical) {
+    const y = decal;
+    s += `<line x1="${a[0]}" y1="${a[1]}" x2="${a[0]}" y2="${y + Math.sign(y - a[1]) * 1.5}" class="attache"/>`;
+    s += `<line x1="${b[0]}" y1="${b[1]}" x2="${b[0]}" y2="${y + Math.sign(y - b[1]) * 1.5}" class="attache"/>`;
+    s += `<line x1="${a[0] - 1.5}" y1="${y}" x2="${b[0] + 1.5}" y2="${y}" class="cote"/>`;
+    for (const x of [a[0], b[0]]) s += `<line x1="${x - T}" y1="${y + T}" x2="${x + T}" y2="${y - T}" class="tick"/>`;
+    s += `<text x="${(a[0] + b[0]) / 2}" y="${y - 1}" class="txt-cote" text-anchor="middle">${texte}</text>`;
+  } else {
+    const x = decal;
+    s += `<line x1="${a[0]}" y1="${a[1]}" x2="${x + Math.sign(x - a[0]) * 1.5}" y2="${a[1]}" class="attache"/>`;
+    s += `<line x1="${b[0]}" y1="${b[1]}" x2="${x + Math.sign(x - b[0]) * 1.5}" y2="${b[1]}" class="attache"/>`;
+    s += `<line x1="${x}" y1="${a[1] + 1.5}" x2="${x}" y2="${b[1] - 1.5}" class="cote"/>`;
+    for (const y of [a[1], b[1]]) s += `<line x1="${x - T}" y1="${y + T}" x2="${x + T}" y2="${y - T}" class="tick"/>`;
+    s += `<text x="${x - 1}" y="${(a[1] + b[1]) / 2}" class="txt-cote" text-anchor="middle" transform="rotate(-90 ${x - 1} ${(a[1] + b[1]) / 2})">${texte}</text>`;
+  }
+  return s;
+}
+
+function chaine(points, decal, vertical, map) {
+  let s = '';
+  for (let i = 0; i < points.length - 1; i++) {
+    const v = Math.round(points[i + 1] - points[i]);
+    if (v < 1) continue;
+    s += cote(map(points[i]), map(points[i + 1]), decal, v, vertical);
+  }
+  return s;
+}
+
+function genererPlan(plat, cartouche, options = {}) {
+  const bs = boites(plat, options);
+  if (!bs.length) return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 297"><text x="210" y="148" text-anchor="middle">Aucun meuble</text></svg>`;
+  const e = englobant(bs);
+  const W = e.x1 - e.x0, H = e.y1 - e.y0, D = e.z1 - e.z0;
+  const marge = 26;
+  const fit = (zone, a, b) => a <= (zone.x1 - zone.x0 - marge) && b <= (zone.y1 - zone.y0 - marge);
+  const den = options.echelle || ECHELLES.find((d) => fit(ZONES.face, W / d, H / d) && fit(ZONES.dessus, W / d, D / d) && fit(ZONES.cote, D / d, H / d)) || 100;
+  const k = 1 / den;
+
+  const cxF = (ZONES.face.x0 + ZONES.face.x1) / 2 + 4;
+  const solF = (ZONES.face.y0 + ZONES.face.y1) / 2 + (H * k) / 2 - 4;
+  const X = (x) => cxF + (x - (e.x0 + e.x1) / 2) * k;
+  const Y = (y) => solF - y * k;
+  const cyD = (ZONES.dessus.y0 + ZONES.dessus.y1) / 2 - 2;
+  const Zd = (z) => cyD + (z - (e.z0 + e.z1) / 2) * k;
+  const cxC = (ZONES.cote.x0 + ZONES.cote.x1) / 2 - 4;
+  const Zc = (z) => cxC + (z - (e.z0 + e.z1) / 2) * k;
+
+  const rect = (x0, y0, x1, y1, cls) => `<rect x="${Math.min(x0, x1)}" y="${Math.min(y0, y1)}" width="${Math.abs(x1 - x0)}" height="${Math.abs(y1 - y0)}" class="${cls}"/>`;
+  const classe = (b) => (b.type === 'facade' ? 'pan facade' : b.type === 'quinc' ? 'pan quinc' : b.type === 'evier' ? 'pan evier' : b.type === 'plan' ? 'pan plan' : 'pan');
+
+  let svg = '';
+  // --- Vue de face : peintre, du fond vers l'avant
+  let s = '';
+  for (const b of [...bs].sort((p, q) => (p.c[2] + p.t[2] / 2) - (q.c[2] + q.t[2] / 2))) {
+    s += rect(X(b.c[0] - b.t[0] / 2), Y(b.c[1] - b.t[1] / 2), X(b.c[0] + b.t[0] / 2), Y(b.c[1] + b.t[1] / 2), classe(b));
+  }
+  s += `<line x1="${X(e.x0) - 8}" y1="${Y(0)}" x2="${X(e.x1) + 8}" y2="${Y(0)}" class="sol"/>`;
+  // cotes de face
+  const mods = plat.modules.filter((m) => !options.moduleId || m.module.id === options.moduleId);
+  const bords = (liste) => [...new Set(liste.flatMap((m) => [m.module.position[0] - m.module.params.largeur / 2, m.module.position[0] + m.module.params.largeur / 2]).map(Math.round))].sort((a, b) => a - b);
+  const xs = bords(mods.filter((m) => m.module.position[1] < 1000));
+  const xh = bords(mods.filter((m) => m.module.position[1] >= 1000));
+  const yB = Y(0) + 8;
+  if (xs.length > 2) s += chaine(xs, yB, false, (x) => [X(x), Y(0)]);
+  if (xh.length >= 2) {
+    const yHaut = Math.max(...mods.filter((m) => m.module.position[1] >= 1000).map((m) => m.module.position[1] + m.gen.encombrement.hauteur));
+    s += chaine(xh, Y(e.y1) - 7, false, (x) => [X(x), Y(yHaut)]);
+  }
+  s += cote([X(e.x0), Y(0)], [X(e.x1), Y(0)], yB + (xs.length > 2 ? 7 : 0), Math.round(W), false);
+  s += cote([X(e.x0), Y(e.y0)], [X(e.x0), Y(e.y1)], X(e.x0) - 9, Math.round(H), true);
+  const ys = [...new Set(plat.modules.filter((m) => !options.moduleId || m.module.id === options.moduleId)
+    .flatMap((m) => [m.module.position[1], m.module.position[1] + m.gen.encombrement.hauteur]).concat([0]).map(Math.round))].sort((a, b) => a - b);
+  if (ys.length > 2) s += chaine(ys, X(e.x1) + 9, true, (y) => [X(e.x1), Y(y)]);
+  svg += `<g>${s}</g><text x="${ZONES.face.x0}" y="${ZONES.face.y0 - 4}" class="titre-vue">VUE DE FACE</text>`;
+
+  // --- Vue de dessus (sous la face) : peintre du bas vers le haut
+  s = '';
+  for (const b of [...bs].sort((p, q) => (p.c[1] + p.t[1] / 2) - (q.c[1] + q.t[1] / 2))) {
+    s += rect(X(b.c[0] - b.t[0] / 2), Zd(b.c[2] - b.t[2] / 2), X(b.c[0] + b.t[0] / 2), Zd(b.c[2] + b.t[2] / 2), classe(b));
+  }
+  s += `<line x1="${X(e.x0) - 8}" y1="${Zd(0)}" x2="${X(e.x1) + 8}" y2="${Zd(0)}" class="mur"/>`;
+  for (let x = X(e.x0) - 8; x < X(e.x1) + 8; x += 2.5) s += `<line x1="${x}" y1="${Zd(0)}" x2="${x + 2}" y2="${Zd(0) - 2}" class="hachure"/>`;
+  for (const { module: m } of plat.modules) {
+    if (options.moduleId && m.id !== options.moduleId) continue;
+    const cx = X(m.position[0]), cy = Zd(m.position[2]);
+    s += `<circle cx="${cx}" cy="${cy}" r="3.2" class="bulle"/><text x="${cx}" y="${cy + 1}" class="txt-bulle" text-anchor="middle">${m.id}</text>`;
+  }
+  s += cote([X(e.x0), Zd(e.z1)], [X(e.x1), Zd(e.z1)], Zd(e.z1) + 8, Math.round(W), false);
+  s += cote([X(e.x1), Zd(e.z0)], [X(e.x1), Zd(e.z1)], X(e.x1) + 9, Math.round(D), true);
+  svg += `<g>${s}</g><text x="${ZONES.dessus.x0}" y="${ZONES.dessus.y0 - 2}" class="titre-vue">VUE DE DESSUS</text>`;
+
+  // --- Vue de gauche (à droite de la face) : peintre, x décroissant
+  s = '';
+  for (const b of [...bs].sort((p, q) => (q.c[0] - q.t[0] / 2) - (p.c[0] - p.t[0] / 2))) {
+    s += rect(Zc(b.c[2] - b.t[2] / 2), Y(b.c[1] - b.t[1] / 2), Zc(b.c[2] + b.t[2] / 2), Y(b.c[1] + b.t[1] / 2), classe(b));
+  }
+  s += `<line x1="${Zc(e.z0) - 6}" y1="${Y(0)}" x2="${Zc(e.z1) + 8}" y2="${Y(0)}" class="sol"/>`;
+  s += `<line x1="${Zc(0)}" y1="${Y(0)}" x2="${Zc(0)}" y2="${Y(e.y1) - 6}" class="mur"/>`;
+  s += cote([Zc(e.z0), Y(0)], [Zc(e.z1), Y(0)], Y(0) + 8, Math.round(D), false);
+  s += cote([Zc(e.z1), Y(e.y0)], [Zc(e.z1), Y(e.y1)], Zc(e.z1) + 9, Math.round(H), true);
+  svg += `<g>${s}</g><text x="${ZONES.cote.x0}" y="${ZONES.cote.y0 - 4}" class="titre-vue">VUE DE GAUCHE</text>`;
+
+  // --- Perspective
+  if (options.image) {
+    const z = ZONES.persp;
+    svg += `<image href="${options.image}" x="${z.x0}" y="${z.y0}" width="${z.x1 - z.x0}" height="${z.y1 - z.y0}" preserveAspectRatio="xMidYMid meet"/>`;
+    svg += `<text x="${z.x0}" y="${z.y0 - 1}" class="titre-vue">PERSPECTIVE</text>`;
+  }
+
+  // --- Cartouche
+  const c = ZONES.cart, ca = cartouche;
+  const L = c.x1 - c.x0;
+  let t = `<rect x="${c.x0}" y="${c.y0}" width="${L}" height="${c.y1 - c.y0}" class="cadre-cart"/>`;
+  t += `<rect x="${c.x0}" y="${c.y0}" width="${L}" height="11" class="bandeau"/>`;
+  t += `<text x="${c.x0 + 3}" y="${c.y0 + 7.4}" class="txt-societe">${esc(ca.societe)}</text>`;
+  const champs = [
+    ['PROJET', ca.projet, 0, 0.5], ['CLIENT', ca.client, 0.5, 0.5],
+    ['DÉSIGNATION', ca.designation, 0, 1],
+  ];
+  let y = c.y0 + 11;
+  const ligneCart = (cases, h) => {
+    for (const [lab, val, x, w] of cases) {
+      const x0 = c.x0 + x * L;
+      t += `<rect x="${x0}" y="${y}" width="${w * L}" height="${h}" class="case"/>`;
+      t += `<text x="${x0 + 1.5}" y="${y + 3}" class="txt-lab">${lab}</text>`;
+      t += `<text x="${x0 + 1.5}" y="${y + h - 2}" class="txt-val">${esc(val)}</text>`;
+    }
+    y += h;
+  };
+  ligneCart(champs.slice(0, 2), 10);
+  ligneCart(champs.slice(2), 10);
+  ligneCart([['N° PLAN', ca.numero, 0, 0.22], ['IND.', ca.indice, 0.22, 0.1], ['ÉCHELLE', `1:${den}`, 0.32, 0.16], ['FORMAT', 'A3', 0.48, 0.12], ['DATE', ca.date, 0.6, 0.2], ['DESSINÉ', ca.dessine, 0.8, 0.2]], 10);
+  t += `<text x="${c.x0 + 1.5}" y="${y + 4}" class="txt-lab">Projection européenne · cotes en mm · ${esc(ca.verifie ? 'vérifié : ' + ca.verifie : 'à vérifier avant fabrication')}</text>`;
+  svg += t;
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${FEUILLE.l} ${FEUILLE.h}" width="${FEUILLE.l}mm" height="${FEUILLE.h}mm" font-family="Arial, Helvetica, sans-serif">
+  <style>
+    .pan{fill:#fff;stroke:#1d1d1f;stroke-width:.25}
+    .pan.facade{fill:#fbf8f3}
+    .pan.plan{fill:#f1ede6}
+    .pan.quinc{fill:#e9e9ea;stroke-width:.18}
+    .pan.evier{fill:#dcdfe2;stroke-width:.18}
+    .sol{stroke:#1d1d1f;stroke-width:.5}
+    .mur{stroke:#1d1d1f;stroke-width:.5}
+    .hachure{stroke:#1d1d1f;stroke-width:.15}
+    .attache{stroke:#5a5a5e;stroke-width:.13}
+    .cote{stroke:#5a5a5e;stroke-width:.13}
+    .tick{stroke:#1d1d1f;stroke-width:.3}
+    .txt-cote{font-size:2.5px;fill:#1d1d1f}
+    .titre-vue{font-size:3px;font-weight:bold;letter-spacing:.3px;fill:#1d1d1f}
+    .bulle{fill:#fff;stroke:#b5652d;stroke-width:.3}
+    .txt-bulle{font-size:2.3px;fill:#b5652d;font-weight:bold}
+    .cadre-cart,.case{fill:#fff;stroke:#1d1d1f;stroke-width:.25}
+    .bandeau{fill:#24221f}
+    .txt-societe{font-size:4.2px;font-weight:bold;fill:#fff;letter-spacing:.3px}
+    .txt-lab{font-size:1.9px;fill:#6d685f;letter-spacing:.2px}
+    .txt-val{font-size:3.2px;fill:#1d1d1f;font-weight:bold}
+    .cadre{fill:none;stroke:#1d1d1f;stroke-width:.5}
+  </style>
+  <rect width="420" height="297" fill="#fff"/>
+  <rect x="10" y="10" width="400" height="277" class="cadre"/>
+  ${svg}
+</svg>`;
+}
+
+// Matériaux 3D : textures bois procédurales (aucun fichier image requis), mélaminé, laque, métal.
+
+const TAILLE = 1024;
+const cacheTextures = {};
+
+// Bruit 1D lissé et périodique (raccord parfait de la texture).
+function bruitPeriodique(n, graine, lissage) {
+  let s = graine;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const brut = Array.from({ length: n }, rnd);
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let acc = 0;
+    for (let k = -lissage; k <= lissage; k++) acc += brut[(i + k + n) % n];
+    out[i] = acc / (2 * lissage + 1);
+  }
+  return out;
+}
+
+const PALETTES = {
+  chene:   { clair: [205, 168, 124], fonce: [150, 108, 70],  pores: [118, 84, 52] },
+  bouleau: { clair: [232, 214, 182], fonce: [208, 184, 144], pores: [190, 164, 124] },
+  noyer:   { clair: [128, 88, 62],   fonce: [78, 50, 34],    pores: [52, 34, 24] },
+};
+
+function textureBois(essence) {
+  if (cacheTextures[essence]) return cacheTextures[essence];
+  const pal = PALETTES[essence] || PALETTES.chene;
+  const c = document.createElement('canvas');
+  c.width = c.height = TAILLE;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(TAILLE, TAILLE);
+  const ligne = bruitPeriodique(TAILLE, 7, 2);
+  const ligneLarge = bruitPeriodique(TAILLE, 13, 24);
+  const pores = bruitPeriodique(TAILLE * 8, 29, 0);
+  const T = (k) => (2 * Math.PI * k) / TAILLE;
+  for (let y = 0; y < TAILLE; y++) {
+    for (let x = 0; x < TAILLE; x++) {
+      // x = sens du fil, y = travers du fil
+      const ondulation = 1.2 * Math.sin(T(1) * x + T(1) * y) + 0.5 * Math.sin(T(3) * x + 1.3) + 3 * ligneLarge[y];
+      const cerne = Math.sin(T(22) * y + ondulation);
+      let t = Math.pow(0.5 + 0.5 * cerne, 6);
+      t = 0.4 * t + 0.5 * ligne[y] + 0.1 * ligneLarge[(y * 3) % TAILLE];
+      const pore = pores[(y * 8 + Math.floor(x / 37)) % pores.length] > 0.93 ? 0.5 : 0;
+      const i = (y * TAILLE + x) * 4;
+      for (let k = 0; k < 3; k++) {
+        let v = pal.clair[k] + (pal.fonce[k] - pal.clair[k]) * Math.min(1, t);
+        v = v + (pal.pores[k] - v) * pore;
+        img.data[i + k] = v;
+      }
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
+  cacheTextures[essence] = tex;
+  return tex;
+}
+
+function materiauPanneau(id) {
+  const m = MATERIAUX[id];
+  if (m.aspect === 'bois') {
+    return new THREE.MeshPhysicalMaterial({
+      map: textureBois(m.essence), roughness: m.vernis ? 0.45 : 0.58,
+      clearcoat: m.vernis ? 0.6 : 0.15, clearcoatRoughness: m.vernis ? 0.25 : 0.5,
+    });
+  }
+  if (m.aspect === 'laque') {
+    return new THREE.MeshPhysicalMaterial({
+      color: m.couleur, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08,
+    });
+  }
+  return new THREE.MeshPhysicalMaterial({ color: m.couleur, roughness: 0.5, clearcoat: 0.05 });
+}
+
+const MAT_INOX = new THREE.MeshStandardMaterial({ color: 0xd4d6d8, metalness: 1, roughness: 0.26 });
+const MAT_NICKEL = new THREE.MeshStandardMaterial({ color: 0xbfc3c7, metalness: 1, roughness: 0.35 });
+const MAT_PLASTIQUE = new THREE.MeshStandardMaterial({ color: 0x2b2b2d, roughness: 0.6 });
+
+// UV en millimètres, alignées sur le sens du fil du panneau (1 répétition de texture = 600 mm).
+function uvSensDuFil(geo, axeFil, decalage) {
+  const pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv;
+  const g = { x: 0, y: 1, z: 2 }[axeFil];
+  const ECH = 600;
+  for (let i = 0; i < pos.count; i++) {
+    const n = [Math.abs(nor.getX(i)), Math.abs(nor.getY(i)), Math.abs(nor.getZ(i))];
+    const axeN = n.indexOf(Math.max(...n));
+    const plan = [0, 1, 2].filter((a) => a !== axeN);
+    const p = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+    let u, v;
+    if (plan.includes(g)) {
+      u = p[g];
+      v = p[plan.find((a) => a !== g)];
+    } else {
+      u = p[plan[0]]; v = p[plan[1]];
+    }
+    uv.setXY(i, (u + decalage) / ECH, (v + decalage * 0.37) / ECH);
+  }
+  uv.needsUpdate = true;
+}
+
+// Visionneuse 3D : scène studio, modules, quincailleries, cotes, vue éclatée, sélection, déplacement, rendu HD.
+
+const MM = 0.001;
+const DIST_ECLATE = 260; // mm
+const MAT_HETRE = new THREE.MeshStandardMaterial({ color: 0xd9b98c, roughness: 0.8 });
+const MAT_GALVA = new THREE.MeshStandardMaterial({ color: 0xa9adb1, metalness: 0.9, roughness: 0.45 });
+const MAT_CUVE = new THREE.MeshStandardMaterial({ color: 0x9a9da1, metalness: 1, roughness: 0.38 });
+
+// Environnement « studio photo » généré : dégradé + 3 boîtes à lumière.
+function environnementStudio() {
+  const W = 512, H = 256;
+  const data = new Float32Array(W * H * 4);
+  const dirDe = (lon, lat) => [Math.cos(lat) * Math.sin(lon), Math.sin(lat), Math.cos(lat) * Math.cos(lon)];
+  const boites = [
+    { lon: 0.7, lat: 0.55, taille: 0.38, I: 7 },
+    { lon: -2.0, lat: 0.35, taille: 0.55, I: 2.2 },
+    { lon: 2.8, lat: 0.9, taille: 0.3, I: 3 },
+  ].map((b) => ({ ...b, dir: dirDe(b.lon, b.lat) }));
+  for (let y = 0; y < H; y++) {
+    const lat = (0.5 - (y + 0.5) / H) * Math.PI;
+    for (let x = 0; x < W; x++) {
+      const lon = ((x + 0.5) / W) * 2 * Math.PI - Math.PI;
+      const d = dirDe(lon, lat);
+      let v = 0.22 + 0.55 * THREE.MathUtils.smoothstep(lat, -0.2, 0.8);
+      for (const b of boites) {
+        const ang = Math.acos(Math.min(1, d[0] * b.dir[0] + d[1] * b.dir[1] + d[2] * b.dir[2]));
+        v += b.I * (1 - THREE.MathUtils.smoothstep(ang, b.taille * 0.75, b.taille));
+      }
+      const i = (y * W + x) * 4;
+      data[i] = v; data[i + 1] = v * 0.985; data[i + 2] = v * 0.96; data[i + 3] = 1;
+    }
+  }
+  const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+class Visionneuse {
+  constructor(conteneur) {
+    this.conteneur = conteneur;
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.95;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.VSMShadowMap;
+    conteneur.appendChild(this.renderer.domElement);
+
+    this.labels = new CSS2DRenderer();
+    Object.assign(this.labels.domElement.style, { position: 'absolute', inset: '0', pointerEvents: 'none' });
+    conteneur.appendChild(this.labels.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0xe4e1dc);
+    this.scene.fog = new THREE.Fog(0xe4e1dc, 9, 26);
+    this.scene.environment = environnementStudio();
+    this.scene.environmentIntensity = 0.9;
+
+    this.camera = new THREE.PerspectiveCamera(32, 1, 0.05, 60);
+    this.camera.position.set(1.7, 1.25, 2.3);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.target.set(0, 0.4, 0);
+    this.controls.maxPolarAngle = Math.PI * 0.495;
+
+    this.soleil = new THREE.DirectionalLight(0xfff4e8, 1.6);
+    this.soleil.position.set(1.6, 3, 2.6);
+    this.soleil.castShadow = true;
+    this.soleil.shadow.mapSize.set(2048, 2048);
+    this.soleil.shadow.radius = 8; this.soleil.shadow.blurSamples = 16;
+    this.soleil.shadow.bias = -0.0004;
+    Object.assign(this.soleil.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 0.5, far: 10 });
+    this.scene.add(this.soleil, this.soleil.target);
+
+    const sol = new THREE.Mesh(new THREE.CircleGeometry(14, 64), new THREE.MeshStandardMaterial({ color: 0xf2eee8, roughness: 0.95 }));
+    sol.rotation.x = -Math.PI / 2;
+    sol.receiveShadow = true;
+    this.scene.add(sol);
+
+    this.meuble = new THREE.Group();
+    this.meuble.scale.setScalar(MM);
+    this.scene.add(this.meuble);
+    this.cotes = new THREE.Group();
+    this.cotes.scale.setScalar(MM);
+    this.scene.add(this.cotes);
+
+    this.cadreSel = new THREE.Box3Helper(new THREE.Box3(), 0xb5652d);
+    this.cadreSel.visible = false;
+    Object.assign(this.cadreSel.material, { fog: false, depthTest: false, transparent: true, opacity: 0.85 });
+    this.cadreSel.renderOrder = 999;
+    this.scene.add(this.cadreSel);
+
+    this.gizmo = new TransformControls(this.camera, this.renderer.domElement);
+    this.gizmo.setTranslationSnap(10);
+    this.gizmo.setSize(0.8);
+    this.gizmo.addEventListener('dragging-changed', (e) => {
+      this.controls.enabled = !e.value;
+      this.enDeplacement = e.value;
+      if (!e.value && this.gizmo.object) this.onDeplacement(this.gizmo.object.userData.moduleId, this.gizmo.object.position.toArray(), true);
+    });
+    this.gizmo.addEventListener('objectChange', () => {
+      const o = this.gizmo.object;
+      if (!o) return;
+      const p = this.onDeplacement(o.userData.moduleId, o.position.toArray(), false);
+      if (p) o.position.set(...p);
+      this.majCadre();
+    });
+    this.scene.add(this.gizmo.getHelper());
+
+    this.visibles = { corps: true, facade: true, fond: true, plan: true, quincaillerie: true, cotes: true };
+    this.eclate = 0;
+    this.sel = { moduleId: null, pieceId: null };
+    this.onSelection = () => {};
+    this.onDeplacement = () => {};
+    this.hd = false;
+
+    this.raycaster = new THREE.Raycaster();
+    let down = null;
+    this.renderer.domElement.addEventListener('pointerdown', (e) => (down = [e.clientX, e.clientY]));
+    this.renderer.domElement.addEventListener('pointerup', (e) => {
+      if (!down || this.enDeplacement || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+      this.clic(e);
+    });
+
+    new ResizeObserver(() => this.redimensionner()).observe(conteneur);
+    this.redimensionner();
+    this.renderer.setAnimationLoop(() => this.boucle());
+  }
+
+  redimensionner() {
+    const w = this.conteneur.clientWidth, h = this.conteneur.clientHeight;
+    if (!w || !h) return;
+    this.renderer.setSize(w, h);
+    this.labels.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    if (this.composer) this.composer.setSize(w, h);
+  }
+
+  construire(plat, boiteTotale) {
+    this.gizmo.detach();
+    for (const o of [...this.meuble.children]) {
+      o.traverse((c) => { if (c.isMesh) { c.geometry.dispose(); if (c.userData.matPropre) c.material.dispose(); } });
+      this.meuble.remove(o);
+    }
+    this.groupes = {};
+    this.mesh = {};
+    let graine = 0;
+    for (const { module: m, gen } of plat.modules) {
+      const g = new THREE.Group();
+      g.position.set(...m.position);
+      g.userData = { moduleId: m.id };
+      this.meuble.add(g);
+      this.groupes[m.id] = g;
+      for (const pan of gen.panneaux) {
+        const geo = new RoundedBoxGeometry(pan.taille[0], pan.taille[1], pan.taille[2], 2, Math.min(1.2, pan.ep / 8));
+        uvSensDuFil(geo, pan.axeFil, (graine++ * 137) % 600);
+        const mesh = new THREE.Mesh(geo, materiauPanneau(pan.materiau));
+        mesh.userData = { moduleId: m.id, pieceId: pan.id, categorie: pan.categorie, base: new THREE.Vector3(...pan.centre), eclate: new THREE.Vector3(...pan.eclate), matPropre: true };
+        mesh.castShadow = mesh.receiveShadow = true;
+        g.add(mesh);
+        this.mesh[m.id + '/' + pan.id] = mesh;
+      }
+      for (const q of gen.objets3d) {
+        const o = this.quincaillerie(q);
+        o.userData = { categorie: 'quincaillerie', base: new THREE.Vector3(...q.position), eclate: new THREE.Vector3(...q.eclate) };
+        o.traverse((c) => { if (c.isMesh) c.castShadow = true; });
+        g.add(o);
+      }
+    }
+    this.construireCotes(boiteTotale);
+    this.appliquer();
+    this.selectionner(this.sel);
+    if (!this.cadre && boiteTotale) {
+      const b = boiteTotale;
+      const cible = new THREE.Vector3((b.x0 + b.x1) / 2, (b.y1 / 2), (b.z0 + b.z1) / 2).multiplyScalar(MM);
+      this.controls.target.copy(cible);
+      const d = Math.max(b.x1 - b.x0, b.y1, b.z1 - b.z0) * MM * 3.2;
+      this.camera.position.copy(cible).add(new THREE.Vector3(0.55, 0.38, 0.75).normalize().multiplyScalar(d));
+      this.cadre = true;
+    }
+  }
+
+  recadrer(b) {
+    this.cadre = false;
+    if (b) this.construireCotes(b);
+    this.cadre = false;
+    const cible = new THREE.Vector3((b.x0 + b.x1) / 2, b.y1 / 2, (b.z0 + b.z1) / 2).multiplyScalar(MM);
+    this.controls.target.copy(cible);
+    const d = Math.max(b.x1 - b.x0, b.y1, b.z1 - b.z0) * MM * 3.2;
+    this.camera.position.copy(cible).add(new THREE.Vector3(0.55, 0.38, 0.75).normalize().multiplyScalar(d));
+    this.cadre = true;
+  }
+
+  quincaillerie(q) {
+    const g = new THREE.Group();
+    const ajoute = (geo, mat, x = 0, y = 0, z = 0, rx = 0, rz = 0) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z); m.rotation.x = rx; m.rotation.z = rz;
+      g.add(m); return m;
+    };
+    if (q.type === 'charniere') {
+      const [px, , pz] = q.position;
+      ajoute(new THREE.CylinderGeometry(19, 19, 1.5, 32), MAT_NICKEL, 0, 0, -0.75, Math.PI / 2);
+      ajoute(new THREE.CylinderGeometry(17.5, 17.5, 12, 32), MAT_NICKEL, 0, 0, 6, Math.PI / 2);
+      const xCote = q.cote - px - q.sens * 6;
+      const zEmbase = q.zCorps - 37 - pz;
+      const lBras = Math.abs(zEmbase) + 6;
+      ajoute(new THREE.BoxGeometry(14, 16, lBras), MAT_NICKEL, xCote - q.sens * 4, 0, -lBras / 2);
+      ajoute(new THREE.BoxGeometry(14, 16, 14), MAT_NICKEL, (xCote - q.sens * 4) / 2, 0, -4);
+      ajoute(new THREE.BoxGeometry(10, 52, 22), MAT_PLASTIQUE, xCote + q.sens * 1, 0, zEmbase);
+      ajoute(new THREE.BoxGeometry(12, 20, 30), MAT_NICKEL, xCote - q.sens * 2, 0, zEmbase + 6);
+    } else if (q.type === 'poignee-barre') {
+      const L = (q.entraxe || 160) + 40;
+      ajoute(new THREE.CylinderGeometry(6, 6, L, 24), MAT_INOX, 0, 0, 32);
+      for (const dy of [-(q.entraxe || 160) / 2, (q.entraxe || 160) / 2]) ajoute(new THREE.CylinderGeometry(4.5, 4.5, 32, 16), MAT_INOX, 0, dy, 16, Math.PI / 2);
+    } else if (q.type === 'poignee-bouton') {
+      ajoute(new THREE.CylinderGeometry(15, 13, 8, 32), MAT_INOX, 0, 0, 24, Math.PI / 2);
+      ajoute(new THREE.CylinderGeometry(5, 6, 20, 16), MAT_INOX, 0, 0, 10, Math.PI / 2);
+    } else if (q.type === 'pied') {
+      ajoute(new THREE.CylinderGeometry(25, 27, 6, 32), MAT_PLASTIQUE, 0, 3);
+      ajoute(new THREE.CylinderGeometry(14, 14, q.hauteur - 6, 24), MAT_PLASTIQUE, 0, 6 + (q.hauteur - 6) / 2);
+    } else if (q.type === 'pied-inox') {
+      ajoute(new THREE.CylinderGeometry(15, 15, q.hauteur, 32), MAT_INOX, 0, q.hauteur / 2);
+    } else if (q.type === 'taquet') {
+      ajoute(new THREE.BoxGeometry(10, 5, 8), MAT_NICKEL);
+    } else if (q.type === 'tourillon') {
+      ajoute(new THREE.CylinderGeometry(4, 4, 35, 12), MAT_HETRE, 0, 0, 0, 0, Math.PI / 2);
+    } else if (q.type === 'clamex') {
+      ajoute(new THREE.BoxGeometry(22, 9, 40), MAT_PLASTIQUE);
+    } else if (q.type === 'excentrique') {
+      ajoute(new THREE.CylinderGeometry(7.5, 7.5, 12, 20), MAT_NICKEL, -q.sens * 34, 0);
+      ajoute(new THREE.CylinderGeometry(3.5, 3.5, 40, 10), MAT_NICKEL, -q.sens * 14, 0, 0, 0, Math.PI / 2);
+    } else if (q.type === 'evier') {
+      ajoute(new THREE.BoxGeometry(q.lc, 2, q.pc), MAT_INOX, 0, 1);
+      ajoute(new THREE.BoxGeometry(q.lc - 70, 1, q.pc - 70), MAT_CUVE, 0, 2.2);
+      ajoute(new THREE.CylinderGeometry(4, 4, 2, 16), MAT_PLASTIQUE, 0, 2.6, 0);
+      const zR = -q.pc / 2 - 30;
+      ajoute(new THREE.CylinderGeometry(16, 18, 60, 24), MAT_INOX, 0, 30, zR);
+      const bec = ajoute(new THREE.TorusGeometry(90, 7, 12, 32, Math.PI), MAT_INOX, 0, 60, zR + 90);
+      bec.rotation.y = Math.PI / 2;
+    } else if (q.type === 'rail') {
+      ajoute(new THREE.BoxGeometry(q.longueur, 60, 10), MAT_GALVA);
+    } else if (q.type === 'ferrure') {
+      ajoute(new THREE.BoxGeometry(40, 60, 50), MAT_PLASTIQUE);
+    }
+    return g;
+  }
+
+  construireCotes(b) {
+    for (const o of [...this.cotes.children]) { this.cotes.remove(o); o.traverse((c) => c.element && c.element.remove()); }
+    if (!b) return;
+    const mat = new THREE.LineBasicMaterial({ color: 0x24221f });
+    const off = 90;
+    const ligne = (a, c, texte, tick) => {
+      const pts = [new THREE.Vector3(...a), new THREE.Vector3(...c)];
+      this.cotes.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat));
+      for (const p of pts) {
+        const t = new THREE.Vector3(...tick);
+        this.cotes.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p.clone().sub(t), p.clone().add(t)]), mat));
+      }
+      const div = document.createElement('div');
+      div.className = 'cote-label'; div.textContent = texte;
+      const lab = new CSS2DObject(div);
+      lab.position.copy(pts[0]).add(pts[1]).multiplyScalar(0.5);
+      this.cotes.add(lab);
+    };
+    const W = Math.round(b.x1 - b.x0), H = Math.round(b.y1), P = Math.round(b.z1 - b.z0);
+    ligne([b.x0, 0, b.z1 + off], [b.x1, 0, b.z1 + off], `${W}`, [0, 0, 12]);
+    ligne([b.x0 - off, 0, b.z1], [b.x0 - off, b.y1, b.z1], `${H}`, [12, 0, 0]);
+    ligne([b.x0 - off, 0, b.z0], [b.x0 - off, 0, b.z1], `${P}`, [12, 0, 0]);
+  }
+
+  appliquer() {
+    for (const g of Object.values(this.groupes || {})) {
+      for (const o of g.children) {
+        o.position.copy(o.userData.base).addScaledVector(o.userData.eclate, this.eclate * DIST_ECLATE);
+        o.visible = this.visibles[o.userData.categorie] !== false;
+      }
+    }
+    this.cotes.visible = this.visibles.cotes && this.eclate < 0.02;
+    this.labels.domElement.style.display = this.cotes.visible ? '' : 'none';
+    this.majCadre();
+  }
+
+  setEclate(k) { this.eclate = k; this.appliquer(); }
+  setVisible(cat, v) { this.visibles[cat] = v; this.appliquer(); }
+
+  clic(e) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const p = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(p, this.camera);
+    const cibles = Object.values(this.mesh || {}).filter((m) => m.visible);
+    const hit = this.raycaster.intersectObjects(cibles, false)[0];
+    this.onSelection(hit ? { moduleId: hit.object.userData.moduleId, pieceId: hit.object.userData.pieceId } : { moduleId: null, pieceId: null });
+  }
+
+  selectionner(sel) {
+    this.sel = sel;
+    for (const [cle, m] of Object.entries(this.mesh || {})) {
+      const on = sel.pieceId && cle === sel.moduleId + '/' + sel.pieceId;
+      if (!m.userData.couleur) m.userData.couleur = m.material.color.clone();
+      if (on) m.material.color.set(0xe8894a); else m.material.color.copy(m.userData.couleur);
+      m.material.emissive.set(on ? 0xb5652d : 0x000000);
+      m.material.emissiveIntensity = on ? 0.25 : 0;
+    }
+    const g = sel.moduleId && this.groupes?.[sel.moduleId];
+    if (g && this.modeDeplacement) this.gizmo.attach(g); else this.gizmo.detach();
+    this.majCadre();
+  }
+
+  setDeplacement(v) { this.modeDeplacement = v; this.selectionner(this.sel); }
+
+  majCadre() {
+    const g = this.sel.moduleId && this.groupes?.[this.sel.moduleId];
+    this.cadreSel.visible = !!g && !this.hd;
+    if (g) {
+      this.scene.updateMatrixWorld(true);
+      this.cadreSel.box.setFromObject(g).expandByScalar(0.004);
+    }
+  }
+
+  async basculerHD() {
+    this.hd = !this.hd;
+    if (this.hd && !this.composer) {
+      const w = this.conteneur.clientWidth, h = this.conteneur.clientHeight;
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      const ao = new GTAOPass(this.scene, this.camera, w, h);
+      ao.updateGtaoMaterial({ radius: 0.12, distanceFallOff: 1, thickness: 1, scale: 1.3 });
+      ao.blendIntensity = 0.9;
+      this.composer.addPass(ao);
+      this.composer.addPass(new OutputPass());
+      this.composer.setSize(w, h);
+    }
+    this.renderer.shadowMap.type = THREE.VSMShadowMap;
+    this.soleil.shadow.mapSize.set(this.hd ? 4096 : 2048, this.hd ? 4096 : 2048);
+    if (this.soleil.shadow.map) { this.soleil.shadow.map.dispose(); this.soleil.shadow.map = null; }
+    this.majCadre();
+    return this.hd;
+  }
+
+  boucle() {
+    this.controls.update();
+    const gizmoVisible = this.gizmo.object;
+    if (this.hd) {
+      this.gizmo.getHelper().visible = false;
+      this.composer.render();
+      this.gizmo.getHelper().visible = !!gizmoVisible;
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+    this.labels.render(this.scene, this.camera);
+  }
+
+  capture(largeur = 1400, hauteur = 900) {
+    // Image propre (sans cotes, sans sélection) pour les plans.
+    const etat = { c: this.cotes.visible, s: this.cadreSel.visible, g: this.gizmo.getHelper().visible };
+    this.cotes.visible = false; this.cadreSel.visible = false; this.gizmo.getHelper().visible = false;
+    const taille = new THREE.Vector2();
+    this.renderer.getSize(taille);
+    const aspect = this.camera.aspect;
+    this.renderer.setSize(largeur, hauteur, false);
+    this.camera.aspect = largeur / hauteur; this.camera.updateProjectionMatrix();
+    if (this.hd && this.composer) { this.composer.setSize(largeur, hauteur); this.composer.render(); } else this.renderer.render(this.scene, this.camera);
+    const url = this.renderer.domElement.toDataURL('image/png');
+    this.renderer.setSize(taille.x, taille.y, false);
+    this.camera.aspect = aspect; this.camera.updateProjectionMatrix();
+    if (this.composer) this.composer.setSize(taille.x, taille.y);
+    this.cotes.visible = etat.c; this.cadreSel.visible = etat.s; this.gizmo.getHelper().visible = etat.g;
+    return url;
+  }
+}
+
+
+const $ = (s) => document.querySelector(s);
+const SCHEMA = schemaCaisson(CATALOGUE);
+const CLE = 'atelier-projet-v2';
+
+let projet;
+try { projet = JSON.parse(localStorage.getItem(CLE)); } catch { projet = null; }
+if (!projet || !projet.modules) { projet = nouveauProjet(); ajouterModule(projet, 'caisson-bas'); }
+let sel = { moduleId: projet.modules[0]?.id || null, pieceId: null };
+let plat, lignes, quinc, boite, onglet = '3d';
+const optionsPlan = { portee: 'projet', facades: true, echelle: 0 };
+
+const vue = new Visionneuse($('#canvas-3d'));
+const sauver = () => { try { localStorage.setItem(CLE, JSON.stringify(projet)); } catch {} };
+const moduleSel = () => projet.modules.find((m) => m.id === sel.moduleId);
+const f2 = (n, d = 2) => n.toFixed(d).replace('.', ',');
+
+function boiteTotale() {
+  if (!plat.modules.length) return null;
+  const bs = plat.modules.map(({ module, gen }) => boiteModule(module, gen));
+  return bs.reduce((a, b) => ({ x0: Math.min(a.x0, b.x0), x1: Math.max(a.x1, b.x1), y0: Math.min(a.y0, b.y0), y1: Math.max(a.y1, b.y1), z0: Math.min(a.z0, b.z0), z1: Math.max(a.z1, b.z1) }));
+}
+
+// ---------- Recalcul complet : projet → 3D + fiche + plans
+function recalculer(inspecteur = true) {
+  plat = aplatir(projet);
+  lignes = ficheDeDebit(plat);
+  quinc = nomenclatureQuinc(plat.quinc);
+  boite = boiteTotale();
+  vue.construire(plat, boite);
+  vue.selectionner(sel);
+  if (inspecteur) afficherInspecteur();
+  afficherResume();
+  if (onglet === 'plans') dessinerPlan();
+  sauver();
+}
+
+function afficherResume() {
+  const t = totaux(lignes, quinc);
+  const m2 = Object.values(t.parMat).reduce((s, v) => s + v.surface, 0);
+  $('#resume').innerHTML = `${projet.modules.length} meuble${projet.modules.length > 1 ? 's' : ''} · ${t.pieces} pièces<br>${f2(m2)} m² · ${f2(t.poidsTotal, 1)} kg` +
+    (boite ? `<br>${Math.round(boite.x1 - boite.x0)} × ${Math.round(boite.y1)} × ${Math.round(boite.z1 - boite.z0)} mm` : '');
+}
+
+// ---------- Inspecteur (panneau gauche)
+function afficherInspecteur() {
+  const box = $('#inspecteur');
+  box.innerHTML = '';
+  const m = moduleSel();
+
+  // Pièce sélectionnée
+  if (m && sel.pieceId) {
+    const gen = genererModule(m);
+    const pan = gen.panneaux.find((p) => p.id === sel.pieceId);
+    if (pan) box.appendChild(cartePiece(m, pan));
+  }
+
+  // Liste des meubles
+  const cp = document.createElement('div');
+  cp.className = 'carte';
+  cp.innerHTML = `<div class="carte-titre"><h2 style="margin:0">Meubles du projet</h2></div><div class="modules"></div>
+    <div class="note" style="margin-top:8px">${projet.modules.length ? 'Ajoute d’autres meubles par le menu « Ajouter ».' : 'Projet vide : utilise le menu « Ajouter ».'}</div>`;
+  for (const x of projet.modules) {
+    const d = document.createElement('div');
+    d.className = 'mod' + (x.id === sel.moduleId ? ' actif' : '');
+    d.innerHTML = `<span class="pastille">${x.id}</span>${TYPOLOGIES[x.typo].nom}<span class="dim">${x.params.largeur}×${x.params.hauteur}</span>`;
+    d.onclick = () => choisir({ moduleId: x.id, pieceId: null });
+    cp.querySelector('.modules').appendChild(d);
+  }
+  box.appendChild(cp);
+  if (!m) return;
+
+  // Meuble sélectionné
+  const cm = document.createElement('div');
+  cm.className = 'carte';
+  cm.innerHTML = `<div class="carte-titre"><b>${m.id} · ${TYPOLOGIES[m.typo].nom}</b></div>
+    <div class="ligne-btn">
+      <button class="btn-mini" data-a="dup">⧉ Dupliquer à côté</button>
+      <button class="btn-mini" data-a="sup">⬒ Superposer</button>
+      <button class="btn-mini danger" data-a="del">✕ Supprimer</button>
+    </div>
+    <div style="margin-top:10px"><h2>Position (mm)</h2>
+      <div class="trio">${['X', 'Y (hauteur)', 'Z'].map((l, i) => `<div><label>${l}</label><input type="number" step="10" data-pos="${i}" value="${m.position[i]}"></div>`).join('')}</div>
+    </div>`;
+  cm.querySelector('[data-a=dup]').onclick = () => { const n = dupliquer(projet, m.id); choisir({ moduleId: n.id, pieceId: null }); };
+  cm.querySelector('[data-a=sup]').onclick = () => { const n = superposer(projet, m.id); choisir({ moduleId: n.id, pieceId: null }); };
+  cm.querySelector('[data-a=del]').onclick = () => {
+    if (!confirm(`Supprimer ${m.id} ?`)) return;
+    supprimer(projet, m.id);
+    choisir({ moduleId: projet.modules[0]?.id || null, pieceId: null });
+  };
+  cm.querySelectorAll('[data-pos]').forEach((inp) => (inp.onchange = () => {
+    m.position[+inp.dataset.pos] = parseFloat(inp.value) || 0;
+    recalculer(false);
+  }));
+
+  SCHEMA.forEach((g, gi) => {
+    const det = document.createElement('details');
+    det.className = 'groupe';
+    det.open = gi === 0 || (sel.ouverts || []).includes(g.groupe);
+    det.ontoggle = () => { sel.ouverts = [...cm.querySelectorAll('details.groupe[open] summary')].map((s) => s.textContent); };
+    det.innerHTML = `<summary>${g.groupe}</summary>`;
+    for (const c of g.champs) {
+      if (c.si && !m.params[c.si]) continue;
+      det.appendChild(champ(m, c));
+    }
+    cm.appendChild(det);
+  });
+  box.appendChild(cm);
+}
+
+function champ(m, c) {
+  const p = m.params;
+  let el;
+  if (c.type === 'case') {
+    el = document.createElement('label');
+    el.className = 'champ-case';
+    el.innerHTML = `<input type="checkbox" ${p[c.cle] ? 'checked' : ''}> ${c.label}`;
+    el.querySelector('input').onchange = (e) => { p[c.cle] = e.target.checked; recalculer(true); };
+    return el;
+  }
+  el = document.createElement('div');
+  el.className = 'champ';
+  let input;
+  if (c.type === 'nombre') {
+    input = `<div class="unite"><input type="number" min="${c.min}" max="${c.max}" step="${c.pas}" value="${p[c.cle]}"><span>${c.unite}</span></div>`;
+  } else if (c.type === 'materiau') {
+    const fams = {};
+    for (const [k, v] of Object.entries(MATERIAUX)) (fams[v.famille] ||= []).push([k, v.nom]);
+    input = `<select>${Object.entries(fams).map(([f, l]) => `<optgroup label="${f}">${l.map(([k, n]) => `<option value="${k}" ${p[c.cle] === k ? 'selected' : ''}>${n}</option>`).join('')}</optgroup>`).join('')}</select>`;
+  } else {
+    input = `<select>${c.options.map(([v, t]) => `<option value="${v}" ${p[c.cle] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  }
+  el.innerHTML = `<label>${c.label}</label>${input}`;
+  const inp = el.querySelector('input, select');
+  inp.addEventListener(c.type === 'nombre' ? 'input' : 'change', (e) => {
+    let v = e.target.value;
+    if (c.type === 'nombre') {
+      v = parseFloat(v);
+      if (isNaN(v) || v < c.min || v > c.max) return;
+    }
+    p[c.cle] = v;
+    recalculer(c.type !== 'nombre');
+  });
+  return el;
+}
+
+function cartePiece(m, pan) {
+  const s = (m.surcharges[pan.id] ||= {});
+  const d = document.createElement('div');
+  d.className = 'carte piece';
+  const fams = {};
+  for (const [k, v] of Object.entries(MATERIAUX)) (fams[v.famille] ||= []).push(k);
+  d.innerHTML = `
+    <div class="carte-titre"><b>${pan.nom}</b><span class="note">${m.id}</span></div>
+    <div class="note">${pan.longueur} × ${pan.largeur} × ${pan.ep} mm · fil ${pan.fil ? 'imposé (sens longueur)' : 'libre'}<br>${MATERIAUX[pan.materiau].nom}</div>
+    <div class="biblio">${Object.entries(fams).map(([f, ks]) => `<div><div class="fam">${f}</div><div class="swatches">${ks.map((k) =>
+      `<div class="swatch ${MATERIAUX[k].aspect === 'bois' ? 'bois' : ''} ${pan.materiau === k ? 'actif' : ''}" data-mat="${k}" title="${MATERIAUX[k].nom}" style="background-color:${couleurApercu(k)}"></div>`).join('')}</div></div>`).join('')}</div>
+    <div style="margin-top:10px"><h2>Chants</h2>
+      <div class="trio" style="grid-template-columns:repeat(4,1fr)">${['L1', 'L2', 'l1', 'l2'].map((r) => `<div><label>${r}</label><select data-ch="${r}">${Object.entries(CHANTS).map(([k, v]) => `<option value="${k}" ${pan.chants[r] === k ? 'selected' : ''}>${k ? v.ep + ' mm' : '—'}</option>`).join('')}</select></div>`).join('')}</div>
+      <div class="note" style="margin-top:4px">L1/L2 : rives le long du fil · l1/l2 : rives en travers</div>
+    </div>
+    <div class="ligne-btn">
+      <button class="btn-mini" data-a="fil">↻ Tourner le sens du fil</button>
+      <button class="btn-mini" data-a="reset">Réinitialiser la pièce</button>
+      <button class="btn-mini" data-a="fermer">Fermer</button>
+    </div>`;
+  d.querySelectorAll('[data-mat]').forEach((sw) => (sw.onclick = () => { s.materiau = sw.dataset.mat; recalculer(true); }));
+  d.querySelectorAll('[data-ch]').forEach((se) => (se.onchange = () => {
+    s.chants = s.chants || {};
+    // les chants affichés tiennent déjà compte d'une rotation du fil : on les stocke dans le repère d'origine
+    const r = se.dataset.ch;
+    const orig = s.filTourne ? { L1: 'l1', L2: 'l2', l1: 'L1', l2: 'L2' }[r] : r;
+    s.chants[orig] = se.value;
+    recalculer(true);
+  }));
+  d.querySelector('[data-a=fil]').onclick = () => { s.filTourne = !s.filTourne; recalculer(true); };
+  d.querySelector('[data-a=reset]').onclick = () => { delete m.surcharges[pan.id]; recalculer(true); };
+  d.querySelector('[data-a=fermer]').onclick = () => choisir({ moduleId: m.id, pieceId: null });
+  return d;
+}
+
+function choisir(s) {
+  sel = { ...s, ouverts: sel.ouverts };
+  recalculer(true);
+}
+vue.onSelection = (s) => { if (s.moduleId || !vue.modeDeplacement) choisir(s); };
+vue.onDeplacement = (id, pos, fin) => {
+  const m = projet.modules.find((x) => x.id === id);
+  if (!m) return null;
+  const p = aimanter(projet, id, pos);
+  p[1] = Math.max(0, p[1]);
+  m.position = p;
+  document.querySelectorAll('[data-pos]').forEach((inp) => (inp.value = p[+inp.dataset.pos]));
+  if (fin) recalculer(false);
+  return p;
+};
+
+// ---------- Menus
+const menuAjouter = $('#menu-ajouter');
+for (const [k, t] of Object.entries(TYPOLOGIES)) {
+  const b = document.createElement('button');
+  const d = t.defauts;
+  b.innerHTML = `${t.nom}<small>${d.largeur}×${d.hauteur}×${d.profondeur}</small>`;
+  b.onclick = () => { const m = ajouterModule(projet, k); fermerMenus(); choisir({ moduleId: m.id, pieceId: null }); };
+  menuAjouter.appendChild(b);
+}
+menuAjouter.insertAdjacentHTML('beforeend', '<hr><div class="note" style="padding:4px 10px">Bientôt : tables, chaises, panneaux claire-voie, caissons d’angle.</div>');
+
+const VISIBLES = [['facade', 'Façades (portes)'], ['corps', 'Corps et étagères'], ['fond', 'Fonds'], ['plan', 'Plans de travail'], ['quincaillerie', 'Quincaillerie et assemblages'], ['cotes', 'Cotes 3D']];
+for (const [k, n] of VISIBLES) {
+  const l = document.createElement('label');
+  l.innerHTML = `<input type="checkbox" checked> ${n}`;
+  l.querySelector('input').onchange = (e) => vue.setVisible(k, e.target.checked);
+  $('#menu-affichage').appendChild(l);
+}
+{
+  const l = document.createElement('label');
+  l.innerHTML = '<input type="checkbox" checked> Résumé (en haut à droite)';
+  l.querySelector('input').onchange = (e) => ($('#resume').hidden = !e.target.checked);
+  $('#menu-affichage').appendChild(l);
+}
+
+function fermerMenus() { document.querySelectorAll('details.menu').forEach((d) => (d.open = false)); }
+document.addEventListener('click', (e) => { if (!e.target.closest('details.menu')) fermerMenus(); });
+document.querySelectorAll('details.menu').forEach((d) => d.addEventListener('toggle', () => {
+  if (d.open) document.querySelectorAll('details.menu').forEach((o) => o !== d && (o.open = false));
+}));
+
+const nomBase = () => (projet.cartouche.projet || 'projet').toLowerCase().replace(/[^a-z0-9]+/gi, '-');
+function telecharger(contenu, nom, type) {
+  const blob = contenu instanceof Blob ? contenu : new Blob([contenu], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = nom; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const ACTIONS = {
+  excel: async () => {
+    try { await exporterExcel({ lignes, quinc, cartouche: projet.cartouche, nomFichier: `fiche-debit-${nomBase()}.xlsx` }); }
+    catch (err) { alert(err.message); }
+  },
+  csv: () => telecharger(exportCSV(lignes, quinc), `fiche-debit-${nomBase()}.csv`, 'text/csv;charset=utf-8'),
+  image: () => { const a = document.createElement('a'); a.href = vue.capture(2400, 1600); a.download = `rendu-${nomBase()}.png`; a.click(); },
+  sauver: () => telecharger(JSON.stringify(projet, null, 2), `${nomBase()}.json`, 'application/json'),
+  ouvrir: () => $('#fichier').click(),
+  nouveau: () => {
+    if (!confirm('Nouveau projet ? Le projet actuel sera remplacé (pense à l’enregistrer).')) return;
+    projet = nouveauProjet(); ajouterModule(projet, 'caisson-bas');
+    vue.cadre = false;
+    choisir({ moduleId: projet.modules[0].id, pieceId: null });
+  },
+};
+document.querySelectorAll('[data-action]').forEach((b) => (b.onclick = () => { fermerMenus(); ACTIONS[b.dataset.action](); }));
+$('#fichier').onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    const p = JSON.parse(await f.text());
+    if (!p.modules) throw new Error('Fichier de projet invalide');
+    projet = p; vue.cadre = false;
+    choisir({ moduleId: projet.modules[0]?.id || null, pieceId: null });
+  } catch (err) { alert(err.message); }
+  e.target.value = '';
+};
+
+// ---------- Outils 3D
+$('#eclate').oninput = (e) => vue.setEclate(parseFloat(e.target.value));
+$('#btn-recadrer').onclick = () => boite && vue.recadrer(boite);
+$('#btn-hd').onclick = async () => {
+  const on = await vue.basculerHD();
+  $('#btn-hd').classList.toggle('actif', on);
+};
+$('#btn-deplacer').onclick = () => {
+  const on = !vue.modeDeplacement;
+  vue.setDeplacement(on);
+  $('#btn-deplacer').classList.toggle('actif', on);
+};
+$('#replier').onclick = () => {
+  $('#espace').classList.toggle('replie');
+  $('#replier').textContent = $('#espace').classList.contains('replie') ? '›' : '‹';
+};
+document.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, select, textarea')) return;
+  if (e.key === 'Escape') choisir({ moduleId: null, pieceId: null });
+  if (e.key.toLowerCase() === 'd' && e.ctrlKey && sel.moduleId) { e.preventDefault(); const n = dupliquer(projet, sel.moduleId); choisir({ moduleId: n.id, pieceId: null }); }
+  if (e.key.toLowerCase() === 'g' && !e.ctrlKey) $('#btn-deplacer').click();
+});
+
+// ---------- Plans
+let imagePlan = null;
+function panneauPlans() {
+  const c = projet.cartouche;
+  const champs = [['societe', 'Société'], ['projet', 'Projet'], ['client', 'Client'], ['designation', 'Désignation'], ['numero', 'N° de plan'], ['indice', 'Indice'], ['date', 'Date'], ['dessine', 'Dessiné par'], ['verifie', 'Vérifié par']];
+  $('#panneau-plans').innerHTML = `
+    <div class="carte"><h2>Contenu de la feuille</h2>
+      <div class="champ"><label>Portée</label><select id="pl-portee"><option value="projet">Projet entier</option>${projet.modules.map((m) => `<option value="${m.id}" ${optionsPlan.portee === m.id ? 'selected' : ''}>${m.id} · ${TYPOLOGIES[m.typo].nom}</option>`).join('')}</select></div>
+      <div class="champ"><label>Échelle</label><select id="pl-echelle"><option value="0">Automatique</option>${[5, 10, 15, 20, 25, 50].map((e) => `<option value="${e}" ${optionsPlan.echelle === e ? 'selected' : ''}>1:${e}</option>`).join('')}</select></div>
+      <label class="champ-case"><input type="checkbox" id="pl-facades" ${optionsPlan.facades ? 'checked' : ''}> Afficher les façades</label>
+      <div class="ligne-btn"><button class="btn-mini" id="pl-photo">📷 Reprendre la perspective</button></div>
+      <div class="note" style="margin-top:6px">La perspective reprend l’angle de la vue 3D : oriente le meuble dans l’onglet « Modèle 3D » puis clique ici.</div>
+    </div>
+    <div class="carte"><h2>Cartouche</h2>${champs.map(([k, l]) => `<div class="champ"><label>${l}</label><input type="text" data-cart="${k}" value="${(c[k] || '').replace(/"/g, '&quot;')}"></div>`).join('')}</div>
+    <div class="ligne-btn">
+      <button class="btn btn-plein" id="pl-imprimer">Imprimer / PDF (A3)</button>
+      <button class="btn" id="pl-svg">Télécharger SVG</button>
+    </div>
+    <div class="note" style="margin-top:8px">Pour un PDF : « Imprimer » puis choisir « Enregistrer au format PDF », format A3 paysage, marges aucune.</div>`;
+  $('#pl-portee').value = optionsPlan.portee;
+  $('#pl-portee').onchange = (e) => { optionsPlan.portee = e.target.value; dessinerPlan(); };
+  $('#pl-echelle').onchange = (e) => { optionsPlan.echelle = +e.target.value; dessinerPlan(); };
+  $('#pl-facades').onchange = (e) => { optionsPlan.facades = e.target.checked; dessinerPlan(); };
+  $('#pl-photo').onclick = () => { imagePlan = vue.capture(1400, 520); dessinerPlan(); };
+  document.querySelectorAll('[data-cart]').forEach((i) => (i.oninput = () => { projet.cartouche[i.dataset.cart] = i.value; sauver(); dessinerPlan(); }));
+  $('#pl-imprimer').onclick = () => window.print();
+  $('#pl-svg').onclick = () => telecharger($('#feuille').innerHTML, `plan-${nomBase()}.svg`, 'image/svg+xml');
+}
+function dessinerPlan() {
+  $('#feuille').innerHTML = genererPlan(plat, projet.cartouche, {
+    moduleId: optionsPlan.portee === 'projet' ? null : optionsPlan.portee,
+    facades: optionsPlan.facades, echelle: optionsPlan.echelle || 0, image: imagePlan,
+  });
+}
+function changerOnglet(o) {
+  onglet = o;
+  document.querySelectorAll('.onglet').forEach((b) => b.classList.toggle('actif', b.dataset.onglet === o));
+  $('#vue-3d').hidden = o !== '3d';
+  $('#vue-plans').hidden = o !== 'plans';
+  $('#inspecteur').hidden = o !== '3d';
+  $('#panneau-plans').hidden = o !== 'plans';
+  $('#btn-deplacer').disabled = $('#btn-hd').disabled = o !== '3d';
+  if (o === 'plans') {
+    if (!imagePlan) imagePlan = vue.capture(1400, 520);
+    panneauPlans();
+    dessinerPlan();
+  }
+}
+document.querySelectorAll('.onglet').forEach((b) => (b.onclick = () => changerOnglet(b.dataset.onglet)));
+
+recalculer(true);
+
+// Réglages de démarrage par l'adresse, pratiques pour les captures : ?eclate=0.6 · ?onglet=plans · ?demo=cuisine · ?hd=1
+const q = new URLSearchParams(location.search);
+if (q.get('demo') === 'cuisine') {
+  projet = nouveauProjet();
+  ajouterModule(projet, 'colonne');
+  const ev = ajouterModule(projet, 'caisson-evier');
+  ajouterModule(projet, 'caisson-bas');
+  const h1 = ajouterModule(projet, 'caisson-haut');
+  h1.position[0] = ev.position[0] - 100; h1.params.largeur = 600; h1.params.matFacade = 'mdf-laque-sauge';
+  ev.params.matFacade = 'mdf-laque-sauge';
+  projet.modules[0].params.matFacade = 'mdf-laque-sauge';
+  projet.modules[2].params.matFacade = 'mdf-laque-sauge';
+  projet.modules[2].params.plan = true;
+  projet.modules[2].params.pieds = true;
+  projet.modules[2].params.hauteur = 720;
+  projet.cartouche.client = 'Démo';
+  vue.cadre = false;
+  sel = { moduleId: null, pieceId: null };
+  recalculer(true);
+}
+if (q.has('piece')) { const [mid, pid] = q.get('piece').split('/'); choisir({ moduleId: mid, pieceId: pid }); }
+if (q.has('eclate')) { $('#eclate').value = q.get('eclate'); vue.setEclate(parseFloat(q.get('eclate'))); }
+if (q.has('hd')) $('#btn-hd').click();
+if (q.get('onglet') === 'plans') setTimeout(() => changerOnglet('plans'), 300);
+if (q.get('test') === 'excel') exporterExcel({ lignes, quinc, cartouche: projet.cartouche, nomFichier: 'test.xlsx' })
+  .then(async (b) => {
+    $('#aide').textContent = 'EXCEL OK ' + b.size + ' octets';
+    const t = document.createElement('textarea'); t.id = 'b64'; t.hidden = true;
+    t.value = btoa(String.fromCharCode(...new Uint8Array(await b.arrayBuffer())));
+    document.body.appendChild(t);
+  })
+  .catch((e) => ($('#aide').textContent = 'EXCEL ERREUR ' + e.message));
+if (q.has('debug')) setTimeout(() => {
+  const m = vue.mesh[sel.moduleId + '/' + sel.pieceId];
+  $('#aide').textContent = JSON.stringify({ sel: vue.sel, cadre: vue.cadreSel.visible, em: m && m.material.emissive.getHexString(), nb: Object.keys(vue.mesh).length, frame: vue.renderer.info.render.frame, err: window.__err, box: vue.cadreSel.box, inScene: !!vue.cadreSel.parent, mv: vue.cadreSel.matrixWorld.elements.slice(12) });
+}, 2500);
+window.addEventListener('error', (e) => (window.__err = e.message));
+</script>
+</body>
+</html>
