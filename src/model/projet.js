@@ -1,5 +1,5 @@
 // Projet = une composition de modules (caissons) positionnés dans la pièce, avec réglages par pièce.
-import { TYPOLOGIES, POSE_Y, genererCaisson, genererLibre } from './caisson.js';
+import { TYPOLOGIES, POSE_Y, genererCaisson, genererLibre, genererPlanTravail, genererPanneau } from './caisson.js';
 
 export function nouveauProjet() {
   return {
@@ -80,8 +80,9 @@ function appliquerSurcharges(pan, s) {
 
 export function genererModule(m) {
   const t = TYPOLOGIES[m.typo];
-  const res = m.typo === 'libre'
-    ? genererLibre(m.params, `${m.id} · ${m.params.nom || t.nom}`)
+  const res = m.typo === 'libre' ? genererLibre(m.params, `${m.id} · ${m.params.nom || t.nom}`)
+    : m.typo === 'plan-travail' ? genererPlanTravail(m.params, `${m.id} · Plan de travail ${m.params.largeur}`)
+    : m.typo === 'panneau' ? genererPanneau(m.params, `${m.id} · ${m.params.nom} ${m.params.hauteur}`)
     : genererCaisson({ ...m.params, __typo: m.typo }, `${m.id} · ${t.nom} ${m.params.largeur}`);
   res.panneaux = res.panneaux.map((p) => appliquerSurcharges(p, m.surcharges[p.id]));
   if (m.typo === 'libre') Object.assign(m.params, { largeur: res.encombrement.largeur, hauteur: res.encombrement.hauteur, profondeur: res.encombrement.profondeur });
@@ -120,15 +121,15 @@ export function boiteModule(m, gen) {
 // Aimantation : colle le module aux voisins (côte à côte, dessus, alignement du dos) si proche.
 export function aimanter(projet, id, pos, seuil = 40) {
   const m = projet.modules.find((x) => x.id === id);
-  const w = m.params.largeur;
   const moi = genererModule(m).encombrement;
+  const w = moi.largeur;
   let [x, y, z] = pos;
   let meilleurX = null, meilleurY = null, meilleurZ = null;
   const garder = (cand, val, best) => (Math.abs(cand - val) < seuil && (best === null || Math.abs(cand - val) < Math.abs(best - val)) ? cand : best);
   for (const o of projet.modules) {
     if (o.id === id) continue;
     const g = genererModule(o).encombrement;
-    const ow = o.params.largeur, [ox, oy, oz] = o.position;
+    const ow = g.largeur, [ox, oy, oz] = o.position;
     // côte à côte, bords gauches alignés, bords droits alignés, axes alignés
     for (const c of [ox + ow / 2 + w / 2, ox - ow / 2 - w / 2, ox - ow / 2 + w / 2, ox + ow / 2 - w / 2, ox]) meilleurX = garder(c, x, meilleurX);
     // posé dessus, dessous alignés, DESSUS ALIGNÉS (hauteur), sous le voisin
@@ -140,7 +141,7 @@ export function aimanter(projet, id, pos, seuil = 40) {
   if (meilleurY !== null) y = meilleurY;
   if (meilleurZ !== null) z = meilleurZ;
   if (Math.abs(y) < seuil) y = 0;
-  const zMur = m.params.profondeur / 2 + (m.params.fond === 'visse' ? 8 : 0);
+  const zMur = -moi.zArriere;
   if (Math.abs(z - zMur) < seuil) z = zMur;
   return [Math.round(x), Math.round(y), Math.round(z)];
 }

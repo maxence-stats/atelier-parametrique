@@ -1,5 +1,5 @@
 import { Visionneuse } from './render/visionneuse.js';
-import { schemaCaisson, TYPOLOGIES, SCHEMA_LIBRE, CONSTRUCTION } from './model/caisson.js';
+import { schemaCaisson, TYPOLOGIES, SCHEMA_LIBRE, SCHEMAS, CONSTRUCTION } from './model/caisson.js';
 import { etapesPose, etapesAssemblage } from './model/montage.js';
 import { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } from './render/modeles3d.js';
 import { EditeurCAD, ACCROCHAGES, COMMANDES } from './cad/editeur.js';
@@ -165,7 +165,7 @@ function carteModule(m) {
   cm.querySelectorAll('[data-pos]').forEach((inp) => (inp.onchange = () => { m.position[+inp.dataset.pos] = parseFloat(inp.value) || 0; recalculer(false); }));
   cm.querySelector('#rot-mod').onchange = (e) => { m.rotation = ((parseFloat(e.target.value) || 0) % 360 + 360) % 360; recalculer(false); };
 
-  (m.typo === 'libre' ? SCHEMA_LIBRE : SCHEMA).forEach((g, gi) => {
+  (m.typo === 'libre' ? SCHEMA_LIBRE : SCHEMAS[m.typo] || SCHEMA).forEach((g, gi) => {
     const det = document.createElement('details');
     det.className = 'groupe';
     det.open = gi === 0 || (sel.ouverts || []).includes(g.groupe);
@@ -306,11 +306,12 @@ $('#btn-pousser').onclick = () => {
 };
 vue.onPousser = (mid, axe, signe, mm, fin) => {
   const m = projet.modules.find((x) => x.id === mid);
-  if (!m || m.typo === 'libre') return;
+  if (!m || m.typo === 'libre' || m.typo === 'panneau') return;
   if (!baseTirer) baseTirer = { params: { ...m.params }, position: [...m.position] };
   const b = baseTirer;
   const dim = { x: 'largeur', y: 'hauteur', z: 'profondeur' }[axe];
-  const champ = SCHEMA[0].champs.find((c) => c.cle === dim);
+  const champ = (SCHEMAS[m.typo] || SCHEMA).flatMap((g) => g.champs).find((c) => c.cle === dim);
+  if (!champ) return;
   const v = Math.max(champ.min, Math.min(champ.max, b.params[dim] + mm));
   const reel = v - b.params[dim];
   m.params[dim] = v;
@@ -1462,6 +1463,12 @@ if (q.has('teststd')) {
   appliquerStandards();
   const m = ajouterModule(projet, 'caisson-bas');
   $('#aide').textContent = `TEST ${m.id} corps=${m.params.matCorps} porte=${m.params.epPorte} retrait=${CONSTRUCTION.retraitEtagere} haut.poignee=${TYPOLOGIES['caisson-haut'].defauts.poignee}`;
+  recalculer(true);
+}
+if (q.has('testparam')) {
+  const pt = ajouterModule(projet, 'plan-travail'); pt.params.largeur = 2000; pt.params.evier = true; pt.params.plaque = true; pt.params.xPlaque = 1600; pt.position = [1000, 858, 325];
+  projet.modules[2].params.plinthe = true; projet.modules[1].params.plinthe = true;
+  const j = ajouterModule(projet, 'panneau'); j.position = [2010.5, 0, 300]; j.params.hauteur = 858; j.params.largeur = 620;
   recalculer(true);
 }
 if (q.has('testrot')) { projet.modules[3].rotation = 30; projet.modules[2].rotation = 90; recalculer(true); }

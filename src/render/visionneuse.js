@@ -456,6 +456,12 @@ export class Visionneuse {
       ajoute(new THREE.CylinderGeometry(16, 18, 60, 24), MAT_INOX, 0, 30, zR);
       const bec = ajoute(new THREE.TorusGeometry(90, 7, 12, 32, Math.PI), MAT_INOX, 0, 60, zR + 90);
       bec.rotation.y = Math.PI / 2;
+    } else if (q.type === 'plaque') {
+      ajoute(new THREE.BoxGeometry(q.l, 5, q.pr), new THREE.MeshPhysicalMaterial({ color: 0x111214, roughness: 0.15, clearcoat: 1 }), 0, 2.5);
+      for (const [dx, dz, r] of [[-q.l / 4, -q.pr / 5, 90], [q.l / 4, -q.pr / 5, 70], [-q.l / 4, q.pr / 5, 70], [q.l / 4, q.pr / 5, 90]]) {
+        const anneau = ajoute(new THREE.TorusGeometry(r, 1.2, 6, 48), new THREE.MeshBasicMaterial({ color: 0x55575c }), dx, 5.3, dz);
+        anneau.rotation.x = Math.PI / 2;
+      }
     } else if (q.type === 'rail') {
       ajoute(new THREE.BoxGeometry(q.longueur, 60, 10), MAT_GALVA);
     } else if (q.type === 'ferrure') {

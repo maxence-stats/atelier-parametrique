@@ -26,6 +26,10 @@ export function schemaCaisson(CAT) {
       { cle: 'pieds', label: 'Pieds réglables', type: 'case' },
       { cle: 'hPieds', label: 'Hauteur pieds', type: 'nombre', min: 60, max: 200, pas: 1, unite: 'mm', si: 'pieds' },
       { cle: 'pied', label: 'Modèle de pied', type: 'choix', options: optCat('pied', CAT), si: 'pieds' },
+      { cle: 'plinthe', label: 'Plinthe', type: 'case', si: 'pieds' },
+      { cle: 'retraitPlinthe', label: 'Retrait de la plinthe', type: 'nombre', min: 0, max: 150, pas: 1, unite: 'mm', si: 'plinthe' },
+      { cle: 'epPlinthe', label: 'Épaisseur plinthe', type: 'nombre', min: 8, max: 30, pas: 1, unite: 'mm', si: 'plinthe' },
+      { cle: 'matPlinthe', label: 'Matériau plinthe', type: 'materiau', si: 'plinthe' },
       { cle: 'fixation', label: 'Fixation murale', type: 'choix', options: optCat('fixation', CAT) },
     ]},
     { groupe: 'Façade', champs: [
@@ -51,7 +55,7 @@ const BASE = {
   largeur: 600, hauteur: 800, profondeur: 600, ep: 21,
   matCorps: 'agglo-blanc', matFacade: 'agglo-chene', chant: 'ABS1',
   fond: 'rainure', dessus: 'plein', nbEtageres: 1, assemblage: 'tourillon',
-  pieds: false, hPieds: 100, pied: 'verin-100', fixation: 'aucune',
+  pieds: false, hPieds: 100, pied: 'verin-100', fixation: 'aucune', plinthe: false, retraitPlinthe: 50, epPlinthe: 16, matPlinthe: 'agglo-anthra',
   porte: true, nbPortes: '1', epPorte: 21, jeu: 2, ouverture: 'gauche', charniere: 'blum-cliptop-110', poignee: 'barre-160',
   plan: false, epPlan: 38, matPlan: 'strat-chene', debord: 20, evier: false,
 };
@@ -64,6 +68,66 @@ export const TYPOLOGIES = {
   'casier':         { nom: 'Casier ouvert',  defauts: { ...BASE, largeur: 400, hauteur: 1200, profondeur: 350, nbEtageres: 3, porte: false, fond: 'visse', matCorps: 'cp-bouleau' } },
 };
 export const POSE_Y = { 'caisson-haut': 1450 }; // hauteur de pose par défaut
+
+// ---------- Plan de travail sur mesure et panneau simple (joue, fileur, étagère, tablette)
+TYPOLOGIES['plan-travail'] = { nom: 'Plan de travail', defauts: { largeur: 2400, profondeur: 650, ep: 38, hauteur: 38, materiau: 'strat-chene', chantAvant: 'ABS2', chantsCotes: true,
+  evier: false, xEvier: 800, lEvier: 560, pEvier: 420, plaque: false, xPlaque: 1700, lPlaque: 560, pPlaque: 490 } };
+TYPOLOGIES.panneau = { nom: 'Panneau (joue, fileur, étagère)', defauts: { nom: 'Joue', largeur: 600, hauteur: 900, ep: 21, profondeur: 21, orientation: 'cote', materiau: 'agglo-blanc', chants: 'avant', fil: true } };
+POSE_Y['plan-travail'] = 820;
+export const SCHEMAS = {
+  'plan-travail': [{ groupe: 'Plan de travail', champs: [
+    { cle: 'largeur', label: 'Longueur', type: 'nombre', min: 200, max: 4200, pas: 1, unite: 'mm' },
+    { cle: 'profondeur', label: 'Profondeur', type: 'nombre', min: 200, max: 1300, pas: 1, unite: 'mm' },
+    { cle: 'ep', label: 'Épaisseur', type: 'nombre', min: 10, max: 80, pas: 1, unite: 'mm' },
+    { cle: 'materiau', label: 'Matériau', type: 'materiau' },
+    { cle: 'chantAvant', label: 'Chant avant', type: 'choix', options: [['', 'Aucun'], ['ABS1', 'ABS 1 mm'], ['ABS2', 'ABS 2 mm'], ['BOIS6', 'Alaise bois 6 mm']] },
+    { cle: 'chantsCotes', label: 'Chants sur les côtés', type: 'case' },
+  ]}, { groupe: 'Découpes', champs: [
+    { cle: 'evier', label: 'Évier', type: 'case' },
+    { cle: 'xEvier', label: 'Axe de l’évier (depuis la gauche)', type: 'nombre', min: 0, max: 4200, pas: 1, unite: 'mm', si: 'evier' },
+    { cle: 'lEvier', label: 'Découpe évier : largeur', type: 'nombre', min: 200, max: 1200, pas: 1, unite: 'mm', si: 'evier' },
+    { cle: 'pEvier', label: 'Découpe évier : profondeur', type: 'nombre', min: 200, max: 700, pas: 1, unite: 'mm', si: 'evier' },
+    { cle: 'plaque', label: 'Plaque de cuisson', type: 'case' },
+    { cle: 'xPlaque', label: 'Axe de la plaque (depuis la gauche)', type: 'nombre', min: 0, max: 4200, pas: 1, unite: 'mm', si: 'plaque' },
+    { cle: 'lPlaque', label: 'Découpe plaque : largeur', type: 'nombre', min: 200, max: 1000, pas: 1, unite: 'mm', si: 'plaque' },
+    { cle: 'pPlaque', label: 'Découpe plaque : profondeur', type: 'nombre', min: 200, max: 600, pas: 1, unite: 'mm', si: 'plaque' },
+  ]}],
+  panneau: [{ groupe: 'Panneau', champs: [
+    { cle: 'nom', label: 'Désignation', type: 'choix', options: [['Joue', 'Joue'], ['Fileur', 'Fileur'], ['Étagère murale', 'Étagère murale'], ['Tablette', 'Tablette'], ['Fond', 'Fond'], ['Panneau', 'Panneau']] },
+    { cle: 'orientation', label: 'Orientation', type: 'choix', options: [['cote', 'Debout, de côté (joue)'], ['face', 'Debout, de face (fileur)'], ['plat', 'À plat (étagère)']] },
+    { cle: 'largeur', label: 'Largeur (ou profondeur)', type: 'nombre', min: 20, max: 3000, pas: 1, unite: 'mm' },
+    { cle: 'hauteur', label: 'Hauteur (ou longueur)', type: 'nombre', min: 20, max: 3000, pas: 1, unite: 'mm' },
+    { cle: 'ep', label: 'Épaisseur', type: 'nombre', min: 3, max: 80, pas: 1, unite: 'mm' },
+    { cle: 'materiau', label: 'Matériau', type: 'materiau' },
+    { cle: 'chants', label: 'Chants', type: 'choix', options: [['avant', 'Chant avant'], ['tous', '4 chants'], ['aucun', 'Aucun']] },
+  ]}],
+};
+export function genererPlanTravail(p, nomMeuble) {
+  const W = p.largeur, P = p.profondeur, e = p.ep;
+  const cc = p.chantsCotes ? p.chantAvant || 'ABS1' : '';
+  const us = [];
+  const objets3d = [], quinc = [];
+  if (p.evier) { us.push(`Découpe évier ${p.lEvier}×${p.pEvier}, axe à ${p.xEvier} du bord gauche`); objets3d.push({ type: 'evier', categorie: 'quincaillerie', position: [p.xEvier - W / 2, e, 10], lc: p.lEvier + 40, pc: p.pEvier + 40, eclate: [0, 1, 0] }); quinc.push({ ref: `Évier à encastrer ${p.lEvier + 40}×${p.pEvier + 40} + mitigeur`, marque: '—', refFab: '', qte: 1, poids: 6 }); }
+  if (p.plaque) { us.push(`Découpe plaque ${p.lPlaque}×${p.pPlaque}, axe à ${p.xPlaque} du bord gauche`); objets3d.push({ type: 'plaque', categorie: 'quincaillerie', position: [p.xPlaque - W / 2, e, 0], l: p.lPlaque + 30, pr: p.pPlaque + 30, eclate: [0, 1, 0] }); }
+  return {
+    nomMeuble, quinc, objets3d, yEtageres: [],
+    panneaux: [{ id: 'plan', nom: 'Plan de travail', categorie: 'plan', materiau: p.materiau, ep: e, longueur: W, largeur: P, fil: true,
+      chants: { L1: p.chantAvant, L2: '', l1: cc, l2: cc }, usinages: us, taille: [W, e, P], centre: [0, e / 2, 0], axeFil: 'x', eclate: [0, 1, 0] }],
+    encombrement: { largeur: W, hauteur: e, profondeur: P, y0: 0, zArriere: -P / 2, zAvant: P / 2 },
+  };
+}
+export function genererPanneau(p, nomMeuble) {
+  const o = p.orientation, e = p.ep, L = p.largeur, H = p.hauteur;
+  const taille = o === 'cote' ? [e, H, L] : o === 'plat' ? [H, e, L] : [L, H, e];
+  const ch = 'ABS1';
+  const chants = p.chants === 'tous' ? { L1: ch, L2: ch, l1: ch, l2: ch } : p.chants === 'avant' ? { L1: ch, L2: '', l1: '', l2: '' } : { L1: '', L2: '', l1: '', l2: '' };
+  return {
+    nomMeuble, quinc: [], objets3d: [], yEtageres: [],
+    panneaux: [{ id: 'piece', nom: p.nom, categorie: 'corps', materiau: p.materiau, ep: e, longueur: H, largeur: L, fil: !!p.fil, chants, usinages: [],
+      taille, centre: [0, taille[1] / 2, 0], axeFil: o === 'plat' ? 'x' : 'y', eclate: [0, 0, 1] }],
+    encombrement: { largeur: taille[0], hauteur: taille[1], profondeur: taille[2], y0: 0, zArriere: -taille[2] / 2, zAvant: taille[2] / 2 },
+  };
+}
 
 // ---------- Panneau dessiné (contour libre extrudé depuis l'onglet Dessin)
 TYPOLOGIES.libre = { nom: 'Panneau dessiné', cache: true, defauts: { nom: 'Panneau dessiné', ep: 21, materiau: 'agglo-blanc', orientation: 'face', chant: 'ABS1', contours: [[[0, 0], [600, 0], [600, 400], [0, 400]]], L: 600, H: 400 } };
@@ -273,6 +337,15 @@ export function genererCaisson(p, nomMeuble) {
       objets3d.push({ type: pied.forme, article: pied.id, categorie: 'quincaillerie', position: [sx * (W / 2 - 50), 0, sz * (P / 2 - 50)], hauteur: p.hPieds, eclate: [0, -1, 0] });
     }
     ajouterQ(pied, 4, ` ${p.hPieds} mm`);
+    if (p.plinthe) {
+      const hP = p.hPieds - 3, ePl = p.epPlinthe;
+      panneaux.push({
+        id: 'plinthe', nom: 'Plinthe', categorie: 'facade', materiau: p.matPlinthe, ep: ePl,
+        longueur: W, largeur: hP, fil: false, chants: { L1: ch, L2: '', l1: '', l2: '' }, usinages: ['Clips de plinthe sur les pieds'],
+        taille: [W, hP, ePl], centre: [0, hP / 2 + 1, P / 2 - p.retraitPlinthe - ePl / 2], axeFil: 'x', eclate: [0, -0.5, 1],
+      });
+      quinc.push({ ref: 'Clip de plinthe pour pied réglable', marque: '—', refFab: '', qte: 2, poids: 0.01 });
+    }
   }
 
   // Fixation murale (rail de suspension)

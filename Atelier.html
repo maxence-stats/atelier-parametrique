@@ -532,6 +532,10 @@ function schemaCaisson(CAT) {
       { cle: 'pieds', label: 'Pieds réglables', type: 'case' },
       { cle: 'hPieds', label: 'Hauteur pieds', type: 'nombre', min: 60, max: 200, pas: 1, unite: 'mm', si: 'pieds' },
       { cle: 'pied', label: 'Modèle de pied', type: 'choix', options: optCat('pied', CAT), si: 'pieds' },
+      { cle: 'plinthe', label: 'Plinthe', type: 'case', si: 'pieds' },
+      { cle: 'retraitPlinthe', label: 'Retrait de la plinthe', type: 'nombre', min: 0, max: 150, pas: 1, unite: 'mm', si: 'plinthe' },
+      { cle: 'epPlinthe', label: 'Épaisseur plinthe', type: 'nombre', min: 8, max: 30, pas: 1, unite: 'mm', si: 'plinthe' },
+      { cle: 'matPlinthe', label: 'Matériau plinthe', type: 'materiau', si: 'plinthe' },
       { cle: 'fixation', label: 'Fixation murale', type: 'choix', options: optCat('fixation', CAT) },
     ]},
     { groupe: 'Façade', champs: [
@@ -557,7 +561,7 @@ const BASE = {
   largeur: 600, hauteur: 800, profondeur: 600, ep: 21,
   matCorps: 'agglo-blanc', matFacade: 'agglo-chene', chant: 'ABS1',
   fond: 'rainure', dessus: 'plein', nbEtageres: 1, assemblage: 'tourillon',
-  pieds: false, hPieds: 100, pied: 'verin-100', fixation: 'aucune',
+  pieds: false, hPieds: 100, pied: 'verin-100', fixation: 'aucune', plinthe: false, retraitPlinthe: 50, epPlinthe: 16, matPlinthe: 'agglo-anthra',
   porte: true, nbPortes: '1', epPorte: 21, jeu: 2, ouverture: 'gauche', charniere: 'blum-cliptop-110', poignee: 'barre-160',
   plan: false, epPlan: 38, matPlan: 'strat-chene', debord: 20, evier: false,
 };
@@ -570,6 +574,66 @@ const TYPOLOGIES = {
   'casier':         { nom: 'Casier ouvert',  defauts: { ...BASE, largeur: 400, hauteur: 1200, profondeur: 350, nbEtageres: 3, porte: false, fond: 'visse', matCorps: 'cp-bouleau' } },
 };
 const POSE_Y = { 'caisson-haut': 1450 }; // hauteur de pose par défaut
+
+// ---------- Plan de travail sur mesure et panneau simple (joue, fileur, étagère, tablette)
+TYPOLOGIES['plan-travail'] = { nom: 'Plan de travail', defauts: { largeur: 2400, profondeur: 650, ep: 38, hauteur: 38, materiau: 'strat-chene', chantAvant: 'ABS2', chantsCotes: true,
+  evier: false, xEvier: 800, lEvier: 560, pEvier: 420, plaque: false, xPlaque: 1700, lPlaque: 560, pPlaque: 490 } };
+TYPOLOGIES.panneau = { nom: 'Panneau (joue, fileur, étagère)', defauts: { nom: 'Joue', largeur: 600, hauteur: 900, ep: 21, profondeur: 21, orientation: 'cote', materiau: 'agglo-blanc', chants: 'avant', fil: true } };
+POSE_Y['plan-travail'] = 820;
+const SCHEMAS = {
+  'plan-travail': [{ groupe: 'Plan de travail', champs: [
+    { cle: 'largeur', label: 'Longueur', type: 'nombre', min: 200, max: 4200, pas: 1, unite: 'mm' },
+    { cle: 'profondeur', label: 'Profondeur', type: 'nombre', min: 200, max: 1300, pas: 1, unite: 'mm' },
+    { cle: 'ep', label: 'Épaisseur', type: 'nombre', min: 10, max: 80, pas: 1, unite: 'mm' },
+    { cle: 'materiau', label: 'Matériau', type: 'materiau' },
+    { cle: 'chantAvant', label: 'Chant avant', type: 'choix', options: [['', 'Aucun'], ['ABS1', 'ABS 1 mm'], ['ABS2', 'ABS 2 mm'], ['BOIS6', 'Alaise bois 6 mm']] },
+    { cle: 'chantsCotes', label: 'Chants sur les côtés', type: 'case' },
+  ]}, { groupe: 'Découpes', champs: [
+    { cle: 'evier', label: 'Évier', type: 'case' },
+    { cle: 'xEvier', label: 'Axe de l’évier (depuis la gauche)', type: 'nombre', min: 0, max: 4200, pas: 1, unite: 'mm', si: 'evier' },
+    { cle: 'lEvier', label: 'Découpe évier : largeur', type: 'nombre', min: 200, max: 1200, pas: 1, unite: 'mm', si: 'evier' },
+    { cle: 'pEvier', label: 'Découpe évier : profondeur', type: 'nombre', min: 200, max: 700, pas: 1, unite: 'mm', si: 'evier' },
+    { cle: 'plaque', label: 'Plaque de cuisson', type: 'case' },
+    { cle: 'xPlaque', label: 'Axe de la plaque (depuis la gauche)', type: 'nombre', min: 0, max: 4200, pas: 1, unite: 'mm', si: 'plaque' },
+    { cle: 'lPlaque', label: 'Découpe plaque : largeur', type: 'nombre', min: 200, max: 1000, pas: 1, unite: 'mm', si: 'plaque' },
+    { cle: 'pPlaque', label: 'Découpe plaque : profondeur', type: 'nombre', min: 200, max: 600, pas: 1, unite: 'mm', si: 'plaque' },
+  ]}],
+  panneau: [{ groupe: 'Panneau', champs: [
+    { cle: 'nom', label: 'Désignation', type: 'choix', options: [['Joue', 'Joue'], ['Fileur', 'Fileur'], ['Étagère murale', 'Étagère murale'], ['Tablette', 'Tablette'], ['Fond', 'Fond'], ['Panneau', 'Panneau']] },
+    { cle: 'orientation', label: 'Orientation', type: 'choix', options: [['cote', 'Debout, de côté (joue)'], ['face', 'Debout, de face (fileur)'], ['plat', 'À plat (étagère)']] },
+    { cle: 'largeur', label: 'Largeur (ou profondeur)', type: 'nombre', min: 20, max: 3000, pas: 1, unite: 'mm' },
+    { cle: 'hauteur', label: 'Hauteur (ou longueur)', type: 'nombre', min: 20, max: 3000, pas: 1, unite: 'mm' },
+    { cle: 'ep', label: 'Épaisseur', type: 'nombre', min: 3, max: 80, pas: 1, unite: 'mm' },
+    { cle: 'materiau', label: 'Matériau', type: 'materiau' },
+    { cle: 'chants', label: 'Chants', type: 'choix', options: [['avant', 'Chant avant'], ['tous', '4 chants'], ['aucun', 'Aucun']] },
+  ]}],
+};
+function genererPlanTravail(p, nomMeuble) {
+  const W = p.largeur, P = p.profondeur, e = p.ep;
+  const cc = p.chantsCotes ? p.chantAvant || 'ABS1' : '';
+  const us = [];
+  const objets3d = [], quinc = [];
+  if (p.evier) { us.push(`Découpe évier ${p.lEvier}×${p.pEvier}, axe à ${p.xEvier} du bord gauche`); objets3d.push({ type: 'evier', categorie: 'quincaillerie', position: [p.xEvier - W / 2, e, 10], lc: p.lEvier + 40, pc: p.pEvier + 40, eclate: [0, 1, 0] }); quinc.push({ ref: `Évier à encastrer ${p.lEvier + 40}×${p.pEvier + 40} + mitigeur`, marque: '—', refFab: '', qte: 1, poids: 6 }); }
+  if (p.plaque) { us.push(`Découpe plaque ${p.lPlaque}×${p.pPlaque}, axe à ${p.xPlaque} du bord gauche`); objets3d.push({ type: 'plaque', categorie: 'quincaillerie', position: [p.xPlaque - W / 2, e, 0], l: p.lPlaque + 30, pr: p.pPlaque + 30, eclate: [0, 1, 0] }); }
+  return {
+    nomMeuble, quinc, objets3d, yEtageres: [],
+    panneaux: [{ id: 'plan', nom: 'Plan de travail', categorie: 'plan', materiau: p.materiau, ep: e, longueur: W, largeur: P, fil: true,
+      chants: { L1: p.chantAvant, L2: '', l1: cc, l2: cc }, usinages: us, taille: [W, e, P], centre: [0, e / 2, 0], axeFil: 'x', eclate: [0, 1, 0] }],
+    encombrement: { largeur: W, hauteur: e, profondeur: P, y0: 0, zArriere: -P / 2, zAvant: P / 2 },
+  };
+}
+function genererPanneau(p, nomMeuble) {
+  const o = p.orientation, e = p.ep, L = p.largeur, H = p.hauteur;
+  const taille = o === 'cote' ? [e, H, L] : o === 'plat' ? [H, e, L] : [L, H, e];
+  const ch = 'ABS1';
+  const chants = p.chants === 'tous' ? { L1: ch, L2: ch, l1: ch, l2: ch } : p.chants === 'avant' ? { L1: ch, L2: '', l1: '', l2: '' } : { L1: '', L2: '', l1: '', l2: '' };
+  return {
+    nomMeuble, quinc: [], objets3d: [], yEtageres: [],
+    panneaux: [{ id: 'piece', nom: p.nom, categorie: 'corps', materiau: p.materiau, ep: e, longueur: H, largeur: L, fil: !!p.fil, chants, usinages: [],
+      taille, centre: [0, taille[1] / 2, 0], axeFil: o === 'plat' ? 'x' : 'y', eclate: [0, 0, 1] }],
+    encombrement: { largeur: taille[0], hauteur: taille[1], profondeur: taille[2], y0: 0, zArriere: -taille[2] / 2, zAvant: taille[2] / 2 },
+  };
+}
 
 // ---------- Panneau dessiné (contour libre extrudé depuis l'onglet Dessin)
 TYPOLOGIES.libre = { nom: 'Panneau dessiné', cache: true, defauts: { nom: 'Panneau dessiné', ep: 21, materiau: 'agglo-blanc', orientation: 'face', chant: 'ABS1', contours: [[[0, 0], [600, 0], [600, 400], [0, 400]]], L: 600, H: 400 } };
@@ -779,6 +843,15 @@ function genererCaisson(p, nomMeuble) {
       objets3d.push({ type: pied.forme, article: pied.id, categorie: 'quincaillerie', position: [sx * (W / 2 - 50), 0, sz * (P / 2 - 50)], hauteur: p.hPieds, eclate: [0, -1, 0] });
     }
     ajouterQ(pied, 4, ` ${p.hPieds} mm`);
+    if (p.plinthe) {
+      const hP = p.hPieds - 3, ePl = p.epPlinthe;
+      panneaux.push({
+        id: 'plinthe', nom: 'Plinthe', categorie: 'facade', materiau: p.matPlinthe, ep: ePl,
+        longueur: W, largeur: hP, fil: false, chants: { L1: ch, L2: '', l1: '', l2: '' }, usinages: ['Clips de plinthe sur les pieds'],
+        taille: [W, hP, ePl], centre: [0, hP / 2 + 1, P / 2 - p.retraitPlinthe - ePl / 2], axeFil: 'x', eclate: [0, -0.5, 1],
+      });
+      quinc.push({ ref: 'Clip de plinthe pour pied réglable', marque: '—', refFab: '', qte: 2, poids: 0.01 });
+    }
   }
 
   // Fixation murale (rail de suspension)
@@ -794,12 +867,12 @@ function genererCaisson(p, nomMeuble) {
     encombrement: { largeur: W, hauteur: hTotal, profondeur: profTotale, y0, zArriere: -P / 2 - (p.fond === 'visse' ? EP_FOND_REF() : 0), zAvant: p.plan ? profAvant + p.debord : profAvant },
   };
 }
-return { schemaCaisson, TYPOLOGIES, POSE_Y, SCHEMA_LIBRE, genererLibre, CONSTRUCTION, genererCaisson };
+return { schemaCaisson, TYPOLOGIES, POSE_Y, SCHEMAS, genererPlanTravail, genererPanneau, SCHEMA_LIBRE, genererLibre, CONSTRUCTION, genererCaisson };
 })();
 
 const __m_model_projet = (() => {
 // Projet = une composition de modules (caissons) positionnés dans la pièce, avec réglages par pièce.
-const { TYPOLOGIES, POSE_Y, genererCaisson, genererLibre } = __m_model_caisson;
+const { TYPOLOGIES, POSE_Y, genererCaisson, genererLibre, genererPlanTravail, genererPanneau } = __m_model_caisson;
 
 function nouveauProjet() {
   return {
@@ -880,8 +953,9 @@ function appliquerSurcharges(pan, s) {
 
 function genererModule(m) {
   const t = TYPOLOGIES[m.typo];
-  const res = m.typo === 'libre'
-    ? genererLibre(m.params, `${m.id} · ${m.params.nom || t.nom}`)
+  const res = m.typo === 'libre' ? genererLibre(m.params, `${m.id} · ${m.params.nom || t.nom}`)
+    : m.typo === 'plan-travail' ? genererPlanTravail(m.params, `${m.id} · Plan de travail ${m.params.largeur}`)
+    : m.typo === 'panneau' ? genererPanneau(m.params, `${m.id} · ${m.params.nom} ${m.params.hauteur}`)
     : genererCaisson({ ...m.params, __typo: m.typo }, `${m.id} · ${t.nom} ${m.params.largeur}`);
   res.panneaux = res.panneaux.map((p) => appliquerSurcharges(p, m.surcharges[p.id]));
   if (m.typo === 'libre') Object.assign(m.params, { largeur: res.encombrement.largeur, hauteur: res.encombrement.hauteur, profondeur: res.encombrement.profondeur });
@@ -920,15 +994,15 @@ function boiteModule(m, gen) {
 // Aimantation : colle le module aux voisins (côte à côte, dessus, alignement du dos) si proche.
 function aimanter(projet, id, pos, seuil = 40) {
   const m = projet.modules.find((x) => x.id === id);
-  const w = m.params.largeur;
   const moi = genererModule(m).encombrement;
+  const w = moi.largeur;
   let [x, y, z] = pos;
   let meilleurX = null, meilleurY = null, meilleurZ = null;
   const garder = (cand, val, best) => (Math.abs(cand - val) < seuil && (best === null || Math.abs(cand - val) < Math.abs(best - val)) ? cand : best);
   for (const o of projet.modules) {
     if (o.id === id) continue;
     const g = genererModule(o).encombrement;
-    const ow = o.params.largeur, [ox, oy, oz] = o.position;
+    const ow = g.largeur, [ox, oy, oz] = o.position;
     // côte à côte, bords gauches alignés, bords droits alignés, axes alignés
     for (const c of [ox + ow / 2 + w / 2, ox - ow / 2 - w / 2, ox - ow / 2 + w / 2, ox + ow / 2 - w / 2, ox]) meilleurX = garder(c, x, meilleurX);
     // posé dessus, dessous alignés, DESSUS ALIGNÉS (hauteur), sous le voisin
@@ -940,7 +1014,7 @@ function aimanter(projet, id, pos, seuil = 40) {
   if (meilleurY !== null) y = meilleurY;
   if (meilleurZ !== null) z = meilleurZ;
   if (Math.abs(y) < seuil) y = 0;
-  const zMur = m.params.profondeur / 2 + (m.params.fond === 'visse' ? 8 : 0);
+  const zMur = -moi.zArriere;
   if (Math.abs(z - zMur) < seuil) z = zMur;
   return [Math.round(x), Math.round(y), Math.round(z)];
 }
@@ -3503,6 +3577,12 @@ class Visionneuse {
       ajoute(new THREE.CylinderGeometry(16, 18, 60, 24), MAT_INOX, 0, 30, zR);
       const bec = ajoute(new THREE.TorusGeometry(90, 7, 12, 32, Math.PI), MAT_INOX, 0, 60, zR + 90);
       bec.rotation.y = Math.PI / 2;
+    } else if (q.type === 'plaque') {
+      ajoute(new THREE.BoxGeometry(q.l, 5, q.pr), new THREE.MeshPhysicalMaterial({ color: 0x111214, roughness: 0.15, clearcoat: 1 }), 0, 2.5);
+      for (const [dx, dz, r] of [[-q.l / 4, -q.pr / 5, 90], [q.l / 4, -q.pr / 5, 70], [-q.l / 4, q.pr / 5, 70], [q.l / 4, q.pr / 5, 90]]) {
+        const anneau = ajoute(new THREE.TorusGeometry(r, 1.2, 6, 48), new THREE.MeshBasicMaterial({ color: 0x55575c }), dx, 5.3, dz);
+        anneau.rotation.x = Math.PI / 2;
+      }
     } else if (q.type === 'rail') {
       ajoute(new THREE.BoxGeometry(q.longueur, 60, 10), MAT_GALVA);
     } else if (q.type === 'ferrure') {
@@ -4492,7 +4572,7 @@ return { ACCROCHAGES, COMMANDES, EditeurCAD };
 
 const __m_main = (() => {
 const { Visionneuse } = __m_render_visionneuse;
-const { schemaCaisson, TYPOLOGIES, SCHEMA_LIBRE, CONSTRUCTION } = __m_model_caisson;
+const { schemaCaisson, TYPOLOGIES, SCHEMA_LIBRE, SCHEMAS, CONSTRUCTION } = __m_model_caisson;
 const { etapesPose, etapesAssemblage } = __m_model_montage;
 const { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } = __m_render_modeles3d;
 const { EditeurCAD, ACCROCHAGES, COMMANDES } = __m_cad_editeur;
@@ -4658,7 +4738,7 @@ function carteModule(m) {
   cm.querySelectorAll('[data-pos]').forEach((inp) => (inp.onchange = () => { m.position[+inp.dataset.pos] = parseFloat(inp.value) || 0; recalculer(false); }));
   cm.querySelector('#rot-mod').onchange = (e) => { m.rotation = ((parseFloat(e.target.value) || 0) % 360 + 360) % 360; recalculer(false); };
 
-  (m.typo === 'libre' ? SCHEMA_LIBRE : SCHEMA).forEach((g, gi) => {
+  (m.typo === 'libre' ? SCHEMA_LIBRE : SCHEMAS[m.typo] || SCHEMA).forEach((g, gi) => {
     const det = document.createElement('details');
     det.className = 'groupe';
     det.open = gi === 0 || (sel.ouverts || []).includes(g.groupe);
@@ -4799,11 +4879,12 @@ $('#btn-pousser').onclick = () => {
 };
 vue.onPousser = (mid, axe, signe, mm, fin) => {
   const m = projet.modules.find((x) => x.id === mid);
-  if (!m || m.typo === 'libre') return;
+  if (!m || m.typo === 'libre' || m.typo === 'panneau') return;
   if (!baseTirer) baseTirer = { params: { ...m.params }, position: [...m.position] };
   const b = baseTirer;
   const dim = { x: 'largeur', y: 'hauteur', z: 'profondeur' }[axe];
-  const champ = SCHEMA[0].champs.find((c) => c.cle === dim);
+  const champ = (SCHEMAS[m.typo] || SCHEMA).flatMap((g) => g.champs).find((c) => c.cle === dim);
+  if (!champ) return;
   const v = Math.max(champ.min, Math.min(champ.max, b.params[dim] + mm));
   const reel = v - b.params[dim];
   m.params[dim] = v;
@@ -5955,6 +6036,12 @@ if (q.has('teststd')) {
   appliquerStandards();
   const m = ajouterModule(projet, 'caisson-bas');
   $('#aide').textContent = `TEST ${m.id} corps=${m.params.matCorps} porte=${m.params.epPorte} retrait=${CONSTRUCTION.retraitEtagere} haut.poignee=${TYPOLOGIES['caisson-haut'].defauts.poignee}`;
+  recalculer(true);
+}
+if (q.has('testparam')) {
+  const pt = ajouterModule(projet, 'plan-travail'); pt.params.largeur = 2000; pt.params.evier = true; pt.params.plaque = true; pt.params.xPlaque = 1600; pt.position = [1000, 858, 325];
+  projet.modules[2].params.plinthe = true; projet.modules[1].params.plinthe = true;
+  const j = ajouterModule(projet, 'panneau'); j.position = [2010.5, 0, 300]; j.params.hauteur = 858; j.params.largeur = 620;
   recalculer(true);
 }
 if (q.has('testrot')) { projet.modules[3].rotation = 30; projet.modules[2].rotation = 90; recalculer(true); }
