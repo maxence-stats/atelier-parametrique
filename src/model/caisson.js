@@ -98,8 +98,10 @@ export function genererLibre(p, nomMeuble) {
   };
 }
 
-const RAINURE = { retrait: 16, prof: 10, ep: 8 };
-const EP_FOND = 8;
+// Cotes de construction de l'entreprise (modifiables dans l'onglet Standards)
+export const CONSTRUCTION = { rainureRetrait: 16, rainureProf: 10, epFond: 8, retraitEtagere: 20, margeCharniere: 100, jeuPorteCorps: 2, embase: 37 };
+const RAINURE = { get retrait() { return CONSTRUCTION.rainureRetrait; }, get prof() { return CONSTRUCTION.rainureProf; }, get ep() { return CONSTRUCTION.epFond; } };
+const EP_FOND_REF = () => CONSTRUCTION.epFond;
 
 export function genererCaisson(p, nomMeuble) {
   const W = p.largeur, H = p.hauteur, P = p.profondeur, e = p.ep;
@@ -117,7 +119,7 @@ export function genererCaisson(p, nomMeuble) {
     const u = [];
     if (p.fond === 'rainure') u.push(`Rainure fond ${RAINURE.ep}×${RAINURE.prof} à ${RAINURE.retrait} du dos`);
     if (p.nbEtageres > 0) u.push('Taquets Ø5 système 32');
-    if (p.porte && (p.nbPortes === '2' || p.ouverture === cote)) u.push('Embases charnières (37 du chant avant)');
+    if (p.porte && (p.nbPortes === '2' || p.ouverture === cote)) u.push(`Embases charnières (${CONSTRUCTION.embase} du chant avant)`);
     u.push(ass.usinage);
     return u;
   };
@@ -173,21 +175,21 @@ export function genererCaisson(p, nomMeuble) {
   if (p.fond === 'rainure') {
     const lf = W - 2 * e + 2 * (RAINURE.prof - 1), hf = H - 2 * e + 2 * (RAINURE.prof - 1);
     panneaux.push({
-      id: 'fond', nom: 'Fond', categorie: 'fond', materiau: 'hdf-blanc', ep: EP_FOND,
+      id: 'fond', nom: 'Fond', categorie: 'fond', materiau: 'hdf-blanc', ep: EP_FOND_REF(),
       longueur: hf, largeur: lf, fil: false, chants: { L1: '', L2: '', l1: '', l2: '' }, usinages: [],
-      taille: [lf, hf, EP_FOND], centre: [0, y0 + H / 2, -P / 2 + RAINURE.retrait + EP_FOND / 2], axeFil: 'y', eclate: [0, 0, -1.4],
+      taille: [lf, hf, EP_FOND_REF()], centre: [0, y0 + H / 2, -P / 2 + RAINURE.retrait + EP_FOND_REF() / 2], axeFil: 'y', eclate: [0, 0, -1.4],
     });
   } else if (p.fond === 'visse') {
     panneaux.push({
-      id: 'fond', nom: 'Fond', categorie: 'fond', materiau: 'hdf-blanc', ep: EP_FOND,
+      id: 'fond', nom: 'Fond', categorie: 'fond', materiau: 'hdf-blanc', ep: EP_FOND_REF(),
       longueur: H, largeur: W, fil: false, chants: { L1: '', L2: '', l1: '', l2: '' }, usinages: ['Vissage périphérique'],
-      taille: [W, H, EP_FOND], centre: [0, y0 + H / 2, -P / 2 - EP_FOND / 2], axeFil: 'y', eclate: [0, 0, -1.4],
+      taille: [W, H, EP_FOND_REF()], centre: [0, y0 + H / 2, -P / 2 - EP_FOND_REF() / 2], axeFil: 'y', eclate: [0, 0, -1.4],
     });
   }
 
   // Étagères
-  const retraitAr = p.fond === 'rainure' ? RAINURE.retrait + EP_FOND : 0;
-  const retraitAv = 20;
+  const retraitAr = p.fond === 'rainure' ? RAINURE.retrait + EP_FOND_REF() : 0;
+  const retraitAv = CONSTRUCTION.retraitEtagere;
   const Pe = P - retraitAr - retraitAv, Le = Li - 2, hInt = H - 2 * e;
   const yEtageres = [];
   for (let i = 0; i < p.nbEtageres; i++) {
@@ -211,8 +213,8 @@ export function genererCaisson(p, nomMeuble) {
     const n = p.nbPortes === '2' ? 2 : 1;
     const Hp = H - 2 * j;
     const Lp = n === 1 ? W - 2 * j : W / 2 - 1.5 * j;
-    const zP = P / 2 + 2 + ep / 2;
-    profAvant = P / 2 + 2 + ep;
+    const zP = P / 2 + CONSTRUCTION.jeuPorteCorps + ep / 2;
+    profAvant = P / 2 + CONSTRUCTION.jeuPorteCorps + ep;
     const nbCh = Hp <= 900 ? 2 : Hp <= 1600 ? 3 : Hp <= 2000 ? 4 : 5;
     for (let k = 0; k < n; k++) {
       const sens = n === 1 ? (p.ouverture === 'gauche' ? -1 : 1) : (k === 0 ? -1 : 1); // côté charnières
@@ -227,7 +229,7 @@ export function genererCaisson(p, nomMeuble) {
       });
       const xCup = xc + sens * (Lp / 2 - 21.5);
       for (let i = 0; i < nbCh; i++) {
-        const y = y0 + j + 100 + (i * (Hp - 200)) / (nbCh - 1);
+        const y = y0 + j + CONSTRUCTION.margeCharniere + (i * (Hp - 2 * CONSTRUCTION.margeCharniere)) / (nbCh - 1);
         objets3d.push({ type: 'charniere', article: charn.id, categorie: 'quincaillerie', position: [xCup, y, zP - ep / 2], sens, cote: sens * (W / 2 - e), zCorps: P / 2, eclate: [0, 0, 1.6] });
       }
       if (poig.forme !== 'aucune') {
@@ -277,9 +279,9 @@ export function genererCaisson(p, nomMeuble) {
     ajouterQ(fixa, 1, ` (rail ${W} mm)`);
   }
 
-  const profTotale = (p.plan ? profAvant + p.debord : profAvant) + P / 2 + (p.fond === 'visse' ? EP_FOND : 0);
+  const profTotale = (p.plan ? profAvant + p.debord : profAvant) + P / 2 + (p.fond === 'visse' ? EP_FOND_REF() : 0);
   return {
     nomMeuble, panneaux, quinc, objets3d, yEtageres,
-    encombrement: { largeur: W, hauteur: hTotal, profondeur: profTotale, y0, zArriere: -P / 2 - (p.fond === 'visse' ? EP_FOND : 0), zAvant: p.plan ? profAvant + p.debord : profAvant },
+    encombrement: { largeur: W, hauteur: hTotal, profondeur: profTotale, y0, zArriere: -P / 2 - (p.fond === 'visse' ? EP_FOND_REF() : 0), zAvant: p.plan ? profAvant + p.debord : profAvant },
   };
 }

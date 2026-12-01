@@ -572,8 +572,10 @@ function genererLibre(p, nomMeuble) {
   };
 }
 
-const RAINURE = { retrait: 16, prof: 10, ep: 8 };
-const EP_FOND = 8;
+// Cotes de construction de l'entreprise (modifiables dans l'onglet Standards)
+const CONSTRUCTION = { rainureRetrait: 16, rainureProf: 10, epFond: 8, retraitEtagere: 20, margeCharniere: 100, jeuPorteCorps: 2, embase: 37 };
+const RAINURE = { get retrait() { return CONSTRUCTION.rainureRetrait; }, get prof() { return CONSTRUCTION.rainureProf; }, get ep() { return CONSTRUCTION.epFond; } };
+const EP_FOND_REF = () => CONSTRUCTION.epFond;
 
 function genererCaisson(p, nomMeuble) {
   const W = p.largeur, H = p.hauteur, P = p.profondeur, e = p.ep;
@@ -591,7 +593,7 @@ function genererCaisson(p, nomMeuble) {
     const u = [];
     if (p.fond === 'rainure') u.push(`Rainure fond ${RAINURE.ep}×${RAINURE.prof} à ${RAINURE.retrait} du dos`);
     if (p.nbEtageres > 0) u.push('Taquets Ø5 système 32');
-    if (p.porte && (p.nbPortes === '2' || p.ouverture === cote)) u.push('Embases charnières (37 du chant avant)');
+    if (p.porte && (p.nbPortes === '2' || p.ouverture === cote)) u.push(`Embases charnières (${CONSTRUCTION.embase} du chant avant)`);
     u.push(ass.usinage);
     return u;
   };
@@ -647,21 +649,21 @@ function genererCaisson(p, nomMeuble) {
   if (p.fond === 'rainure') {
     const lf = W - 2 * e + 2 * (RAINURE.prof - 1), hf = H - 2 * e + 2 * (RAINURE.prof - 1);
     panneaux.push({
-      id: 'fond', nom: 'Fond', categorie: 'fond', materiau: 'hdf-blanc', ep: EP_FOND,
+      id: 'fond', nom: 'Fond', categorie: 'fond', materiau: 'hdf-blanc', ep: EP_FOND_REF(),
       longueur: hf, largeur: lf, fil: false, chants: { L1: '', L2: '', l1: '', l2: '' }, usinages: [],
-      taille: [lf, hf, EP_FOND], centre: [0, y0 + H / 2, -P / 2 + RAINURE.retrait + EP_FOND / 2], axeFil: 'y', eclate: [0, 0, -1.4],
+      taille: [lf, hf, EP_FOND_REF()], centre: [0, y0 + H / 2, -P / 2 + RAINURE.retrait + EP_FOND_REF() / 2], axeFil: 'y', eclate: [0, 0, -1.4],
     });
   } else if (p.fond === 'visse') {
     panneaux.push({
-      id: 'fond', nom: 'Fond', categorie: 'fond', materiau: 'hdf-blanc', ep: EP_FOND,
+      id: 'fond', nom: 'Fond', categorie: 'fond', materiau: 'hdf-blanc', ep: EP_FOND_REF(),
       longueur: H, largeur: W, fil: false, chants: { L1: '', L2: '', l1: '', l2: '' }, usinages: ['Vissage périphérique'],
-      taille: [W, H, EP_FOND], centre: [0, y0 + H / 2, -P / 2 - EP_FOND / 2], axeFil: 'y', eclate: [0, 0, -1.4],
+      taille: [W, H, EP_FOND_REF()], centre: [0, y0 + H / 2, -P / 2 - EP_FOND_REF() / 2], axeFil: 'y', eclate: [0, 0, -1.4],
     });
   }
 
   // Étagères
-  const retraitAr = p.fond === 'rainure' ? RAINURE.retrait + EP_FOND : 0;
-  const retraitAv = 20;
+  const retraitAr = p.fond === 'rainure' ? RAINURE.retrait + EP_FOND_REF() : 0;
+  const retraitAv = CONSTRUCTION.retraitEtagere;
   const Pe = P - retraitAr - retraitAv, Le = Li - 2, hInt = H - 2 * e;
   const yEtageres = [];
   for (let i = 0; i < p.nbEtageres; i++) {
@@ -685,8 +687,8 @@ function genererCaisson(p, nomMeuble) {
     const n = p.nbPortes === '2' ? 2 : 1;
     const Hp = H - 2 * j;
     const Lp = n === 1 ? W - 2 * j : W / 2 - 1.5 * j;
-    const zP = P / 2 + 2 + ep / 2;
-    profAvant = P / 2 + 2 + ep;
+    const zP = P / 2 + CONSTRUCTION.jeuPorteCorps + ep / 2;
+    profAvant = P / 2 + CONSTRUCTION.jeuPorteCorps + ep;
     const nbCh = Hp <= 900 ? 2 : Hp <= 1600 ? 3 : Hp <= 2000 ? 4 : 5;
     for (let k = 0; k < n; k++) {
       const sens = n === 1 ? (p.ouverture === 'gauche' ? -1 : 1) : (k === 0 ? -1 : 1); // côté charnières
@@ -701,7 +703,7 @@ function genererCaisson(p, nomMeuble) {
       });
       const xCup = xc + sens * (Lp / 2 - 21.5);
       for (let i = 0; i < nbCh; i++) {
-        const y = y0 + j + 100 + (i * (Hp - 200)) / (nbCh - 1);
+        const y = y0 + j + CONSTRUCTION.margeCharniere + (i * (Hp - 2 * CONSTRUCTION.margeCharniere)) / (nbCh - 1);
         objets3d.push({ type: 'charniere', article: charn.id, categorie: 'quincaillerie', position: [xCup, y, zP - ep / 2], sens, cote: sens * (W / 2 - e), zCorps: P / 2, eclate: [0, 0, 1.6] });
       }
       if (poig.forme !== 'aucune') {
@@ -751,10 +753,10 @@ function genererCaisson(p, nomMeuble) {
     ajouterQ(fixa, 1, ` (rail ${W} mm)`);
   }
 
-  const profTotale = (p.plan ? profAvant + p.debord : profAvant) + P / 2 + (p.fond === 'visse' ? EP_FOND : 0);
+  const profTotale = (p.plan ? profAvant + p.debord : profAvant) + P / 2 + (p.fond === 'visse' ? EP_FOND_REF() : 0);
   return {
     nomMeuble, panneaux, quinc, objets3d, yEtageres,
-    encombrement: { largeur: W, hauteur: hTotal, profondeur: profTotale, y0, zArriere: -P / 2 - (p.fond === 'visse' ? EP_FOND : 0), zAvant: p.plan ? profAvant + p.debord : profAvant },
+    encombrement: { largeur: W, hauteur: hTotal, profondeur: profTotale, y0, zArriere: -P / 2 - (p.fond === 'visse' ? EP_FOND_REF() : 0), zAvant: p.plan ? profAvant + p.debord : profAvant },
   };
 }
 
@@ -2470,6 +2472,179 @@ async function preparerModele(entree) {
   return g;
 }
 
+// Vue 3D interactive d'un véhicule chargé : meubles en volume, palettes, passages de roues.
+// Clic sur un colis = sélection ; glisser = déplacer au sol (pas de 10 mm) ; curseur d'étapes = ordre de chargement.
+
+const K = 0.001;
+const TEINTES3D = [0xf3d9c4, 0xd8e4cf, 0xd6dde9, 0xefe0b6, 0xe6d1e3, 0xcfe3e0, 0xf0cfcf, 0xdcd6cc];
+
+function etiquette(texte) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 96;
+  const x = c.getContext('2d');
+  x.fillStyle = 'rgba(36,34,31,.85)'; x.beginPath(); x.roundRect(8, 8, 240, 80, 16); x.fill();
+  x.fillStyle = '#fff'; x.font = 'bold 48px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(texte, 128, 50);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false }));
+  s.scale.set(0.36, 0.135, 1);
+  s.renderOrder = 10;
+  return s;
+}
+
+class VueCamion {
+  constructor(conteneur) {
+    this.conteneur = conteneur;
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    conteneur.appendChild(this.renderer.domElement);
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0xeeebe6);
+    this.camera = new THREE.PerspectiveCamera(35, 1, 0.05, 60);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.maxPolarAngle = Math.PI * 0.49;
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b2a8, 1.6));
+    const sol = new THREE.DirectionalLight(0xffffff, 1.4);
+    sol.position.set(-2, 5, 3); sol.castShadow = true;
+    Object.assign(sol.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 });
+    sol.shadow.mapSize.set(1024, 1024);
+    this.scene.add(sol);
+    this.groupe = new THREE.Group();
+    this.scene.add(this.groupe);
+    this.ray = new THREE.Raycaster();
+    this.plan = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    this.onDeplacer = () => {};
+    this.onSelection = () => {};
+    this.etape = Infinity;
+    const el = this.renderer.domElement;
+    el.addEventListener('pointerdown', (e) => this.appui(e));
+    el.addEventListener('pointermove', (e) => this.bouge(e));
+    window.addEventListener('pointerup', () => this.relache());
+    new ResizeObserver(() => this.taille()).observe(conteneur);
+    this.taille();
+    this.renderer.setAnimationLoop(() => { this.controls.update(); this.renderer.render(this.scene, this.camera); });
+  }
+
+  taille() {
+    const w = this.conteneur.clientWidth, h = this.conteneur.clientHeight;
+    if (!w || !h) return;
+    this.renderer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  construire(ch, camion) {
+    for (const o of [...this.groupe.children]) { this.groupe.remove(o); o.traverse((c) => { c.geometry?.dispose(); }); }
+    this.camion = camion; this.ch = ch;
+    const L = camion.L * K, l = camion.l * K, H = camion.H * K;
+    // plancher, parois translucides, arêtes, cabine
+    const plancher = new THREE.Mesh(new THREE.BoxGeometry(L, 0.02, l), new THREE.MeshStandardMaterial({ color: 0x8e8a84, roughness: 0.9 }));
+    plancher.position.set(L / 2, -0.01, l / 2); plancher.receiveShadow = true;
+    const caisse = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(L, H, l)), new THREE.LineBasicMaterial({ color: 0x24221f }));
+    caisse.position.set(L / 2, H / 2, l / 2);
+    const paroi = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false });
+    const fond = new THREE.Mesh(new THREE.PlaneGeometry(l, H), paroi); fond.rotation.y = Math.PI / 2; fond.position.set(0, H / 2, l / 2);
+    const cote = new THREE.Mesh(new THREE.PlaneGeometry(L, H), paroi); cote.position.set(L / 2, H / 2, 0);
+    const cabine = new THREE.Mesh(new THREE.BoxGeometry(0.9, H * 0.85, l * 0.95), new THREE.MeshStandardMaterial({ color: 0xd7d2ca, roughness: 0.6 }));
+    cabine.position.set(-0.47, H * 0.45, l / 2);
+    this.groupe.add(plancher, caisse, fond, cote, cabine);
+    const r = camion.roues;
+    if (r) {
+      const ec = (camion.l - r.entre) / 2 * K;
+      for (const z of [ec / 2, l - ec / 2]) {
+        const pr = new THREE.Mesh(new THREE.BoxGeometry((r.x1 - r.x0) * K, r.h * K, ec), new THREE.MeshStandardMaterial({ color: 0x6f6a63 }));
+        pr.position.set(((r.x0 + r.x1) / 2) * K, (r.h * K) / 2, z);
+        this.groupe.add(pr);
+      }
+    }
+    // colis
+    this.colis = [];
+    const ids = [...new Set(ch.places.map((p) => p.c.id))];
+    ch.places.forEach((p, ordre) => {
+      const g = new THREE.Group();
+      const hPal = p.c.palette ? 144 : 0;
+      if (hPal) {
+        const pal = new THREE.Mesh(new THREE.BoxGeometry(p.w * K, hPal * K, p.p * K), new THREE.MeshStandardMaterial({ color: 0xc9a77c, roughness: 0.9 }));
+        pal.position.y = (hPal * K) / 2; pal.castShadow = true;
+        g.add(pal);
+      }
+      const hM = p.c.h - hPal;
+      const geo = new THREE.BoxGeometry(p.w * K - 0.004, hM * K, p.p * K - 0.004);
+      const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: TEINTES3D[ids.indexOf(p.c.id) % TEINTES3D.length], roughness: 0.7 }));
+      m.position.y = (hPal + hM / 2) * K; m.castShadow = m.receiveShadow = true;
+      const ar = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0x24221f }));
+      ar.position.copy(m.position);
+      const et = etiquette(p.c.id);
+      et.position.y = (p.c.h + 60) * K;
+      g.add(m, ar, et);
+      g.position.set((p.x + p.w / 2) * K, p.z * K, (p.y + p.p / 2) * K);
+      g.userData = { place: p, ordre, mesh: m };
+      this.groupe.add(g);
+      this.colis.push(g);
+    });
+    this.appliquerEtape();
+    if (!this.cadre) {
+      this.controls.target.set(L / 2, H / 4, l / 2);
+      this.camera.position.set(L * 1.35, H * 2.6, l * 3.4);
+      this.cadre = true;
+    }
+  }
+
+  setEtape(n) { this.etape = n; this.appliquerEtape(); }
+  appliquerEtape() {
+    for (const g of this.colis || []) g.visible = g.userData.ordre < this.etape;
+  }
+
+  viser(e) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
+  }
+  appui(e) {
+    if (e.button !== 0) return;
+    this.viser(e);
+    const hit = this.ray.intersectObjects(this.colis.filter((g) => g.visible).map((g) => g.userData.mesh), false)[0];
+    this.selection(hit ? hit.object.parent : null);
+    if (!hit || hit.object.parent.userData.place.niveau === 2) return;
+    const pt = new THREE.Vector3();
+    this.ray.ray.intersectPlane(this.plan, pt);
+    this.glisse = { g: hit.object.parent, depart: pt.clone(), pos0: hit.object.parent.position.clone() };
+    this.controls.enabled = false;
+  }
+  bouge(e) {
+    if (!this.glisse) return;
+    this.viser(e);
+    const pt = new THREE.Vector3();
+    if (!this.ray.ray.intersectPlane(this.plan, pt)) return;
+    const { g, depart, pos0 } = this.glisse;
+    const p = g.userData.place;
+    let x = pos0.x + pt.x - depart.x, z = pos0.z + pt.z - depart.z;
+    const pas = 0.01;
+    x = Math.round(x / pas) * pas; z = Math.round(z / pas) * pas;
+    // reste dans la caisse
+    x = Math.min(Math.max(x, (p.w * K) / 2), this.camion.L * K - (p.w * K) / 2);
+    z = Math.min(Math.max(z, (p.p * K) / 2), this.camion.l * K - (p.p * K) / 2);
+    g.position.x = x; g.position.z = z;
+    // les colis posés dessus suivent
+    for (const o of this.colis) if (o.userData.place.sur === p) { o.position.x = x + (o.position.x - pos0.x - (x - pos0.x)); }
+    const conflit = this.colis.some((o) => o !== g && o.visible && o.userData.place.niveau === 1 && Math.abs(o.position.x - x) * 1000 < (o.userData.place.w + p.w) / 2 - 1 && Math.abs(o.position.z - z) * 1000 < (o.userData.place.p + p.p) / 2 - 1);
+    g.userData.mesh.material.emissive.set(conflit ? 0xaa2222 : 0x000000);
+    this.glisse.conflit = conflit;
+  }
+  relache() {
+    if (!this.glisse) return;
+    const { g, conflit } = this.glisse;
+    this.glisse = null;
+    this.controls.enabled = true;
+    const p = g.userData.place;
+    this.onDeplacer(p.c.id, Math.round(g.position.x * 1000 - p.w / 2), Math.round(g.position.z * 1000 - p.p / 2), conflit);
+  }
+  selection(g) {
+    for (const o of this.colis) o.userData.mesh.material.emissive.set(o === g ? 0x7a3d12 : 0x000000);
+    this.onSelection(g ? g.userData.place.c.id : null);
+  }
+  detruire() { this.renderer.setAnimationLoop(null); this.renderer.dispose(); this.renderer.domElement.remove(); }
+}
+
 // Visionneuse 3D : scène studio, modules, quincailleries, cotes, vue éclatée, sélection, déplacement, rendu HD.
 
 const MAT_ARETE = new THREE.LineBasicMaterial({ color: 0x2a2826 });
@@ -3962,6 +4137,7 @@ function afficherCalepinage() {
 }
 
 // ---------- Chargement camion (onglet)
+let vuesCamions = [], camerasCamions = [];
 function panneauChargement() {
   const r = projet.chargement;
   const c = projet.camions[r.camion];
@@ -3993,6 +4169,17 @@ function afficherChargement() {
   const cam = projet.camions[r.camion];
   const colis = colisDuProjet(plat, lignes, r);
   const res = charger(colis, cam, r);
+  // Déplacements faits à la main dans la vue 3D (gardés avec le projet)
+  r.manuel ||= {};
+  res.camions.forEach((ch, i) => {
+    const man = r.manuel[`${r.camion}-${i}`] || {};
+    for (const p of ch.places) {
+      const o = p.niveau === 1 ? man[p.c.id] : p.sur && man[p.sur.c.id] ? { x: man[p.sur.c.id].x + (p.x - p.sur.x), y: man[p.sur.c.id].y + (p.y - p.sur.y) } : null;
+      if (o) { p.xAuto = p.x; p.x = o.x; p.y = o.y; }
+    }
+    const poids = ch.places.reduce((s, p) => s + p.c.poids, 0);
+    ch.cgPct = ch.places.reduce((s, p) => s + (p.x + p.w / 2) * p.c.poids, 0) / Math.max(1, poids) / cam.L;
+  });
   const autres = Object.entries(projet.camions).filter(([k]) => k !== r.camion).map(([, c]) => {
     const x = charger(colis, c, r);
     return `${x.camions.length} × ${c.nom.replace('Fourgon ', '')}${x.horsGabarit.length ? ` (${x.horsGabarit.map((h) => h.id).join(', ')} hors gabarit)` : ''}`;
@@ -4010,10 +4197,35 @@ function afficherChargement() {
     </div>
     ${res.horsGabarit.length ? `<div class="groupe-mat"><h3 style="background:#f5d5d0"><span>Hors gabarit pour ce véhicule</span><small>${res.horsGabarit.map((c) => `${c.id} (${c.w}×${c.p}×${c.h}, ${f2(c.poids, 0)} kg)`).join(' · ')}</small></h3></div>` : ''}
     ${res.camions.map((ch, i) => `<div class="groupe-mat"><h3><span>Véhicule ${i + 1} — ${cam.nom}</span><small>${f2(ch.poids, 0)} / ${cam.cu} kg · remplissage ${Math.round(ch.remplissage * 100)} % · centre de gravité à ${Math.round(ch.cgPct * 100)} % · ${ch.sangles} sangle(s) conseillée(s) ${alerte(ch).map((a) => `<span class="badge">${a}</span>`).join(' ')}</small></h3>
-      <div style="padding:12px;display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start">${svgCamion(ch, cam, 640)}
+      <div style="padding:12px;display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start">
+      <div style="flex:1;min-width:520px"><div class="camion3d" data-camion="${i}" style="height:440px;border-radius:8px;overflow:hidden;border:1px solid var(--ligne)"></div>
+        <div class="note" style="display:flex;gap:10px;align-items:center;margin-top:6px">Étape de chargement <input type="range" min="0" max="${ch.places.length}" value="${ch.places.length}" data-etape="${i}" style="accent-color:var(--accent);width:180px"> <span data-etape-txt="${i}">${ch.places.length}/${ch.places.length}</span>
+        · glisser un colis pour le déplacer · <button class="btn-mini" data-reset="${i}">Réinitialiser</button></div></div>
       <table class="fiche" style="width:auto;min-width:340px"><thead><tr><th>Ordre</th><th>Colis</th><th class="n">L×P×H</th><th class="n">kg</th><th>Niveau</th></tr></thead><tbody>
       ${ch.places.map((p, j) => `<tr><td class="n">${j + 1}</td><td><b>${p.c.id}</b> <span class="us">${p.c.nom}</span></td><td class="n">${p.c.w}×${p.c.p}×${p.c.h}</td><td class="n">${f2(p.c.poids, 0)}</td><td>${p.niveau === 2 ? 'sur ' + p.sur.c.id : 'plancher'}</td></tr>`).join('')}</tbody></table></div></div>`).join('')}
     <div class="note">Ordre de chargement : du premier (contre la cabine) au dernier (côté portes). Meubles toujours debout ; un meuble n’est posé sur un autre que s’il est plus petit et plus léger, sauf sur un évier. Vérifie l’arrimage avant chaque départ.</div>`;
+  // Vues 3D des véhicules
+  vuesCamions.forEach((v) => v.detruire());
+  vuesCamions = [];
+  document.querySelectorAll('[data-camion]').forEach((div) => {
+    const i = +div.dataset.camion;
+    const v = new VueCamion(div);
+    if (camerasCamions[i]) { v.cadre = true; v.camera.position.copy(camerasCamions[i].pos); v.controls.target.copy(camerasCamions[i].cib); }
+    v.construire(res.camions[i], cam);
+    v.onDeplacer = (id, x, y, conflit) => {
+      if (conflit && !confirm('Ce colis chevauche un autre colis. Garder cette position ?')) return afficherChargement();
+      (r.manuel[`${r.camion}-${i}`] ||= {})[id] = { x, y };
+      camerasCamions = vuesCamions.map((w) => ({ pos: w.camera.position.clone(), cib: w.controls.target.clone() }));
+      sauver(); afficherChargement();
+    };
+    vuesCamions.push(v);
+  });
+  document.querySelectorAll('[data-etape]').forEach((s) => (s.oninput = () => {
+    const i = +s.dataset.etape;
+    vuesCamions[i].setEtape(+s.value);
+    document.querySelector(`[data-etape-txt="${i}"]`).textContent = `${s.value}/${s.max}`;
+  }));
+  document.querySelectorAll('[data-reset]').forEach((b) => (b.onclick = () => { delete r.manuel[`${r.camion}-${b.dataset.reset}`]; sauver(); afficherChargement(); }));
   $('#ch-imprimer').onclick = () => {
     $('#style-page').textContent = '@page { size: A4 landscape; margin: 10mm }';
     $('#impression').innerHTML = `<div style="font-family:Arial">${res.camions.map((ch, i) => `<div style="page-break-after:always"><h3>${projet.cartouche.projet} — véhicule ${i + 1} : ${cam.nom} · ${f2(ch.poids, 0)} kg · CG ${Math.round(ch.cgPct * 100)} %</h3>${svgCamion(ch, cam, 950)}<p>${ch.places.map((p, j) => `${j + 1}. ${p.c.id} ${p.niveau === 2 ? '(sur ' + p.sur.c.id + ')' : ''}`).join(' · ')}</p></div>`).join('')}</div>`;

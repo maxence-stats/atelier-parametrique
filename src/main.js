@@ -10,6 +10,7 @@ import { genererFeuille, FORMATS } from './plans/plans.js';
 import { MATERIAUX, MATERIAUX_ORIGINE, CHANTS, couleurApercu, appliquerBibliotheque } from './data/materiaux.js';
 import { REGLAGES_DEFAUT, piecesACalepiner, calepiner, svgPanneau } from './model/calepinage.js';
 import { CAMIONS_DEFAUT, REGLAGES_CHARGEMENT, colisDuProjet, charger, svgCamion } from './model/chargement.js';
+import { VueCamion } from './render/chargement3d.js';
 import { CATALOGUE } from './data/quincaillerie.js';
 
 const $ = (s) => document.querySelector(s);
@@ -775,6 +776,7 @@ function afficherCalepinage() {
 }
 
 // ---------- Chargement camion (onglet)
+let vuesCamions = [], camerasCamions = [];
 function panneauChargement() {
   const r = projet.chargement;
   const c = projet.camions[r.camion];
@@ -806,6 +808,17 @@ function afficherChargement() {
   const cam = projet.camions[r.camion];
   const colis = colisDuProjet(plat, lignes, r);
   const res = charger(colis, cam, r);
+  // Déplacements faits à la main dans la vue 3D (gardés avec le projet)
+  r.manuel ||= {};
+  res.camions.forEach((ch, i) => {
+    const man = r.manuel[`${r.camion}-${i}`] || {};
+    for (const p of ch.places) {
+      const o = p.niveau === 1 ? man[p.c.id] : p.sur && man[p.sur.c.id] ? { x: man[p.sur.c.id].x + (p.x - p.sur.x), y: man[p.sur.c.id].y + (p.y - p.sur.y) } : null;
+      if (o) { p.xAuto = p.x; p.x = o.x; p.y = o.y; }
+    }
+    const poids = ch.places.reduce((s, p) => s + p.c.poids, 0);
+    ch.cgPct = ch.places.reduce((s, p) => s + (p.x + p.w / 2) * p.c.poids, 0) / Math.max(1, poids) / cam.L;
+  });
   const autres = Object.entries(projet.camions).filter(([k]) => k !== r.camion).map(([, c]) => {
     const x = charger(colis, c, r);
     return `${x.camions.length} × ${c.nom.replace('Fourgon ', '')}${x.horsGabarit.length ? ` (${x.horsGabarit.map((h) => h.id).join(', ')} hors gabarit)` : ''}`;
@@ -823,10 +836,35 @@ function afficherChargement() {
     </div>
     ${res.horsGabarit.length ? `<div class="groupe-mat"><h3 style="background:#f5d5d0"><span>Hors gabarit pour ce véhicule</span><small>${res.horsGabarit.map((c) => `${c.id} (${c.w}×${c.p}×${c.h}, ${f2(c.poids, 0)} kg)`).join(' · ')}</small></h3></div>` : ''}
     ${res.camions.map((ch, i) => `<div class="groupe-mat"><h3><span>Véhicule ${i + 1} — ${cam.nom}</span><small>${f2(ch.poids, 0)} / ${cam.cu} kg · remplissage ${Math.round(ch.remplissage * 100)} % · centre de gravité à ${Math.round(ch.cgPct * 100)} % · ${ch.sangles} sangle(s) conseillée(s) ${alerte(ch).map((a) => `<span class="badge">${a}</span>`).join(' ')}</small></h3>
-      <div style="padding:12px;display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start">${svgCamion(ch, cam, 640)}
+      <div style="padding:12px;display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start">
+      <div style="flex:1;min-width:520px"><div class="camion3d" data-camion="${i}" style="height:440px;border-radius:8px;overflow:hidden;border:1px solid var(--ligne)"></div>
+        <div class="note" style="display:flex;gap:10px;align-items:center;margin-top:6px">Étape de chargement <input type="range" min="0" max="${ch.places.length}" value="${ch.places.length}" data-etape="${i}" style="accent-color:var(--accent);width:180px"> <span data-etape-txt="${i}">${ch.places.length}/${ch.places.length}</span>
+        · glisser un colis pour le déplacer · <button class="btn-mini" data-reset="${i}">Réinitialiser</button></div></div>
       <table class="fiche" style="width:auto;min-width:340px"><thead><tr><th>Ordre</th><th>Colis</th><th class="n">L×P×H</th><th class="n">kg</th><th>Niveau</th></tr></thead><tbody>
       ${ch.places.map((p, j) => `<tr><td class="n">${j + 1}</td><td><b>${p.c.id}</b> <span class="us">${p.c.nom}</span></td><td class="n">${p.c.w}×${p.c.p}×${p.c.h}</td><td class="n">${f2(p.c.poids, 0)}</td><td>${p.niveau === 2 ? 'sur ' + p.sur.c.id : 'plancher'}</td></tr>`).join('')}</tbody></table></div></div>`).join('')}
     <div class="note">Ordre de chargement : du premier (contre la cabine) au dernier (côté portes). Meubles toujours debout ; un meuble n’est posé sur un autre que s’il est plus petit et plus léger, sauf sur un évier. Vérifie l’arrimage avant chaque départ.</div>`;
+  // Vues 3D des véhicules
+  vuesCamions.forEach((v) => v.detruire());
+  vuesCamions = [];
+  document.querySelectorAll('[data-camion]').forEach((div) => {
+    const i = +div.dataset.camion;
+    const v = new VueCamion(div);
+    if (camerasCamions[i]) { v.cadre = true; v.camera.position.copy(camerasCamions[i].pos); v.controls.target.copy(camerasCamions[i].cib); }
+    v.construire(res.camions[i], cam);
+    v.onDeplacer = (id, x, y, conflit) => {
+      if (conflit && !confirm('Ce colis chevauche un autre colis. Garder cette position ?')) return afficherChargement();
+      (r.manuel[`${r.camion}-${i}`] ||= {})[id] = { x, y };
+      camerasCamions = vuesCamions.map((w) => ({ pos: w.camera.position.clone(), cib: w.controls.target.clone() }));
+      sauver(); afficherChargement();
+    };
+    vuesCamions.push(v);
+  });
+  document.querySelectorAll('[data-etape]').forEach((s) => (s.oninput = () => {
+    const i = +s.dataset.etape;
+    vuesCamions[i].setEtape(+s.value);
+    document.querySelector(`[data-etape-txt="${i}"]`).textContent = `${s.value}/${s.max}`;
+  }));
+  document.querySelectorAll('[data-reset]').forEach((b) => (b.onclick = () => { delete r.manuel[`${r.camion}-${b.dataset.reset}`]; sauver(); afficherChargement(); }));
   $('#ch-imprimer').onclick = () => {
     $('#style-page').textContent = '@page { size: A4 landscape; margin: 10mm }';
     $('#impression').innerHTML = `<div style="font-family:Arial">${res.camions.map((ch, i) => `<div style="page-break-after:always"><h3>${projet.cartouche.projet} — véhicule ${i + 1} : ${cam.nom} · ${f2(ch.poids, 0)} kg · CG ${Math.round(ch.cgPct * 100)} %</h3>${svgCamion(ch, cam, 950)}<p>${ch.places.map((p, j) => `${j + 1}. ${p.c.id} ${p.niveau === 2 ? '(sur ' + p.sur.c.id + ')' : ''}`).join(' · ')}</p></div>`).join('')}</div>`;
