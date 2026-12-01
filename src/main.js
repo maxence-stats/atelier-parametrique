@@ -1,5 +1,6 @@
 import { Visionneuse } from './render/visionneuse.js';
-import { schemaCaisson, TYPOLOGIES } from './model/caisson.js';
+import { schemaCaisson, TYPOLOGIES, SCHEMA_LIBRE } from './model/caisson.js';
+import { chargerClipper, contours, boiteForme, booleen, decaler, aligner, deplacer, pourExtrusion } from './model/dessin.js';
 import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
 import { exporterExcel } from './export/excel.js';
@@ -22,6 +23,7 @@ function preparerProjet() {
   projet.stockChutes ||= [];
   projet.reglagesCal = { ...REGLAGES_DEFAUT, ...(projet.reglagesCal || {}) };
   projet.chargement = { ...REGLAGES_CHARGEMENT, ...(projet.chargement || {}) };
+  projet.esquisse ||= { formes: [], compteur: 0 };
   projet.camions = JSON.parse(JSON.stringify({ ...CAMIONS_DEFAUT, ...(projet.camions || {}) }));
   appliquerBibliotheque(projet.biblio);
 }
@@ -35,7 +37,7 @@ const vue = new Visionneuse($('#canvas-3d'));
 const sauver = () => { try { localStorage.setItem(CLE, JSON.stringify(projet)); } catch {} };
 const moduleSel = () => projet.modules.find((m) => m.id === sel.moduleId);
 const f2 = (n, d = 2) => n.toFixed(d).replace('.', ',');
-const nomTypo = (m) => TYPOLOGIES[m.typo].nom;
+const nomTypo = (m) => (m.typo === 'libre' ? m.params.nom || TYPOLOGIES.libre.nom : TYPOLOGIES[m.typo].nom);
 
 function boiteTotale() {
   if (!plat.modules.length) return null;
@@ -152,7 +154,7 @@ function carteModule(m) {
     recalculer(true);
   }));
 
-  SCHEMA.forEach((g, gi) => {
+  (m.typo === 'libre' ? SCHEMA_LIBRE : SCHEMA).forEach((g, gi) => {
     const det = document.createElement('details');
     det.className = 'groupe';
     det.open = gi === 0 || (sel.ouverts || []).includes(g.groupe);
@@ -258,6 +260,7 @@ vue.onDeplacement = (id, pos, fin) => {
 // ---------- Menus
 const menuAjouter = $('#menu-ajouter');
 for (const [k, t] of Object.entries(TYPOLOGIES)) {
+  if (t.cache) continue;
   const b = document.createElement('button');
   const d = t.defauts;
   b.innerHTML = `${t.nom}<small>${d.largeur}×${d.hauteur}×${d.profondeur}</small>`;
@@ -708,6 +711,214 @@ function afficherChargement() {
   };
 }
 
+// ---------- Dessin (onglet) : esquisse 2D paramétrique → extrusion en panneau
+let dsOutil = 'select', dsSel = [], dsTemp = null, dsPoly = null, dsGlisse = null;
+const dsVue = { x: -100, y: -900, w: 1600, h: 1000 };
+const esq = () => projet.esquisse;
+const dsSvg = () => $('#ds-svg');
+const mmParPx = () => dsVue.w / Math.max(1, dsSvg().clientWidth);
+function dsPoint(e) {
+  const pt = dsSvg().createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+  const p = pt.matrixTransform(dsSvg().getScreenCTM().inverse());
+  return [p.x, -p.y];
+}
+function dsAccroche([x, y]) {
+  const tol = 8 * mmParPx();
+  for (const f of esq().formes) for (const c of contours(f)) for (const [px, py] of c) if (Math.hypot(px - x, py - y) < tol) return [px, py];
+  const g = parseFloat($('#ds-grille').value) || 5;
+  return [Math.round(x / g) * g, Math.round(y / g) * g];
+}
+const dPath = (cs) => cs.map((c) => 'M' + c.map(([x, y]) => `${+x.toFixed(2)} ${+(-y).toFixed(2)}`).join(' L') + ' Z').join(' ');
+function dessinerEsquisse() {
+  const svg = dsSvg();
+  const r = svg.getBoundingClientRect();
+  if (r.width) dsVue.h = dsVue.w * (r.height / r.width);
+  svg.setAttribute('viewBox', `${dsVue.x} ${dsVue.y} ${dsVue.w} ${dsVue.h}`);
+  const k = mmParPx();
+  const pas = [10, 50, 100, 500, 1000].find((p) => p / k >= 12) || 1000;
+  const fs = 11 * k;
+  let s = `<defs><pattern id="ds-g" width="${pas}" height="${pas}" patternUnits="userSpaceOnUse"><path d="M ${pas} 0 L 0 0 0 ${pas}" fill="none" stroke="#e7e3dc" stroke-width="${k}"/></pattern>
+    <pattern id="ds-G" width="${pas * 10}" height="${pas * 10}" patternUnits="userSpaceOnUse"><rect width="${pas * 10}" height="${pas * 10}" fill="url(#ds-g)"/><path d="M ${pas * 10} 0 L 0 0 0 ${pas * 10}" fill="none" stroke="#d3cec5" stroke-width="${k}"/></pattern></defs>
+    <rect x="${dsVue.x}" y="${dsVue.y}" width="${dsVue.w}" height="${dsVue.h}" fill="url(#ds-G)"/>
+    <line x1="${dsVue.x}" y1="0" x2="${dsVue.x + dsVue.w}" y2="0" stroke="#b5652d" stroke-width="${k}" opacity=".5"/><line x1="0" y1="${dsVue.y}" x2="0" y2="${dsVue.y + dsVue.h}" stroke="#b5652d" stroke-width="${k}" opacity=".5"/>`;
+  for (const f of esq().formes) {
+    const on = dsSel.includes(f.id);
+    s += `<path data-id="${f.id}" d="${dPath(contours(f))}" fill="${on ? '#f3d2b8' : '#ece8e1'}" fill-opacity=".85" fill-rule="evenodd" stroke="${on ? '#b5652d' : '#24221f'}" stroke-width="${(on ? 2 : 1.3) * k}" style="cursor:move"/>`;
+    const b = boiteForme(f);
+    if (on || f.type !== 'poly') {
+      const lab = f.type === 'cercle' ? `Ø${Math.round(f.r * 2)}` : `${Math.round(b.x1 - b.x0)} × ${Math.round(b.y1 - b.y0)}`;
+      s += `<text x="${(b.x0 + b.x1) / 2}" y="${-b.y1 - 6 * k}" font-size="${fs}" text-anchor="middle" fill="${on ? '#b5652d' : '#6d685f'}" font-family="JetBrains Mono, monospace" pointer-events="none">${lab}</text>`;
+    }
+  }
+  if (dsTemp) s += `<path d="${dPath(contours(dsTemp))}" fill="#b5652d" fill-opacity=".12" stroke="#b5652d" stroke-width="${1.5 * k}" stroke-dasharray="${6 * k} ${4 * k}"/>`;
+  if (dsPoly?.length) {
+    s += `<polyline points="${dsPoly.map(([x, y]) => `${x},${-y}`).join(' ')}" fill="none" stroke="#b5652d" stroke-width="${1.5 * k}"/>`;
+    s += `<circle cx="${dsPoly[0][0]}" cy="${-dsPoly[0][1]}" r="${5 * k}" fill="#b5652d"/>`;
+  }
+  svg.innerHTML = s;
+}
+function panneauDessin() {
+  const sel = dsSel.map((id) => esq().formes.find((f) => f.id === id)).filter(Boolean);
+  const f = sel.length === 1 ? sel[0] : null;
+  const num = (k, l) => `<div><label>${l}</label><input type="number" data-fp="${k}" value="${Math.round(f[k] * 10) / 10}"></div>`;
+  const matOpts = matsChoisissables().map(([k, v]) => `<option value="${k}">${v.nom}</option>`).join('');
+  $('#panneau-dessin').innerHTML = `
+    <div class="carte"><h2>Sélection (${sel.length})</h2>
+      ${f && f.type === 'rect' ? `<div class="trio" style="grid-template-columns:repeat(2,1fr)">${num('x', 'X')}${num('y', 'Y')}${num('w', 'Largeur')}${num('h', 'Hauteur')}</div>` : ''}
+      ${f && f.type === 'cercle' ? `<div class="trio">${num('cx', 'Centre X')}${num('cy', 'Centre Y')}${num('r', 'Rayon')}</div>` : ''}
+      ${f && f.type === 'poly' ? `<div class="note">Contour libre (${f.contours.length} contour${f.contours.length > 1 ? 's' : ''}). Déplace-le à la souris.</div>` : ''}
+      ${!sel.length ? '<div class="note">Clique une forme pour la sélectionner (Maj+clic pour en ajouter). Molette : zoom · clic droit : déplacer la vue.</div>' : ''}
+      <div class="ligne-btn">
+        <button class="btn-mini" data-op="dupliquer" ${sel.length ? '' : 'disabled'}>⧉ Dupliquer</button>
+        <button class="btn-mini danger" data-op="supprimer" ${sel.length ? '' : 'disabled'}>✕ Supprimer</button>
+      </div>
+    </div>
+    <div class="carte"><h2>Opérations</h2>
+      <div class="champ"><label>Décaler (offset)</label><div style="display:flex;gap:6px"><input type="number" id="ds-dec" value="${sel.length ? 20 : 20}"><button class="btn-mini" data-op="decaler" ${sel.length ? '' : 'disabled'}>OK</button></div></div>
+      <div class="note" style="margin-bottom:6px">Positif : vers l’extérieur · négatif : vers l’intérieur.</div>
+      <div class="ligne-btn">
+        <button class="btn-mini" data-op="union" ${sel.length > 1 ? '' : 'disabled'}>∪ Union</button>
+        <button class="btn-mini" data-op="difference" ${sel.length > 1 ? '' : 'disabled'} title="La première forme sélectionnée moins les suivantes">− Différence</button>
+        <button class="btn-mini" data-op="intersection" ${sel.length > 1 ? '' : 'disabled'}>∩ Intersection</button>
+      </div>
+      <h2 style="margin-top:12px">Aligner sur la 1re sélectionnée</h2>
+      <div class="ligne-btn">${[['gauche', '⇤ Gauche'], ['centreH', '↔ Centre'], ['droite', '⇥ Droite'], ['haut', '⤒ Haut'], ['centreV', '↕ Milieu'], ['bas', '⤓ Bas']].map(([m, l]) => `<button class="btn-mini" data-al2="${m}" ${sel.length > 1 ? '' : 'disabled'}>${l}</button>`).join('')}</div>
+    </div>
+    <div class="carte"><h2>Extruder en panneau</h2>
+      <div class="champ"><label>Nom</label><input type="text" id="ex-nom" value="Panneau dessiné"></div>
+      <div class="champ"><label>Épaisseur</label><div class="unite"><input type="number" id="ex-ep" value="21"><span>mm</span></div></div>
+      <div class="champ"><label>Matériau</label><select id="ex-mat">${matOpts}</select></div>
+      <div class="champ"><label>Orientation</label><select id="ex-or"><option value="face">Debout, de face</option><option value="plat">À plat</option><option value="cote">Debout, de côté</option></select></div>
+      <button class="btn btn-plein" id="ex-go" ${sel.length ? '' : 'disabled'}>Extruder la sélection</button>
+      <div class="note" style="margin-top:6px">Le panneau rejoint le projet : 3D, fiche de débit, calepinage (au rectangle englobant), plans et chargement.</div>
+    </div>
+    <div class="ligne-btn"><button class="btn-mini danger" id="ds-tout">Effacer l’esquisse</button></div>`;
+  document.querySelectorAll('[data-fp]').forEach((i) => (i.onchange = () => { const v = parseFloat(i.value); if (!isNaN(v) && (i.dataset.fp !== 'r' || v > 0) && (!['w', 'h'].includes(i.dataset.fp) || v > 0)) f[i.dataset.fp] = v; majEsquisse(); }));
+  document.querySelectorAll('[data-op]').forEach((b) => (b.onclick = () => operation(b.dataset.op)));
+  document.querySelectorAll('[data-al2]').forEach((b) => (b.onclick = () => { aligner(sel, b.dataset.al2); majEsquisse(); }));
+  $('#ex-go').onclick = () => {
+    const ex = pourExtrusion(sel);
+    projet.compteur++;
+    const m = { id: 'M' + projet.compteur, typo: 'libre', params: { ...TYPOLOGIES.libre.defauts, nom: $('#ex-nom').value || 'Panneau dessiné', ep: parseFloat($('#ex-ep').value) || 21, materiau: $('#ex-mat').value, orientation: $('#ex-or').value, contours: ex.contours, L: ex.L, H: ex.H }, position: [0, 0, 0], surcharges: {} };
+    const droite = projet.modules.length ? Math.max(...projet.modules.map((x) => x.position[0] + (x.params.largeur || 0) / 2)) : 0;
+    m.position = [droite + 50 + ex.L / 2, 0, 200];
+    projet.modules.push(m);
+    sel.length && ($('#ds-aide').textContent = `${m.id} créé : ouvre l’onglet Modèle 3D pour le placer.`);
+    sel.forEach(() => {});
+    recalculer(false);
+  };
+  $('#ds-tout').onclick = () => { if (confirm('Effacer toutes les formes de l’esquisse ?')) { esq().formes = []; dsSel = []; majEsquisse(); } };
+}
+function majEsquisse() { sauver(); dessinerEsquisse(); panneauDessin(); }
+async function operation(op) {
+  const sel = dsSel.map((id) => esq().formes.find((f) => f.id === id)).filter(Boolean);
+  const nouv = (cs) => ({ id: 'F' + ++esq().compteur, type: 'poly', contours: cs });
+  if (op === 'supprimer') { esq().formes = esq().formes.filter((f) => !dsSel.includes(f.id)); dsSel = []; return majEsquisse(); }
+  if (op === 'dupliquer') {
+    const copies = sel.map((f) => { const c = JSON.parse(JSON.stringify(f)); c.id = 'F' + ++esq().compteur; deplacer(c, 20, -20); return c; });
+    esq().formes.push(...copies); dsSel = copies.map((c) => c.id); return majEsquisse();
+  }
+  let C;
+  try { C = await chargerClipper(); } catch (err) { return alert(err.message); }
+  if (op === 'decaler') {
+    const d = parseFloat($('#ds-dec').value) || 0;
+    const res = sel.map((f) => nouv(decaler(C, f, d))).filter((f) => f.contours.length);
+    esq().formes.push(...res); dsSel = res.map((f) => f.id);
+  } else {
+    const cs = booleen(C, sel, op);
+    esq().formes = esq().formes.filter((f) => !dsSel.includes(f.id));
+    if (cs.length) { const f = nouv(cs); esq().formes.push(f); dsSel = [f.id]; } else dsSel = [];
+  }
+  majEsquisse();
+}
+function choisirOutilDessin(o) {
+  dsOutil = o; dsPoly = null; dsTemp = null;
+  document.querySelectorAll('#ds-outils button').forEach((b) => b.classList.toggle('actif', b.dataset.o === o));
+  $('#ds-aide').textContent = { select: 'Clique une forme · glisse pour la déplacer', rect: 'Clique-glisse pour tracer un rectangle', cercle: 'Clique au centre puis glisse le rayon', poly: 'Clique les sommets · double-clic ou clic sur le 1er point pour fermer' }[o];
+  dessinerEsquisse();
+}
+document.querySelectorAll('#ds-outils button').forEach((b) => (b.onclick = () => choisirOutilDessin(b.dataset.o)));
+$('#ds-grille').onchange = () => dessinerEsquisse();
+{
+  const svg = dsSvg();
+  svg.addEventListener('contextmenu', (e) => e.preventDefault());
+  svg.addEventListener('pointerdown', (e) => {
+    if (e.button === 2 || e.button === 1) { dsGlisse = { pan: true, cx: e.clientX, cy: e.clientY, x: dsVue.x, y: dsVue.y }; return; }
+    const p = dsAccroche(dsPoint(e));
+    if (dsOutil === 'select') {
+      const id = e.target.dataset?.id;
+      if (id) {
+        if (e.shiftKey) dsSel = dsSel.includes(id) ? dsSel.filter((x) => x !== id) : [...dsSel, id];
+        else if (!dsSel.includes(id)) dsSel = [id];
+        dsGlisse = { deplacer: true, depart: p, dernier: p };
+      } else dsSel = [];
+      dessinerEsquisse(); panneauDessin();
+    } else if (dsOutil === 'rect') { dsGlisse = { depart: p }; dsTemp = { type: 'rect', x: p[0], y: p[1], w: 0, h: 0 }; }
+    else if (dsOutil === 'cercle') { dsGlisse = { depart: p }; dsTemp = { type: 'cercle', cx: p[0], cy: p[1], r: 0 }; }
+    else if (dsOutil === 'poly') {
+      dsPoly ||= [];
+      if (dsPoly.length >= 3 && Math.hypot(p[0] - dsPoly[0][0], p[1] - dsPoly[0][1]) < 8 * mmParPx()) return fermerPoly();
+      dsPoly.push(p); dessinerEsquisse();
+    }
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (onglet !== 'dessin') return;
+    const brut = dsPoint(e), p = dsAccroche(brut);
+    $('#ds-coord').textContent = `X ${Math.round(p[0])}  Y ${Math.round(p[1])}`;
+    if (!dsGlisse) return;
+    if (dsGlisse.pan) {
+      const k = mmParPx();
+      dsVue.x = dsGlisse.x - (e.clientX - dsGlisse.cx) * k; dsVue.y = dsGlisse.y - (e.clientY - dsGlisse.cy) * k;
+      return dessinerEsquisse();
+    }
+    if (dsGlisse.deplacer) {
+      const dx = p[0] - dsGlisse.dernier[0], dy = p[1] - dsGlisse.dernier[1];
+      if (dx || dy) { for (const f of esq().formes) if (dsSel.includes(f.id)) deplacer(f, dx, dy); dsGlisse.dernier = p; dessinerEsquisse(); }
+      return;
+    }
+    const [x0, y0] = dsGlisse.depart;
+    if (dsTemp?.type === 'rect') Object.assign(dsTemp, { x: Math.min(x0, p[0]), y: Math.min(y0, p[1]), w: Math.abs(p[0] - x0), h: Math.abs(p[1] - y0) });
+    if (dsTemp?.type === 'cercle') dsTemp.r = Math.hypot(p[0] - x0, p[1] - y0);
+    dessinerEsquisse();
+  });
+  window.addEventListener('pointerup', () => {
+    if (onglet !== 'dessin' || !dsGlisse) return;
+    if (dsTemp && ((dsTemp.type === 'rect' && dsTemp.w > 0 && dsTemp.h > 0) || (dsTemp.type === 'cercle' && dsTemp.r > 0))) {
+      const f = { ...dsTemp, id: 'F' + ++esq().compteur };
+      esq().formes.push(f); dsSel = [f.id];
+    }
+    const etaitDeplacement = dsGlisse.deplacer;
+    dsTemp = null; dsGlisse = null;
+    if (etaitDeplacement) sauver();
+    majEsquisse();
+  });
+  svg.addEventListener('dblclick', () => { if (dsOutil === 'poly') fermerPoly(); });
+  svg.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const [x, y] = dsPoint(e);
+    const f = e.deltaY < 0 ? 0.85 : 1 / 0.85;
+    dsVue.x = x - (x - dsVue.x) * f; dsVue.y = -y - (-y - dsVue.y) * f; dsVue.w *= f;
+    dessinerEsquisse();
+  }, { passive: false });
+}
+function fermerPoly() {
+  if (dsPoly && dsPoly.length >= 3) {
+    let c = dsPoly;
+    let a = 0; for (let i = 0; i < c.length; i++) { const p = c[i], q = c[(i + 1) % c.length]; a += p[0] * q[1] - q[0] * p[1]; }
+    if (a < 0) c = [...c].reverse();
+    const f = { id: 'F' + ++esq().compteur, type: 'poly', contours: [c] };
+    esq().formes.push(f); dsSel = [f.id];
+  }
+  dsPoly = null; majEsquisse();
+}
+document.addEventListener('keydown', (e) => {
+  if (onglet !== 'dessin' || e.target.matches('input, select, textarea')) return;
+  const t = { v: 'select', r: 'rect', c: 'cercle', p: 'poly' }[e.key.toLowerCase()];
+  if (t && !e.ctrlKey) choisirOutilDessin(t);
+  if ((e.key === 'Delete' || e.key === 'Backspace') && dsSel.length) operation('supprimer');
+  if (e.key === 'Escape') { dsPoly = null; dsTemp = null; dessinerEsquisse(); }
+});
+
 // ---------- Bibliothèque de matériaux (onglet)
 function afficherMateriaux() {
   const lignesMat = Object.entries(MATERIAUX);
@@ -770,6 +981,9 @@ function changerOnglet(o) {
   $('#inspecteur').hidden = o !== '3d';
   $('#panneau-plans').hidden = o !== 'plans';
   $('#panneau-calepinage').hidden = o !== 'calepinage';
+  $('#vue-dessin').hidden = o !== 'dessin';
+  $('#panneau-dessin').hidden = o !== 'dessin';
+  if (o === 'dessin') { setTimeout(() => { dessinerEsquisse(); panneauDessin(); choisirOutilDessin(dsOutil); }, 0); }
   $('#vue-chargement').hidden = o !== 'chargement';
   $('#panneau-chargement').hidden = o !== 'chargement';
   if (o === 'calepinage') { panneauCalepinage(); afficherCalepinage(); }
@@ -817,6 +1031,24 @@ if (q.has('mode')) document.querySelector(`#modes [data-mode="${q.get('mode')}"]
 if (q.has('hd')) $('#btn-hd').click();
 if (q.has('amb')) { $('#vue-amb').value = q.get('amb'); $('#vue-amb').onchange({ target: $('#vue-amb') }); }
 if (q.has('pdv')) vue.pointDeVue(q.get('pdv'), boite);
+if (q.has('demodessin')) {
+  // Esquisse de démonstration : panneau claire-voie (rectangle moins des lumières oblongues)
+  esq().formes = [{ id: 'F1', type: 'rect', x: 0, y: 0, w: 900, h: 600 }];
+  esq().compteur = 1;
+  for (let i = 0; i < 5; i++) esq().formes.push({ id: 'F' + ++esq().compteur, type: 'rect', x: 110 + i * 150, y: 100, w: 80, h: 400 });
+  esq().formes.push({ id: 'F' + ++esq().compteur, type: 'cercle', cx: 450, cy: 560, r: 30 });
+  dsSel = esq().formes.map((f) => f.id);
+  if (q.get('demodessin') === '2') {
+    operation('difference').then(() => {
+      const f = esq().formes[0];
+      const ex = pourExtrusion([f]);
+      projet.compteur++;
+      projet.modules.push({ id: 'M' + projet.compteur, typo: 'libre', params: { ...TYPOLOGIES.libre.defauts, nom: 'Claire-voie', materiau: 'plaque-chene', contours: ex.contours, L: ex.L, H: ex.H }, position: [1700 + ex.L / 2, 0, 300], surcharges: {} });
+      vue.cadre = false;
+      recalculer(true);
+    });
+  }
+}
 if (q.has('portee')) optionsPlan.portee = q.get('portee');
 if (q.has('format')) optionsPlan.format = q.get('format');
 if (q.has('orient')) optionsPlan.orientation = q.get('orient');

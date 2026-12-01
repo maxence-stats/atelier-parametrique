@@ -335,7 +335,7 @@ export function genererFeuille({ plat, lignes, cartouche: ca, options }) {
   const format = `${options.format || 'A3'} ${options.orientation === 'portrait' ? 'portrait' : 'paysage'}`;
   const { s: sCadre, zone } = cadreFeuille(L, H, format);
   const modPlat = options.moduleId ? plat.modules.find((m) => m.module.id === options.moduleId) : null;
-  const type = modPlat ? 'fabrication' : 'implantation';
+  const type = modPlat && modPlat.module.typo !== 'libre' ? 'fabrication' : 'implantation';
   const filtre = (p) => (!options.moduleId || p.moduleId === options.moduleId) && !(options.masques || []).includes(p.moduleId + '/' + p.id);
 
   const vues = type === 'fabrication' ? vuesFabrication(plat, modPlat, filtre, options) : vuesImplantation(plat, filtre, options);

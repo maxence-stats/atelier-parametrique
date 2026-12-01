@@ -16,7 +16,36 @@ const MAT_INVISIBLE = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrit
 const MAT_FIL_Q = new THREE.MeshBasicMaterial({ color: 0x2a2826, wireframe: true });
 const MAT_OMBRE_Q = new THREE.MeshStandardMaterial({ color: 0x9a9da1, roughness: 0.5, metalness: 0.2 });
 const cacheOmbre = {};
-const MAT_ARETE_SEL = new THREE.LineBasicMaterial({ color: 0xd2691e });
+// Panneau dessiné : contour(s) extrudé(s) ; un contour horaire est un trou dans le contour qui le contient.
+function aireSignee(c) { let a = 0; for (let i = 0; i < c.length; i++) { const p = c[i], q = c[(i + 1) % c.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; }
+function dedans(pt, c) {
+  let ok = false;
+  for (let i = 0, j = c.length - 1; i < c.length; j = i++) {
+    const [xi, yi] = c[i], [xj, yj] = c[j];
+    if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) ok = !ok;
+  }
+  return ok;
+}
+function geometrieForme(pan) {
+  const f = pan.forme, ep = pan.ep;
+  const ext = f.contours.filter((c) => aireSignee(c) > 0), trous = f.contours.filter((c) => aireSignee(c) <= 0);
+  const vers = (c) => c.map(([x, y]) => new THREE.Vector2(x - f.L / 2, y - f.H / 2));
+  const formes = ext.map((c) => {
+    const s = new THREE.Shape(vers(c));
+    for (const t of trous) if (dedans(t[0], c)) s.holes.push(new THREE.Path(vers(t)));
+    return s;
+  });
+  const geo = new THREE.ExtrudeGeometry(formes, { depth: ep, bevelEnabled: false, curveSegments: 4 });
+  geo.translate(0, 0, -ep / 2);
+  if (f.orientation === 'plat') geo.rotateX(-Math.PI / 2);
+  if (f.orientation === 'cote') geo.rotateY(Math.PI / 2);
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 600, uv.getY(i) / 600);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const MAT_ARETE_SEL =new THREE.LineBasicMaterial({ color: 0xd2691e });
 function matOmbre(id) {
   if (!cacheOmbre[id]) {
     cacheOmbre[id] = new THREE.MeshStandardMaterial({ color: couleurApercu(id), roughness: 0.85, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
@@ -192,15 +221,19 @@ export class Visionneuse {
       this.meuble.add(g);
       this.groupes[m.id] = g;
       for (const pan of gen.panneaux) {
-        const geo = new RoundedBoxGeometry(pan.taille[0], pan.taille[1], pan.taille[2], 2, Math.min(1.2, pan.ep / 8));
-        uvSensDuFil(geo, pan.axeFil, (graine++ * 137) % 600);
+        let geo;
+        if (pan.forme) geo = geometrieForme(pan);
+        else {
+          geo = new RoundedBoxGeometry(pan.taille[0], pan.taille[1], pan.taille[2], 2, Math.min(1.2, pan.ep / 8));
+          uvSensDuFil(geo, pan.axeFil, (graine++ * 137) % 600);
+        }
         const matR = materiauPanneau(pan.materiau);
         const mesh = new THREE.Mesh(geo, matR);
         mesh.userData = { moduleId: m.id, pieceId: pan.id, categorie: pan.categorie, materiau: pan.materiau, base: new THREE.Vector3(...pan.centre), eclate: new THREE.Vector3(...pan.eclate), matPropre: true, matRendu: matR };
         mesh.castShadow = mesh.receiveShadow = true;
-        const bx = new THREE.BoxGeometry(...pan.taille);
-        const aretes = new THREE.LineSegments(new THREE.EdgesGeometry(bx), MAT_ARETE);
-        bx.dispose();
+        const bx = pan.forme ? geo : new THREE.BoxGeometry(...pan.taille);
+        const aretes = new THREE.LineSegments(new THREE.EdgesGeometry(bx, 25), MAT_ARETE);
+        if (!pan.forme) bx.dispose();
         aretes.userData.arete = true;
         mesh.add(aretes);
         g.add(mesh);

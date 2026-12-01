@@ -1,5 +1,5 @@
 // Projet = une composition de modules (caissons) positionnés dans la pièce, avec réglages par pièce.
-import { TYPOLOGIES, POSE_Y, genererCaisson } from './caisson.js';
+import { TYPOLOGIES, POSE_Y, genererCaisson, genererLibre } from './caisson.js';
 
 export function nouveauProjet() {
   return {
@@ -80,8 +80,11 @@ function appliquerSurcharges(pan, s) {
 
 export function genererModule(m) {
   const t = TYPOLOGIES[m.typo];
-  const res = genererCaisson({ ...m.params, __typo: m.typo }, `${m.id} · ${t.nom} ${m.params.largeur}`);
+  const res = m.typo === 'libre'
+    ? genererLibre(m.params, `${m.id} · ${m.params.nom || t.nom}`)
+    : genererCaisson({ ...m.params, __typo: m.typo }, `${m.id} · ${t.nom} ${m.params.largeur}`);
   res.panneaux = res.panneaux.map((p) => appliquerSurcharges(p, m.surcharges[p.id]));
+  if (m.typo === 'libre') Object.assign(m.params, { largeur: res.encombrement.largeur, hauteur: res.encombrement.hauteur, profondeur: res.encombrement.profondeur });
   return res;
 }
 

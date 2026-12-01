@@ -16,6 +16,7 @@ ORDRE = [
     "src/model/debit.js",
     "src/model/calepinage.js",
     "src/model/chargement.js",
+    "src/model/dessin.js",
     "src/export/excel.js",
     "src/plans/plans.js",
     "src/render/materiaux3d.js",
@@ -25,7 +26,7 @@ ORDRE = [
 
 imports_ext, corps = [], []
 for chemin in ORDRE:
-    code = (RACINE / chemin).read_text(encoding="utf-8")
+    code = (RACINE / chemin).read_text(encoding="utf-8-sig")
     for ligne in code.splitlines():
         m = re.match(r"\s*import .* from '([^']+)';\s*$", ligne)
         if m:

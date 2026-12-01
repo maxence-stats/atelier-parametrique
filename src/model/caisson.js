@@ -65,6 +65,39 @@ export const TYPOLOGIES = {
 };
 export const POSE_Y = { 'caisson-haut': 1450 }; // hauteur de pose par défaut
 
+// ---------- Panneau dessiné (contour libre extrudé depuis l'onglet Dessin)
+TYPOLOGIES.libre = { nom: 'Panneau dessiné', cache: true, defauts: { nom: 'Panneau dessiné', ep: 21, materiau: 'agglo-blanc', orientation: 'face', chant: 'ABS1', contours: [[[0, 0], [600, 0], [600, 400], [0, 400]]], L: 600, H: 400 } };
+export const SCHEMA_LIBRE = [
+  { groupe: 'Panneau dessiné', champs: [
+    { cle: 'ep', label: 'Épaisseur', type: 'nombre', min: 3, max: 80, pas: 1, unite: 'mm' },
+    { cle: 'materiau', label: 'Matériau', type: 'materiau' },
+    { cle: 'orientation', label: 'Orientation', type: 'choix', options: [['face', 'Debout, de face'], ['plat', 'À plat'], ['cote', 'Debout, de côté']] },
+    { cle: 'chant', label: 'Chant périphérique', type: 'choix', options: [['', 'Aucun'], ['ABS1', 'ABS 1 mm'], ['ABS2', 'ABS 2 mm']] },
+  ]},
+];
+function perimetre(cs) {
+  return cs.reduce((s, c) => s + c.reduce((t, p, i) => t + Math.hypot(c[(i + 1) % c.length][0] - p[0], c[(i + 1) % c.length][1] - p[1]), 0), 0);
+}
+export function genererLibre(p, nomMeuble) {
+  const { L, H, ep } = p;
+  const o = p.orientation;
+  const taille = o === 'plat' ? [L, ep, H] : o === 'cote' ? [ep, H, L] : [L, H, ep];
+  const centre = [0, taille[1] / 2, 0];
+  const ch = p.chant;
+  const peri = Math.round(perimetre(p.contours));
+  return {
+    nomMeuble, panneaux: [{
+      id: 'piece', nom: p.nom || 'Panneau dessiné', categorie: 'corps', materiau: p.materiau, ep,
+      longueur: L, largeur: H, fil: false, chants: { L1: ch, L2: ch, l1: ch, l2: ch },
+      usinages: [`Contour dessiné : découpe CN (${p.contours.length} contour${p.contours.length > 1 ? 's' : ''}, périmètre ${peri} mm)`],
+      taille, centre, axeFil: o === 'cote' ? 'z' : 'x', eclate: [0, 0, 1],
+      forme: { contours: p.contours, L, H, orientation: o },
+    }],
+    quinc: [], objets3d: [], yEtageres: [],
+    encombrement: { largeur: taille[0], hauteur: taille[1], profondeur: taille[2], y0: 0, zArriere: -taille[2] / 2, zAvant: taille[2] / 2 },
+  };
+}
+
 const RAINURE = { retrait: 16, prof: 10, ep: 8 };
 const EP_FOND = 8;
 
