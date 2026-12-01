@@ -2,7 +2,7 @@
 // · formats ISO 216 (A4, A3), cadre ISO 5457 : marge de reliure 20 mm à gauche, 10 mm ailleurs, repères de centrage ;
 // · cartouche compact type ISO 7200 (180 mm de large maxi) dans l'angle inférieur droit ;
 // · nomenclature type ISO 7573 posée sur le cartouche, en-tête au contact du cartouche, lignes numérotées vers le haut ;
-// · traits ISO 128 : contour vu fort 0,5 · contour coupé renforcé 0,7 · cotes, hachures et attaches fins 0,18-0,25 ·
+// · traits ISO 128 (série 0,13 / 0,25 / 0,35 / 0,5) : contour vu 0,35 · contour coupé 0,5 · cotes et attaches 0,13 · hachures 0,08 ·
 //   plan de coupe en trait mixte fin à extrémités fortes ;
 // · hachures (ISO 128-50) à 45°, motif selon le matériau, expliqué par une légende ; projection européenne ;
 // · cotation (ISO 129-1) en mm, traits obliques aux extrémités, chaînes de cotes + cote hors tout.
@@ -46,35 +46,35 @@ const DEFS = `<defs>
   <marker id="fleche" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#1d1d1f"/></marker>
 </defs>`;
 const STYLE = `<style>
-  .vu{fill:#fff;stroke:#1d1d1f;stroke-width:.5;stroke-linejoin:round}
+  .vu{fill:#fff;stroke:#1d1d1f;stroke-width:.35;stroke-linejoin:round}
   .vu.fac{fill:#fdfbf7}
-  .vu.q{fill:#ececee;stroke-width:.25}
-  .coupe{stroke:#1d1d1f;stroke-width:.7;stroke-linejoin:round}
-  .hl{stroke:#1d1d1f;stroke-width:.13}
+  .vu.q{fill:#ececee;stroke-width:.18}
+  .coupe{stroke:#1d1d1f;stroke-width:.5;stroke-linejoin:round}
+  .hl{stroke:#1d1d1f;stroke-width:.08}
   .hp{fill:#1d1d1f}
-  .att{stroke:#55565a;stroke-width:.18}
-  .cl{stroke:#55565a;stroke-width:.18}
-  .tick{stroke:#1d1d1f;stroke-width:.35}
+  .att{stroke:#55565a;stroke-width:.13}
+  .cl{stroke:#55565a;stroke-width:.13}
+  .tick{stroke:#1d1d1f;stroke-width:.25}
   .tc{font-size:2.5px;fill:#1d1d1f}
   .tc.man{fill:#b5652d}
   .cl.man,.att.man{stroke:#b5652d}
   .titre{font-size:3.5px;font-weight:bold;fill:#1d1d1f}
   .soust{font-size:2.5px;fill:#55565a}
-  .sol{stroke:#1d1d1f;stroke-width:.7}
-  .axe{stroke:#1d1d1f;stroke-width:.25;stroke-dasharray:6 1.2 .6 1.2;fill:none}
-  .axef{stroke:#1d1d1f;stroke-width:.7}
+  .sol{stroke:#1d1d1f;stroke-width:.5}
+  .axe{stroke:#1d1d1f;stroke-width:.13;stroke-dasharray:6 1.2 .6 1.2;fill:none}
+  .axef{stroke:#1d1d1f;stroke-width:.5}
   .lettre{font-size:3.5px;font-weight:bold;fill:#1d1d1f}
-  .bulle{fill:#fff;stroke:#1d1d1f;stroke-width:.25}
+  .bulle{fill:#fff;stroke:#1d1d1f;stroke-width:.18}
   .tb{font-size:2.2px;fill:#1d1d1f;font-weight:bold}
-  .cadre{fill:none;stroke:#1d1d1f;stroke-width:.7}
-  .mince{fill:none;stroke:#1d1d1f;stroke-width:.25}
-  .case{fill:#fff;stroke:#1d1d1f;stroke-width:.25}
+  .cadre{fill:none;stroke:#1d1d1f;stroke-width:.5}
+  .mince{fill:none;stroke:#1d1d1f;stroke-width:.18}
+  .case{fill:#fff;stroke:#1d1d1f;stroke-width:.18}
   .lab{font-size:1.8px;fill:#6d685f}
   .val{font-size:2.8px;fill:#1d1d1f;font-weight:bold}
   .grand{font-size:4.2px;fill:#1d1d1f;font-weight:bold}
   .nom{font-size:2.2px;fill:#1d1d1f}
   .nomh{font-size:2px;fill:#1d1d1f;font-weight:bold}
-  .detail{fill:none;stroke:#1d1d1f;stroke-width:.25}
+  .detail{fill:none;stroke:#1d1d1f;stroke-width:.18}
   .cible{fill:transparent;stroke:none}
   .signature{font-family:'Caveat','Segoe Script','Brush Script MT',cursive;font-size:6.2px;fill:#1d1d1f}
 </style>`;

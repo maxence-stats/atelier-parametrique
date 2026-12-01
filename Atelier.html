@@ -255,7 +255,7 @@ table.edit td { vertical-align: middle; }
     </div>
     <div class="onglets">
       <button class="onglet actif" data-onglet="3d">Modèle 3D</button>
-      <button class="onglet" data-onglet="dessin">Dessin</button>
+      <button class="onglet" data-onglet="dessin">✏ Dessin</button>
       <button class="onglet" data-onglet="plans">Plans</button>
       <button class="onglet" data-onglet="fiche">Fiche de débit</button>
       <button class="onglet" data-onglet="calepinage">Calepinage</button>
@@ -991,7 +991,9 @@ function piecesACalepiner(lignes, reglages) {
   for (const l of lignes) {
     const mat = MATERIAUX[l.materiauId];
     for (let i = 0; i < l.qte; i++) {
-      const piece = { rep: l.repere, nom: l.nom, L: Math.round(l.longueurDebit * 10) / 10, l: Math.round(l.largeurDebit * 10) / 10, fil: l.fil && !!mat.fil };
+      const choixFil = (reglages.filPieces || {})[l.repere];
+      const filImpose = choixFil === 'impose' ? true : choixFil === 'libre' ? false : l.fil && !!mat.fil;
+      const piece = { rep: l.repere, nom: l.nom, L: Math.round(l.longueurDebit * 10) / 10, l: Math.round(l.largeurDebit * 10) / 10, fil: filImpose, filForce: !!choixFil };
       ajouter(`${l.materiauId}|${l.ep}`, { materiauId: l.materiauId, nom: mat.nom, ep: l.ep, format: mat.format, fil: !!mat.fil, type: 'panneau' }, piece);
       if (mat.parement) {
         const pa = mat.parement;
@@ -1013,7 +1015,7 @@ function placer(bacs, piece, trait, respecterFil) {
     for (let i = 0; i < bac.libres.length; i++) {
       const r = bac.libres[i];
       const orientations = [[piece.L, piece.l, false]];
-      if (!(respecterFil && piece.fil && bac.fil)) orientations.push([piece.l, piece.L, true]);
+      if (!(respecterFil && piece.fil && (bac.fil || piece.filForce))) orientations.push([piece.l, piece.L, true]);
       for (const [w, h, tourne] of orientations) {
         if (w <= r.w + 0.01 && h <= r.h + 0.01) {
           const reste = r.w * r.h - w * h;
@@ -1639,7 +1641,7 @@ async function exporterExcel({ lignes, quinc, cartouche, nomFichier }) {
 // · formats ISO 216 (A4, A3), cadre ISO 5457 : marge de reliure 20 mm à gauche, 10 mm ailleurs, repères de centrage ;
 // · cartouche compact type ISO 7200 (180 mm de large maxi) dans l'angle inférieur droit ;
 // · nomenclature type ISO 7573 posée sur le cartouche, en-tête au contact du cartouche, lignes numérotées vers le haut ;
-// · traits ISO 128 : contour vu fort 0,5 · contour coupé renforcé 0,7 · cotes, hachures et attaches fins 0,18-0,25 ·
+// · traits ISO 128 (série 0,13 / 0,25 / 0,35 / 0,5) : contour vu 0,35 · contour coupé 0,5 · cotes et attaches 0,13 · hachures 0,08 ·
 //   plan de coupe en trait mixte fin à extrémités fortes ;
 // · hachures (ISO 128-50) à 45°, motif selon le matériau, expliqué par une légende ; projection européenne ;
 // · cotation (ISO 129-1) en mm, traits obliques aux extrémités, chaînes de cotes + cote hors tout.
@@ -1682,35 +1684,35 @@ const DEFS = `<defs>
   <marker id="fleche" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#1d1d1f"/></marker>
 </defs>`;
 const STYLE = `<style>
-  .vu{fill:#fff;stroke:#1d1d1f;stroke-width:.5;stroke-linejoin:round}
+  .vu{fill:#fff;stroke:#1d1d1f;stroke-width:.35;stroke-linejoin:round}
   .vu.fac{fill:#fdfbf7}
-  .vu.q{fill:#ececee;stroke-width:.25}
-  .coupe{stroke:#1d1d1f;stroke-width:.7;stroke-linejoin:round}
-  .hl{stroke:#1d1d1f;stroke-width:.13}
+  .vu.q{fill:#ececee;stroke-width:.18}
+  .coupe{stroke:#1d1d1f;stroke-width:.5;stroke-linejoin:round}
+  .hl{stroke:#1d1d1f;stroke-width:.08}
   .hp{fill:#1d1d1f}
-  .att{stroke:#55565a;stroke-width:.18}
-  .cl{stroke:#55565a;stroke-width:.18}
-  .tick{stroke:#1d1d1f;stroke-width:.35}
+  .att{stroke:#55565a;stroke-width:.13}
+  .cl{stroke:#55565a;stroke-width:.13}
+  .tick{stroke:#1d1d1f;stroke-width:.25}
   .tc{font-size:2.5px;fill:#1d1d1f}
   .tc.man{fill:#b5652d}
   .cl.man,.att.man{stroke:#b5652d}
   .titre{font-size:3.5px;font-weight:bold;fill:#1d1d1f}
   .soust{font-size:2.5px;fill:#55565a}
-  .sol{stroke:#1d1d1f;stroke-width:.7}
-  .axe{stroke:#1d1d1f;stroke-width:.25;stroke-dasharray:6 1.2 .6 1.2;fill:none}
-  .axef{stroke:#1d1d1f;stroke-width:.7}
+  .sol{stroke:#1d1d1f;stroke-width:.5}
+  .axe{stroke:#1d1d1f;stroke-width:.13;stroke-dasharray:6 1.2 .6 1.2;fill:none}
+  .axef{stroke:#1d1d1f;stroke-width:.5}
   .lettre{font-size:3.5px;font-weight:bold;fill:#1d1d1f}
-  .bulle{fill:#fff;stroke:#1d1d1f;stroke-width:.25}
+  .bulle{fill:#fff;stroke:#1d1d1f;stroke-width:.18}
   .tb{font-size:2.2px;fill:#1d1d1f;font-weight:bold}
-  .cadre{fill:none;stroke:#1d1d1f;stroke-width:.7}
-  .mince{fill:none;stroke:#1d1d1f;stroke-width:.25}
-  .case{fill:#fff;stroke:#1d1d1f;stroke-width:.25}
+  .cadre{fill:none;stroke:#1d1d1f;stroke-width:.5}
+  .mince{fill:none;stroke:#1d1d1f;stroke-width:.18}
+  .case{fill:#fff;stroke:#1d1d1f;stroke-width:.18}
   .lab{font-size:1.8px;fill:#6d685f}
   .val{font-size:2.8px;fill:#1d1d1f;font-weight:bold}
   .grand{font-size:4.2px;fill:#1d1d1f;font-weight:bold}
   .nom{font-size:2.2px;fill:#1d1d1f}
   .nomh{font-size:2px;fill:#1d1d1f;font-weight:bold}
-  .detail{fill:none;stroke:#1d1d1f;stroke-width:.25}
+  .detail{fill:none;stroke:#1d1d1f;stroke-width:.18}
   .cible{fill:transparent;stroke:none}
   .signature{font-family:'Caveat','Segoe Script','Brush Script MT',cursive;font-size:6.2px;fill:#1d1d1f}
 </style>`;
@@ -3618,9 +3620,31 @@ function afficherCalepinage() {
     </div>
     ${resultatsCal.map((g) => `<div class="groupe-mat"><h3><span>${g.nom} — ${g.ep} mm ${g.type === 'feuille' ? '<span class="badge">feuilles HPL</span>' : ''} ${g.fil ? '<span class="badge gris">fil</span>' : ''}</span>
       <small>${g.nbPanneaux} × ${g.format[0]}×${g.format[1]}${g.nbChutesUtilisees ? ` + ${g.nbChutesUtilisees} chute(s)` : ''} · rendement ${Math.round(g.rendement * 100)} % · ${g.pieces.length} pièces</small></h3>
+      <div style="padding:10px 12px 0;display:flex;gap:16px;align-items:center;flex-wrap:wrap" class="note">
+        <span>Format brut <input type="number" data-fmt="${g.materiauId}" data-i="0" value="${g.format[0]}" style="width:76px"> × <input type="number" data-fmt="${g.materiauId}" data-i="1" value="${g.format[1]}" style="width:76px"> mm</span>
+        <label><input type="checkbox" data-filmat="${g.materiauId}" ${g.fil ? 'checked' : ''}> décor à sens du fil</label>
+      </div>
+      <details style="padding:6px 12px"><summary class="note" style="cursor:pointer">Pièces et sens du fil (${[...new Set(g.pieces.map((p) => p.rep))].length} repères)</summary>
+        <table class="fiche"><thead><tr><th>Rep.</th><th>Pièce</th><th class="n">Long. × larg.</th><th>Sens du fil</th></tr></thead><tbody>
+        ${[...new Map(g.pieces.map((p) => [p.rep, p])).values()].map((p) => `<tr><td><b>${p.rep}</b></td><td>${p.nom}</td><td class="n">${p.L} × ${p.l}</td>
+          <td><select data-filp="${p.rep}" style="width:auto;padding:2px 6px">${[['', 'Automatique'], ['impose', 'Imposé (longueur dans le fil)'], ['libre', 'Libre (rotation permise)']].map(([v, t]) => `<option value="${v}" ${(r.filPieces || {})[p.rep] === v || (!v && !(r.filPieces || {})[p.rep]) ? 'selected' : ''}>${t}</option>`).join('')}</select></td></tr>`).join('')}
+        </tbody></table></details>
       <div style="padding:12px">${g.horsFormat.length ? `<div class="note" style="color:#b33">Hors format : ${g.horsFormat.map((p) => `${p.rep} ${p.L}×${p.l}`).join(', ')}</div>` : ''}
       ${g.bacs.map((b, i) => `<div class="feuille-cal"><div class="tete"><b>${b.chute ? 'Chute du stock' : `Panneau ${i + 1 - g.nbChutesUtilisees}`} · ${b.L}×${b.l}</b><span>${Math.round((b.surfacePieces / b.surface) * 100)} % · ${b.pieces.length} pièces</span></div>${svgPanneau(b, r, Math.min(560, 0.2 * b.L + 120))}</div>`).join('')}</div></div>`).join('') || '<div class="note">Aucune pièce.</div>'}`;
   $('#cal-mod').onchange = (e) => { filtreFiche.module = e.target.value; afficherCalepinage(); };
+  document.querySelectorAll('[data-fmt]').forEach((i) => (i.onchange = () => {
+    const k = i.dataset.fmt, b = (projet.biblio[k] ||= {});
+    b.format = [...(b.format || MATERIAUX[k].format)]; b.format[+i.dataset.i] = parseFloat(i.value) || b.format[+i.dataset.i];
+    appliquerBibliotheque(projet.biblio); recalculer(false);
+  }));
+  document.querySelectorAll('[data-filmat]').forEach((i) => (i.onchange = () => {
+    (projet.biblio[i.dataset.filmat] ||= {}).fil = i.checked; appliquerBibliotheque(projet.biblio); recalculer(false);
+  }));
+  document.querySelectorAll('[data-filp]').forEach((s) => (s.onchange = () => {
+    r.filPieces ||= {};
+    if (s.value) r.filPieces[s.dataset.filp] = s.value; else delete r.filPieces[s.dataset.filp];
+    sauver(); afficherCalepinage();
+  }));
   $('#cal-stock').onclick = () => {
     for (const g of resultatsCal) for (const c of g.chutesReutilisables) {
       const ex = projet.stockChutes.find((s) => s.materiauId === g.materiauId && s.ep === g.ep && s.L === c.L && s.l === c.l);

@@ -637,9 +637,31 @@ function afficherCalepinage() {
     </div>
     ${resultatsCal.map((g) => `<div class="groupe-mat"><h3><span>${g.nom} — ${g.ep} mm ${g.type === 'feuille' ? '<span class="badge">feuilles HPL</span>' : ''} ${g.fil ? '<span class="badge gris">fil</span>' : ''}</span>
       <small>${g.nbPanneaux} × ${g.format[0]}×${g.format[1]}${g.nbChutesUtilisees ? ` + ${g.nbChutesUtilisees} chute(s)` : ''} · rendement ${Math.round(g.rendement * 100)} % · ${g.pieces.length} pièces</small></h3>
+      <div style="padding:10px 12px 0;display:flex;gap:16px;align-items:center;flex-wrap:wrap" class="note">
+        <span>Format brut <input type="number" data-fmt="${g.materiauId}" data-i="0" value="${g.format[0]}" style="width:76px"> × <input type="number" data-fmt="${g.materiauId}" data-i="1" value="${g.format[1]}" style="width:76px"> mm</span>
+        <label><input type="checkbox" data-filmat="${g.materiauId}" ${g.fil ? 'checked' : ''}> décor à sens du fil</label>
+      </div>
+      <details style="padding:6px 12px"><summary class="note" style="cursor:pointer">Pièces et sens du fil (${[...new Set(g.pieces.map((p) => p.rep))].length} repères)</summary>
+        <table class="fiche"><thead><tr><th>Rep.</th><th>Pièce</th><th class="n">Long. × larg.</th><th>Sens du fil</th></tr></thead><tbody>
+        ${[...new Map(g.pieces.map((p) => [p.rep, p])).values()].map((p) => `<tr><td><b>${p.rep}</b></td><td>${p.nom}</td><td class="n">${p.L} × ${p.l}</td>
+          <td><select data-filp="${p.rep}" style="width:auto;padding:2px 6px">${[['', 'Automatique'], ['impose', 'Imposé (longueur dans le fil)'], ['libre', 'Libre (rotation permise)']].map(([v, t]) => `<option value="${v}" ${(r.filPieces || {})[p.rep] === v || (!v && !(r.filPieces || {})[p.rep]) ? 'selected' : ''}>${t}</option>`).join('')}</select></td></tr>`).join('')}
+        </tbody></table></details>
       <div style="padding:12px">${g.horsFormat.length ? `<div class="note" style="color:#b33">Hors format : ${g.horsFormat.map((p) => `${p.rep} ${p.L}×${p.l}`).join(', ')}</div>` : ''}
       ${g.bacs.map((b, i) => `<div class="feuille-cal"><div class="tete"><b>${b.chute ? 'Chute du stock' : `Panneau ${i + 1 - g.nbChutesUtilisees}`} · ${b.L}×${b.l}</b><span>${Math.round((b.surfacePieces / b.surface) * 100)} % · ${b.pieces.length} pièces</span></div>${svgPanneau(b, r, Math.min(560, 0.2 * b.L + 120))}</div>`).join('')}</div></div>`).join('') || '<div class="note">Aucune pièce.</div>'}`;
   $('#cal-mod').onchange = (e) => { filtreFiche.module = e.target.value; afficherCalepinage(); };
+  document.querySelectorAll('[data-fmt]').forEach((i) => (i.onchange = () => {
+    const k = i.dataset.fmt, b = (projet.biblio[k] ||= {});
+    b.format = [...(b.format || MATERIAUX[k].format)]; b.format[+i.dataset.i] = parseFloat(i.value) || b.format[+i.dataset.i];
+    appliquerBibliotheque(projet.biblio); recalculer(false);
+  }));
+  document.querySelectorAll('[data-filmat]').forEach((i) => (i.onchange = () => {
+    (projet.biblio[i.dataset.filmat] ||= {}).fil = i.checked; appliquerBibliotheque(projet.biblio); recalculer(false);
+  }));
+  document.querySelectorAll('[data-filp]').forEach((s) => (s.onchange = () => {
+    r.filPieces ||= {};
+    if (s.value) r.filPieces[s.dataset.filp] = s.value; else delete r.filPieces[s.dataset.filp];
+    sauver(); afficherCalepinage();
+  }));
   $('#cal-stock').onclick = () => {
     for (const g of resultatsCal) for (const c of g.chutesReutilisables) {
       const ex = projet.stockChutes.find((s) => s.materiauId === g.materiauId && s.ep === g.ep && s.L === c.L && s.l === c.l);

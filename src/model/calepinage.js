@@ -14,7 +14,9 @@ export function piecesACalepiner(lignes, reglages) {
   for (const l of lignes) {
     const mat = MATERIAUX[l.materiauId];
     for (let i = 0; i < l.qte; i++) {
-      const piece = { rep: l.repere, nom: l.nom, L: Math.round(l.longueurDebit * 10) / 10, l: Math.round(l.largeurDebit * 10) / 10, fil: l.fil && !!mat.fil };
+      const choixFil = (reglages.filPieces || {})[l.repere];
+      const filImpose = choixFil === 'impose' ? true : choixFil === 'libre' ? false : l.fil && !!mat.fil;
+      const piece = { rep: l.repere, nom: l.nom, L: Math.round(l.longueurDebit * 10) / 10, l: Math.round(l.largeurDebit * 10) / 10, fil: filImpose, filForce: !!choixFil };
       ajouter(`${l.materiauId}|${l.ep}`, { materiauId: l.materiauId, nom: mat.nom, ep: l.ep, format: mat.format, fil: !!mat.fil, type: 'panneau' }, piece);
       if (mat.parement) {
         const pa = mat.parement;
@@ -36,7 +38,7 @@ function placer(bacs, piece, trait, respecterFil) {
     for (let i = 0; i < bac.libres.length; i++) {
       const r = bac.libres[i];
       const orientations = [[piece.L, piece.l, false]];
-      if (!(respecterFil && piece.fil && bac.fil)) orientations.push([piece.l, piece.L, true]);
+      if (!(respecterFil && piece.fil && (bac.fil || piece.filForce))) orientations.push([piece.l, piece.L, true]);
       for (const [w, h, tourne] of orientations) {
         if (w <= r.w + 0.01 && h <= r.h + 0.01) {
           const reste = r.w * r.h - w * h;
