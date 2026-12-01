@@ -60,6 +60,7 @@ function recalculer(inspecteur = true) {
   vue.selectionner(sel);
   if (inspecteur) afficherInspecteur();
   afficherResume();
+  if (typeof majVcb === 'function') majVcb();
   if (onglet === 'plans') dessinerPlan();
   if (onglet === 'fiche') afficherFiche();
   if (onglet === 'calepinage') afficherCalepinage();
@@ -131,12 +132,7 @@ function carteModule(m) {
     <div style="margin-top:10px"><h2>Position (mm)</h2>
       <div class="trio">${['X', 'Y (hauteur)', 'Z'].map((l, i) => `<div><label>${l}</label><input type="number" step="10" data-pos="${i}" value="${m.position[i]}"></div>`).join('')}</div>
     </div>
-    ${autres.length ? `<div style="margin-top:10px"><h2>Aligner sur</h2>
-      <div class="champ" style="grid-template-columns:1fr"><select id="al-ref">${autres.map((x) => `<option value="${x.id}">${x.id} · ${nomTypo(x)}</option>`).join('')}</select></div>
-      <div class="ligne-btn">
-        <button class="btn-mini" data-al="dessus">Dessus alignés</button><button class="btn-mini" data-al="dessous">Dessous alignés</button>
-        <button class="btn-mini" data-al="facade">Façades alignées</button><button class="btn-mini" data-al="droite">Coller à droite</button><button class="btn-mini" data-al="gauche">Coller à gauche</button>
-      </div></div>` : ''}`;
+    <div class="note" style="margin-top:8px">Déplacer : bouton ✥ ou tape une distance au clavier (flèches = axe). Aligner : menu « Aligner… » en bas, puis clique le meuble de référence.${autres.length ? '' : ''}</div>`;
   cm.querySelector('[data-a=dup]').onclick = () => { const n = dupliquer(projet, m.id); choisir({ moduleId: n.id, pieceId: null }); };
   cm.querySelector('[data-a=sup]').onclick = () => { const n = superposer(projet, m.id); choisir({ moduleId: n.id, pieceId: null }); };
   cm.querySelector('[data-a=del]').onclick = () => {
@@ -145,17 +141,6 @@ function carteModule(m) {
     choisir({ moduleId: projet.modules[0]?.id || null, pieceId: null });
   };
   cm.querySelectorAll('[data-pos]').forEach((inp) => (inp.onchange = () => { m.position[+inp.dataset.pos] = parseFloat(inp.value) || 0; recalculer(false); }));
-  cm.querySelectorAll('[data-al]').forEach((b) => (b.onclick = () => {
-    const ref = projet.modules.find((x) => x.id === cm.querySelector('#al-ref').value);
-    const eR = genererModule(ref).encombrement, eM = genererModule(m).encombrement;
-    const a = b.dataset.al;
-    if (a === 'dessus') m.position[1] = ref.position[1] + eR.hauteur - eM.hauteur;
-    if (a === 'dessous') m.position[1] = ref.position[1];
-    if (a === 'facade') m.position[2] = ref.position[2] + eR.zAvant - eM.zAvant;
-    if (a === 'droite') { m.position[0] = ref.position[0] + ref.params.largeur / 2 + m.params.largeur / 2; }
-    if (a === 'gauche') { m.position[0] = ref.position[0] - ref.params.largeur / 2 - m.params.largeur / 2; }
-    recalculer(true);
-  }));
 
   (m.typo === 'libre' ? SCHEMA_LIBRE : SCHEMA).forEach((g, gi) => {
     const det = document.createElement('details');
@@ -248,7 +233,115 @@ function choisir(s) {
   sel = { ...s, ouverts: sel.ouverts, calques: sel.calques };
   recalculer(true);
 }
-vue.onSelection = (s) => { if (s.moduleId || !vue.modeDeplacement) choisir(s); };
+// ---------- Aligner (comme Rhino) : mode choisi, puis clic sur le meuble de référence
+let modeAligner = null;
+function aligner3D(m, ref, a) {
+  const eR = genererModule(ref).encombrement, eM = genererModule(m).encombrement;
+  const lR = eR.largeur, lM = eM.largeur;
+  if (a === 'gauche') m.position[0] = ref.position[0] - lR / 2 + lM / 2;
+  if (a === 'droite') m.position[0] = ref.position[0] + lR / 2 - lM / 2;
+  if (a === 'centreV') m.position[0] = ref.position[0];
+  if (a === 'haut') m.position[1] = ref.position[1] + eR.hauteur - eM.hauteur;
+  if (a === 'bas') m.position[1] = ref.position[1];
+  if (a === 'centreH') m.position[1] = ref.position[1] + eR.hauteur / 2 - eM.hauteur / 2;
+  if (a === 'facade') m.position[2] = ref.position[2] + eR.zAvant - eM.zAvant;
+  if (a === 'cote-d') m.position[0] = ref.position[0] + lR / 2 + lM / 2;
+  if (a === 'cote-g') m.position[0] = ref.position[0] - lR / 2 - lM / 2;
+}
+$('#sel-aligner').onchange = (e) => {
+  const v = e.target.value;
+  e.target.value = '';
+  if (!v) return;
+  if (!sel.moduleId) { $('#aide').textContent = 'Aligner : sélectionne d’abord le meuble à déplacer.'; return; }
+  modeAligner = v;
+  $('#aide').textContent = `Aligner ${sel.moduleId} (${e.target.querySelector(`[value="${v}"]`).textContent.toLowerCase()}) : clique le meuble de référence · Échap pour annuler`;
+  $('#aide').classList.add('alerte');
+};
+function finAligner() { modeAligner = null; $('#aide').classList.remove('alerte'); $('#aide').textContent = AIDE; }
+const AIDE = $('#aide').textContent;
+
+vue.onSelection = (s) => {
+  if (modeAligner) {
+    if (s.moduleId && s.moduleId !== sel.moduleId) {
+      const m = moduleSel(), ref = projet.modules.find((x) => x.id === s.moduleId);
+      aligner3D(m, ref, modeAligner);
+      finAligner();
+      recalculer(true);
+    }
+    return;
+  }
+  if (s.moduleId || !vue.modeDeplacement) choisir(s);
+};
+
+// ---------- Poussé-tiré (comme SketchUp) : la face tirée change la cote, la face opposée reste en place
+let baseTirer = null;
+let attenteTirer = false;
+$('#btn-pousser').onclick = () => {
+  vue.outilPousser = !vue.outilPousser;
+  $('#btn-pousser').classList.toggle('actif', vue.outilPousser);
+  $('#aide').textContent = vue.outilPousser ? 'Poussé-tiré : clique-glisse une face extérieure d’un meuble (pas de 5 mm)' : AIDE;
+};
+vue.onPousser = (mid, axe, signe, mm, fin) => {
+  const m = projet.modules.find((x) => x.id === mid);
+  if (!m || m.typo === 'libre') return;
+  if (!baseTirer) baseTirer = { params: { ...m.params }, position: [...m.position] };
+  const b = baseTirer;
+  const dim = { x: 'largeur', y: 'hauteur', z: 'profondeur' }[axe];
+  const champ = SCHEMA[0].champs.find((c) => c.cle === dim);
+  const v = Math.max(champ.min, Math.min(champ.max, b.params[dim] + mm));
+  const reel = v - b.params[dim];
+  m.params[dim] = v;
+  const i = { x: 0, y: 1, z: 2 }[axe];
+  m.position = [...b.position];
+  if (axe === 'y') { if (signe < 0) m.position[1] = Math.max(0, b.position[1] - reel); }
+  else m.position[i] = b.position[i] + (signe * reel) / 2;
+  $('#aide').textContent = `${m.id} · ${champ.label} : ${v} mm (${reel >= 0 ? '+' : ''}${reel})`;
+  if (fin) { baseTirer = null; recalculer(true); return; }
+  if (!attenteTirer) { attenteTirer = true; requestAnimationFrame(() => { attenteTirer = false; recalculer(false); }); }
+};
+
+// ---------- Saisie de distance au clavier (comme la boîte de mesure de SketchUp)
+const AXES_VCB = { x: ['X', '#c0392b'], y: ['Y (hauteur)', '#2f6fb3'], z: ['Z (profondeur)', '#3c8c4a'] };
+let axeVcb = 'x';
+function majVcb() {
+  $('#vcb').hidden = !(onglet === '3d' && sel.moduleId);
+  $('#vcb-axe').textContent = AXES_VCB[axeVcb][0];
+  $('#vcb-axe').style.background = AXES_VCB[axeVcb][1];
+}
+$('#vcb-val').addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight') { axeVcb = 'x'; majVcb(); e.preventDefault(); }
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { axeVcb = 'y'; majVcb(); e.preventDefault(); }
+  if (e.key === 'ArrowLeft') { axeVcb = 'z'; majVcb(); e.preventDefault(); }
+  if (e.key === 'Escape') { e.target.value = ''; e.target.blur(); }
+  if (e.key === 'Enter') {
+    const d = parseFloat(e.target.value.replace(',', '.'));
+    if (isNaN(d) || !sel.moduleId) return;
+    let m = moduleSel();
+    if (e.ctrlKey) { m = dupliquer(projet, m.id); m.position = [...moduleSel().position]; sel.moduleId = m.id; }
+    m.position[{ x: 0, y: 1, z: 2 }[axeVcb]] += d;
+    if (m.position[1] < 0) m.position[1] = 0;
+    e.target.value = ''; e.target.blur();
+    choisir({ moduleId: m.id, pieceId: null });
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (onglet !== '3d' || !sel.moduleId || e.target.matches('input, select, textarea')) return;
+  if (/^[0-9.,-]$/.test(e.key)) { $('#vcb-val').focus(); }
+  if (e.key === 'ArrowRight') axeVcb = 'x';
+  if (e.key === 'ArrowUp') axeVcb = 'y';
+  if (e.key === 'ArrowLeft') axeVcb = 'z';
+  majVcb();
+});
+$('#btn-dispo').onclick = () => {
+  const persp = vue.vues.findIndex((v) => v.type === 'perspective');
+  vue.setDisposition(vue.disposition === '4' ? persp : '4');
+  majDispo();
+};
+function majDispo() {
+  $('#btn-dispo').textContent = vue.disposition === '4' ? '▢ 1 vue' : '⊞ 4 vues';
+}
+majDispo();
+vue.onVue = majDispo;
 vue.onDeplacement = (id, pos, fin) => {
   const m = projet.modules.find((x) => x.id === id);
   if (!m) return null;
@@ -367,7 +460,12 @@ $('#replier').onclick = () => {
 };
 document.addEventListener('keydown', (e) => {
   if (e.target.matches('input, select, textarea')) return;
-  if (e.key === 'Escape') { if (outil) choisirOutil(null); else choisir({ moduleId: null, pieceId: null }); }
+  if (e.key === 'Escape') {
+    if (modeAligner) finAligner();
+    else if (vue.outilPousser) $('#btn-pousser').click();
+    else if (outil) choisirOutil(null);
+    else choisir({ moduleId: null, pieceId: null });
+  }
   if (e.key.toLowerCase() === 'd' && e.ctrlKey && sel.moduleId) { e.preventDefault(); const n = dupliquer(projet, sel.moduleId); choisir({ moduleId: n.id, pieceId: null }); }
   if (e.key.toLowerCase() === 'g' && !e.ctrlKey && onglet === '3d') $('#btn-deplacer').click();
 });
@@ -1213,6 +1311,9 @@ if (q.has('mode')) document.querySelector(`#modes [data-mode="${q.get('mode')}"]
 if (q.has('hd')) $('#btn-hd').click();
 if (q.has('amb')) { $('#vue-amb').value = q.get('amb'); $('#vue-amb').onchange({ target: $('#vue-amb') }); }
 if (q.has('pdv')) vue.pointDeVue(q.get('pdv'), boite);
+if (q.has('testalign')) { aligner3D(projet.modules[3], projet.modules[0], 'haut'); recalculer(true); }
+if (q.has('testtirer')) { vue.onPousser('M3', 'x', 1, 150, false); vue.onPousser('M3', 'x', 1, 150, true); }
+if (q.has('testvcb')) { sel = { moduleId: 'M4', pieceId: null }; recalculer(true); axeVcb = 'y'; $('#vcb-val').value = '-200'; $('#vcb-val').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); }
 if (q.has('testmodele')) {
   // STL de test (cube 40 mm) affecté à la charnière Blum, pour vérifier la chaîne d'import
   const f = (n, v) => `facet normal ${n}\n outer loop\n${v.map((p) => `  vertex ${p.join(' ')}`).join('\n')}\n endloop\nendfacet`;

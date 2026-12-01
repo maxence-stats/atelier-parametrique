@@ -119,8 +119,10 @@ details.groupe[open] summary::after { content: '–'; }
 /* ---------- Vue 3D */
 .vue { position: relative; min-width: 0; }
 #canvas-3d { position: absolute; inset: 0; }
+.vue-outils button, .vue-outils label { white-space: nowrap; }
 .vue-outils {
-  position: absolute; left: 50%; transform: translateX(-50%); bottom: 12px; display: flex; gap: 12px; align-items: center;
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: 12px; display: flex; gap: 8px; align-items: center; z-index: 5;
+  max-width: calc(100% - 24px); overflow-x: auto; flex-wrap: nowrap;
   background: rgba(248,247,245,.94); border: 1px solid var(--ligne); border-radius: 8px; padding: 7px 12px;
 }
 .vue-outils label { display: flex; align-items: center; gap: 6px; }
@@ -130,8 +132,17 @@ details.groupe[open] summary::after { content: '–'; }
   position: absolute; right: 12px; top: 12px; background: rgba(248,247,245,.94);
   border: 1px solid var(--ligne); border-radius: 8px; padding: 8px 12px; font-family: var(--mono); font-size: 12px; line-height: 1.6;
 }
-.aide { position: absolute; left: 12px; top: 12px; font-size: 11px; color: var(--texte-2); background: rgba(248,247,245,.8); padding: 4px 8px; border-radius: 6px; }
+.aide.alerte { background: var(--accent); color: white; font-weight: 600; }
+.aide { z-index: 5; position: absolute; left: 12px; bottom: 62px; font-size: 11px; color: var(--texte-2); background: rgba(248,247,245,.8); padding: 4px 8px; border-radius: 6px; }
 .espace:not(.replie) .aide { left: 24px; }
+.vp { position: absolute; box-shadow: inset 0 0 0 1px rgba(36,34,31,.12); }
+.vp.active { box-shadow: inset 0 0 0 1.5px rgba(181,101,45,.55); }
+.vp-titre { position: absolute; left: 6px; top: 6px; background: rgba(248,247,245,.92); border: 1px solid var(--ligne); border-radius: 6px; padding: 1px 2px 1px 6px; display: flex; align-items: center; gap: 4px; cursor: default; z-index: 2; }
+.vp-titre::before { content: '⤢'; color: var(--texte-2); font-size: 11px; }
+.vp-titre select { border: 0; background: transparent; padding: 2px 2px; width: auto; font-size: 12px; font-weight: 600; }
+.vcb { position: absolute; right: 12px; bottom: 64px; background: rgba(248,247,245,.96); border: 1px solid var(--ligne); border-radius: 8px; padding: 6px 10px; display: flex; gap: 8px; align-items: center; font-size: 12px; z-index: 6; }
+.vcb input { width: 90px; padding: 4px 6px; font-family: var(--mono); }
+.vcb .axe { font-family: var(--mono); font-weight: 600; padding: 1px 6px; border-radius: 4px; color: white; }
 .cote-label { font-family: var(--mono); font-size: 11px; background: var(--texte); color: white; padding: 1px 5px; border-radius: 3px; pointer-events: none; }
 
 .segment { display: flex; background: #e6e2dc; border-radius: 6px; padding: 2px; }

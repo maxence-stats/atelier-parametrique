@@ -55,6 +55,16 @@ function matOmbre(id) {
 }
 
 const MM = 0.001;
+// Vues disponibles dans chaque case : direction vers la caméra + haut de l'écran
+const TYPES_VUE = {
+  perspective: { nom: 'Perspective' },
+  dessus:  { nom: 'Dessus',      dir: [0, 1, 0],  up: [0, 0, -1] },
+  dessous: { nom: 'Dessous',     dir: [0, -1, 0], up: [0, 0, 1] },
+  face:    { nom: 'Face',        dir: [0, 0, 1],  up: [0, 1, 0] },
+  arriere: { nom: 'Arrière',     dir: [0, 0, -1], up: [0, 1, 0] },
+  droite:  { nom: 'Côté droit',  dir: [1, 0, 0],  up: [0, 1, 0] },
+  gauche:  { nom: 'Côté gauche', dir: [-1, 0, 0], up: [0, 1, 0] },
+};
 const DIST_ECLATE = 260; // mm
 const MAT_HETRE = new THREE.MeshStandardMaterial({ color: 0xd9b98c, roughness: 0.8 });
 const MAT_GALVA = new THREE.MeshStandardMaterial({ color: 0xa9adb1, metalness: 0.9, roughness: 0.45 });
@@ -114,10 +124,11 @@ export class Visionneuse {
 
     this.camera = new THREE.PerspectiveCamera(32, 1, 0.05, 60);
     this.camera.position.set(1.7, 1.25, 2.3);
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enableDamping = true;
+    // Fenêtres de vue (comme Rhino) : 4 cases, chacune avec sa caméra et ses contrôles ; double-clic sur le titre = agrandir
+    this.disposition = '4';
+    this.vues = ['dessus', 'perspective', 'face', 'droite'].map((t, i) => this.creerVue(t, i));
+    this.controls = this.vues.find((v) => v.type === 'perspective').controls;
     this.controls.target.set(0, 0.4, 0);
-    this.controls.maxPolarAngle = Math.PI * 0.495;
 
     this.soleil = new THREE.DirectionalLight(0xfff4e8, 1.6);
     this.soleil.position.set(1.6, 3, 2.6);
@@ -150,11 +161,11 @@ export class Visionneuse {
     this.cadreSel.renderOrder = 999;
     this.scene.add(this.cadreSel);
 
-    this.gizmo = new TransformControls(this.camera, this.renderer.domElement);
+    this.gizmo = new TransformControls(this.camera, this.vues[1].div);
     this.gizmo.setTranslationSnap(10);
     this.gizmo.setSize(0.8);
     this.gizmo.addEventListener('dragging-changed', (e) => {
-      this.controls.enabled = !e.value;
+      for (const v of this.vues) v.controls.enabled = !e.value;
       this.enDeplacement = e.value;
       if (!e.value && this.gizmo.object) this.onDeplacement(this.gizmo.object.userData.moduleId, this.gizmo.object.position.toArray(), true);
     });
@@ -179,26 +190,134 @@ export class Visionneuse {
     this.hd = false;
 
     this.raycaster = new THREE.Raycaster();
-    let down = null;
-    this.renderer.domElement.addEventListener('pointerdown', (e) => (down = [e.clientX, e.clientY]));
-    this.renderer.domElement.addEventListener('pointerup', (e) => {
-      if (!down || this.enDeplacement || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
-      this.clic(e);
-    });
+    this.onPousser = () => {};
+    this.onVue = () => {};
 
     new ResizeObserver(() => this.redimensionner()).observe(conteneur);
     this.redimensionner();
     this.renderer.setAnimationLoop(() => this.boucle());
   }
 
+  // ---------- Fenêtres de vue
+  creerVue(type, i) {
+    const div = document.createElement('div');
+    div.className = 'vp';
+    div.innerHTML = `<div class="vp-titre"><select>${Object.entries(TYPES_VUE).map(([k, v]) => `<option value="${k}">${v.nom}</option>`).join('')}</select></div>`;
+    this.conteneur.appendChild(div);
+    const vue = { i, div, type: null };
+    const sel = div.querySelector('select');
+    sel.onchange = () => this.setTypeVue(vue, sel.value);
+    div.querySelector('.vp-titre').addEventListener('dblclick', (e) => { if (e.target.tagName !== 'SELECT') this.basculerMax(vue); });
+    div.addEventListener('dblclick', (e) => { if (e.target === div && !this.outilPousser) this.basculerMax(vue); });
+    let down = null;
+    div.addEventListener('pointerenter', () => this.activerVue(vue));
+    div.addEventListener('pointerdown', (e) => {
+      this.activerVue(vue);
+      down = [e.clientX, e.clientY];
+      if (this.outilPousser && e.button === 0) this.debutPousser(e, vue);
+    });
+    div.addEventListener('pointerup', (e) => {
+      if (this.poussee) return this.finPousser();
+      if (!down || this.enDeplacement || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+      this.clic(e, vue);
+    });
+    div.addEventListener('pointermove', (e) => { if (this.poussee) this.bougerPousser(e); });
+    this.setTypeVue(vue, type);
+    return vue;
+  }
+
+  setTypeVue(vue, type) {
+    // une seule perspective : on échange avec la case qui l'a
+    if (type === 'perspective' && this.vues) {
+      const autre = this.vues.find((v) => v !== vue && v.type === 'perspective');
+      if (autre) { const t = vue.type; vue.type = null; this.setTypeVue(autre, t); }
+    }
+    if (vue.controls && vue.type !== 'perspective') vue.controls.dispose();
+    vue.type = type;
+    vue.div.querySelector('select').value = type;
+    if (type === 'perspective') {
+      vue.camera = this.camera;
+      if (!this.controlsPersp) {
+        this.controlsPersp = new OrbitControls(this.camera, vue.div);
+        this.controlsPersp.enableDamping = true;
+        this.controlsPersp.maxPolarAngle = Math.PI * 0.495;
+      } else this.controlsPersp.connect(vue.div);
+      vue.controls = this.controlsPersp;
+      this.controls = this.controlsPersp;
+    } else {
+      if (this.controlsPersp && vue.controls === this.controlsPersp) this.controlsPersp.disconnect();
+      vue.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 60);
+      vue.controls = new OrbitControls(vue.camera, vue.div);
+      vue.controls.enableRotate = false;
+      vue.controls.screenSpacePanning = true;
+      vue.controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
+      this.cadrerOrtho(vue, this.boiteCadre);
+    }
+    this.redimensionner();
+  }
+
+  cadrerOrtho(vue, b) {
+    if (vue.type === 'perspective') return;
+    const t = TYPES_VUE[vue.type];
+    const c = b ? new THREE.Vector3((b.x0 + b.x1) / 2, b.y1 / 2, (b.z0 + b.z1) / 2).multiplyScalar(MM) : new THREE.Vector3(0, 0.4, 0);
+    const taille = b ? Math.max(b.x1 - b.x0, b.y1, b.z1 - b.z0) * MM : 1.5;
+    vue.demi = taille * 0.75;
+    vue.camera.position.copy(c).addScaledVector(new THREE.Vector3(...t.dir), 8);
+    vue.camera.up.set(...t.up);
+    vue.camera.lookAt(c);
+    vue.camera.zoom = 1;
+    vue.controls.target.copy(c);
+    vue.controls.update();
+    this.cadrerCamera(vue);
+  }
+
+  cadrerCamera(vue) {
+    const r = vue.rect;
+    if (!r || !r.w) return;
+    if (vue.type === 'perspective') { this.camera.aspect = r.w / r.h; this.camera.updateProjectionMatrix(); return; }
+    const d = vue.demi || 1, a = r.w / r.h;
+    Object.assign(vue.camera, { left: -d * a, right: d * a, top: d, bottom: -d });
+    vue.camera.updateProjectionMatrix();
+  }
+
+  basculerMax(vue) {
+    this.disposition = this.disposition === '4' ? vue.i : '4';
+    this.redimensionner();
+    this.onVue(this.disposition);
+  }
+  setDisposition(d) { this.disposition = d; this.redimensionner(); }
+
+  activerVue(vue) {
+    if (!this.gizmo || this.vueActive === vue || this.enDeplacement || this.poussee) return;
+    this.vueActive = vue;
+    this.vues.forEach((v) => v.div.classList.toggle('active', v === vue));
+    this.gizmo.camera = vue.camera;
+    this.gizmo.disconnect();
+    this.gizmo.connect(vue.div);
+  }
+
   redimensionner() {
-    const w = this.conteneur.clientWidth, h = this.conteneur.clientHeight;
-    if (!w || !h) return;
-    this.renderer.setSize(w, h);
-    this.labels.setSize(w, h);
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
-    if (this.composer) this.composer.setSize(w, h);
+    const W = this.conteneur.clientWidth, H = this.conteneur.clientHeight;
+    if (!W || !H || !this.vues) return;
+    this.renderer.setSize(W, H);
+    if (this.composer) this.composer.setSize(W, H);
+    const g = 3;
+    for (const v of this.vues) {
+      let r;
+      if (this.disposition === '4') {
+        const col = v.i % 2, lig = Math.floor(v.i / 2);
+        r = { x: col ? W / 2 + g / 2 : 0, y: lig ? H / 2 + g / 2 : 0, w: W / 2 - g / 2, h: H / 2 - g / 2 };
+      } else r = v.i === this.disposition ? { x: 0, y: 0, w: W, h: H } : { x: 0, y: 0, w: 0, h: 0 };
+      v.rect = r;
+      Object.assign(v.div.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', display: r.w ? '' : 'none' });
+      this.cadrerCamera(v);
+    }
+    const vp = this.vues.find((v) => v.type === 'perspective');
+    const rp = vp?.rect;
+    if (rp && rp.w) {
+      Object.assign(this.labels.domElement.style, { left: rp.x + 'px', top: rp.y + 'px', width: rp.w + 'px', height: rp.h + 'px', inset: 'auto', display: '' });
+      this.labels.setSize(rp.w, rp.h);
+    }
   }
 
   construire(plat, boiteTotale) {
@@ -256,6 +375,8 @@ export class Visionneuse {
       const d = Math.max(b.x1 - b.x0, b.y1, b.z1 - b.z0) * MM * 3.2;
       this.camera.position.copy(cible).add(new THREE.Vector3(0.55, 0.38, 0.75).normalize().multiplyScalar(d));
       this.cadre = true;
+      this.boiteCadre = b;
+      for (const v of this.vues) this.cadrerOrtho(v, b);
     }
   }
 
@@ -268,6 +389,8 @@ export class Visionneuse {
     const d = Math.max(b.x1 - b.x0, b.y1, b.z1 - b.z0) * MM * 3.2;
     this.camera.position.copy(cible).add(new THREE.Vector3(0.55, 0.38, 0.75).normalize().multiplyScalar(d));
     this.cadre = true;
+    this.boiteCadre = b;
+    for (const v of this.vues) this.cadrerOrtho(v, b);
   }
 
   quincaillerie(q) {
@@ -391,13 +514,53 @@ export class Visionneuse {
   setEclateSeul(v) { this.eclateSeul = v; this.appliquer(); }
   setVisible(cat, v) { this.visibles[cat] = v; this.appliquer(); }
 
-  clic(e) {
-    const r = this.renderer.domElement.getBoundingClientRect();
+  viser(e, vue) {
+    const r = vue.div.getBoundingClientRect();
     const p = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    this.raycaster.setFromCamera(p, this.camera);
+    this.raycaster.setFromCamera(p, vue.camera);
     const cibles = Object.values(this.mesh || {}).filter((m) => m.visible);
-    const hit = this.raycaster.intersectObjects(cibles, false)[0];
+    return this.raycaster.intersectObjects(cibles, false)[0];
+  }
+
+  clic(e, vue) {
+    const hit = this.viser(e, vue || this.vues[1]);
     this.onSelection(hit ? { moduleId: hit.object.userData.moduleId, pieceId: hit.object.userData.pieceId } : { moduleId: null, pieceId: null });
+  }
+
+  // ---------- Poussé-tiré : on tire une face extérieure du meuble, la cote correspondante suit
+  debutPousser(e, vue) {
+    const hit = this.viser(e, vue);
+    if (!hit) return;
+    const mid = hit.object.userData.moduleId, g = this.groupes[mid];
+    const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+    const ax = [Math.abs(n.x), Math.abs(n.y), Math.abs(n.z)];
+    const i = ax.indexOf(Math.max(...ax));
+    const signe = Math.sign(n.getComponent(i));
+    const boite = new THREE.Box3().setFromObject(g);
+    const bord = signe > 0 ? boite.max.getComponent(i) : boite.min.getComponent(i);
+    if (Math.abs(hit.point.getComponent(i) - bord) > 0.03) return; // face intérieure : ignorée
+    const axe = new THREE.Vector3().setComponent(i, signe);
+    const p0 = hit.point.clone(), p1 = hit.point.clone().addScaledVector(axe, 0.1);
+    const ecran = (p) => { const q = p.clone().project(vue.camera); return new THREE.Vector2(q.x * vue.rect.w / 2, -q.y * vue.rect.h / 2); };
+    const dirEcran = ecran(p1).sub(ecran(p0)); // pixels pour 100 mm
+    if (dirEcran.length() < 2) return;
+    this.poussee = { mid, axe: 'xyz'[i], signe, x0: e.clientX, y0: e.clientY, dirEcran, delta: 0 };
+    for (const v of this.vues) v.controls.enabled = false;
+    e.stopPropagation();
+  }
+  bougerPousser(e) {
+    const p = this.poussee;
+    const d = new THREE.Vector2(e.clientX - p.x0, e.clientY - p.y0);
+    const mm = Math.round((d.dot(p.dirEcran) / p.dirEcran.lengthSq()) * 100 / 5) * 5;
+    if (mm === p.delta) return;
+    p.delta = mm;
+    this.onPousser(p.mid, p.axe, p.signe, mm, false);
+  }
+  finPousser() {
+    const p = this.poussee;
+    this.poussee = null;
+    for (const v of this.vues) v.controls.enabled = true;
+    this.onPousser(p.mid, p.axe, p.signe, p.delta, true);
   }
 
   selectionner(sel) {
@@ -521,16 +684,35 @@ export class Visionneuse {
   }
 
   boucle() {
-    this.controls.update();
-    const gizmoVisible = this.gizmo.object;
-    if (this.hd) {
+    const H = this.conteneur.clientHeight;
+    const persp = this.vues.find((v) => v.type === 'perspective');
+    const seule = this.disposition !== '4' ? this.vues[this.disposition] : null;
+    if (this.hd && seule && seule.type === 'perspective') {
+      this.controls.update();
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, this.conteneur.clientWidth, H);
+      const gv = this.gizmo.getHelper().visible;
       this.gizmo.getHelper().visible = false;
       this.composer.render();
-      this.gizmo.getHelper().visible = !!gizmoVisible;
+      this.gizmo.getHelper().visible = gv;
     } else {
-      this.renderer.render(this.scene, this.camera);
+      this.renderer.setScissorTest(true);
+      for (const v of this.vues) {
+        const r = v.rect;
+        if (!r || !r.w) continue;
+        v.controls.update();
+        if (v.type !== 'perspective' && v.camera.zoom !== v.zoomVu) { v.zoomVu = v.camera.zoom; }
+        this.renderer.setViewport(r.x, H - r.y - r.h, r.w, r.h);
+        this.renderer.setScissor(r.x, H - r.y - r.h, r.w, r.h);
+        const solVisible = this.sol.visible;
+        if (v.type !== 'perspective') this.sol.visible = false; // vues techniques : pas de sol ni d'ombre portée
+        this.renderer.render(this.scene, v.camera);
+        this.sol.visible = solVisible;
+      }
+      this.renderer.setScissorTest(false);
     }
-    this.labels.render(this.scene, this.camera);
+    if (persp?.rect?.w) { this.labels.domElement.style.display = this.cotes.visible ? '' : 'none'; this.labels.render(this.scene, this.camera); }
+    else this.labels.domElement.style.display = 'none';
   }
 
   capture(largeur = 1400, hauteur = 900) {
@@ -541,12 +723,15 @@ export class Visionneuse {
     this.renderer.getSize(taille);
     const aspect = this.camera.aspect;
     this.renderer.setSize(largeur, hauteur, false);
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, largeur, hauteur);
     this.camera.aspect = largeur / hauteur; this.camera.updateProjectionMatrix();
     if (this.hd && this.composer) { this.composer.setSize(largeur, hauteur); this.composer.render(); } else this.renderer.render(this.scene, this.camera);
     const url = this.renderer.domElement.toDataURL('image/png');
     this.renderer.setSize(taille.x, taille.y, false);
     this.camera.aspect = aspect; this.camera.updateProjectionMatrix();
     if (this.composer) this.composer.setSize(taille.x, taille.y);
+    this.redimensionner();
     this.cotes.visible = etat.c; this.cadreSel.visible = etat.s; this.gizmo.getHelper().visible = etat.g;
     return url;
   }

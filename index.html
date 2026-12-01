@@ -72,19 +72,27 @@
     <section class="vue" id="vue-3d">
       <div id="canvas-3d"></div>
       <div class="vue-outils">
+        <button class="btn-mini" id="btn-dispo" title="1 vue / 4 vues (double-clic sur le titre d'une vue pour l'agrandir)">⊞ 4 vues</button>
+        <button class="btn-mini" id="btn-pousser" title="Poussé-tiré : tire une face extérieure d'un meuble pour changer sa cote">⇕ Pousser/tirer</button>
+        <select id="sel-aligner" title="Aligner le meuble sélectionné sur un autre (choisis le mode puis clique la référence)" style="width:auto;padding:3px 6px;font-size:12px">
+          <option value="">Aligner…</option><option value="gauche">Bords gauches</option><option value="droite">Bords droits</option><option value="haut">Dessus</option><option value="bas">Dessous</option>
+          <option value="centreV">Centre vertical (axe)</option><option value="centreH">Centre horizontal</option><option value="facade">Façades</option><option value="cote-d">Coller à droite</option><option value="cote-g">Coller à gauche</option>
+        </select>
+        <span class="sep"></span>
         <div class="segment" id="modes">
           <button data-mode="filaire">Filaire</button><button data-mode="ombre">Ombré</button><button data-mode="rendu" class="actif">Rendu</button>
         </div>
         <span class="sep"></span>
-        <label>Vue éclatée <input id="eclate" type="range" min="0" max="1" step="0.01" value="0"></label>
-        <label title="N'éclater que le meuble sélectionné"><input type="checkbox" id="eclate-seul"> meuble sélectionné seul</label>
+        <label>Éclaté <input id="eclate" type="range" min="0" max="1" step="0.01" value="0" style="width:90px"></label>
+        <label title="N'éclater que le meuble sélectionné"><input type="checkbox" id="eclate-seul"> sélection seule</label>
         <span class="sep"></span>
-        <button class="btn-mini" id="btn-recadrer" title="Recadrer la vue">⤢ Recadrer</button>
+        <button class="btn-mini" id="btn-recadrer" title="Recadrer toutes les vues">⤢</button>
         <select id="vue-pdv" title="Point de vue" style="width:auto;padding:3px 6px;font-size:12px"><option value="">Vue…</option><option value="face">Face</option><option value="troisquarts">Trois-quarts</option><option value="plongee">Plongée</option><option value="gauche">Côté gauche</option></select>
         <select id="vue-amb" title="Ambiance de rendu" style="width:auto;padding:3px 6px;font-size:12px"><option value="studio">Studio</option><option value="jour">Cuisine, jour</option><option value="soiree">Soirée</option><option value="showroom">Showroom</option></select>
         <button class="btn-mini" id="btn-photo" title="Image haute définition (PNG)">📷</button>
       </div>
       <div id="resume" class="resume"></div>
+      <div class="vcb" id="vcb" hidden>Déplacer <span class="axe" id="vcb-axe" style="background:#c0392b">X</span><input id="vcb-val" placeholder="distance mm"><span class="note">Entrée : déplacer · ← → ↑ : axe · Ctrl+Entrée : copier</span></div>
       <div id="aide" class="aide">Clic sur une pièce : la sélectionner · Clic dans le vide : désélectionner · Molette : zoom · Clic droit : panoramique</div>
     </section>
 
