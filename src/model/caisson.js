@@ -164,7 +164,7 @@ export function genererCaisson(p, nomMeuble) {
   for (const sx of [-1, 1]) for (const yj of [y0 + e / 2, y0 + H - e / 2]) {
     for (let k = 0; k < nbParJoint; k++) {
       const z = -P / 2 + 50 + (k * (P - 100)) / Math.max(1, nbParJoint - 1);
-      objets3d.push({ type: formeAss, categorie: 'quincaillerie', position: [sx * (W / 2 - e), yj, z], sens: sx, eclate: [sx * 0.5, yj > y0 + H / 2 ? 0.5 : -0.5, 0] });
+      objets3d.push({ type: formeAss, article: ass.id, categorie: 'quincaillerie', position: [sx * (W / 2 - e), yj, z], sens: sx, eclate: [sx * 0.5, yj > y0 + H / 2 ? 0.5 : -0.5, 0] });
     }
   }
   ajouterQ(ass, 4 * nbParJoint);
@@ -228,13 +228,13 @@ export function genererCaisson(p, nomMeuble) {
       const xCup = xc + sens * (Lp / 2 - 21.5);
       for (let i = 0; i < nbCh; i++) {
         const y = y0 + j + 100 + (i * (Hp - 200)) / (nbCh - 1);
-        objets3d.push({ type: 'charniere', categorie: 'quincaillerie', position: [xCup, y, zP - ep / 2], sens, cote: sens * (W / 2 - e), zCorps: P / 2, eclate: [0, 0, 1.6] });
+        objets3d.push({ type: 'charniere', article: charn.id, categorie: 'quincaillerie', position: [xCup, y, zP - ep / 2], sens, cote: sens * (W / 2 - e), zCorps: P / 2, eclate: [0, 0, 1.6] });
       }
       if (poig.forme !== 'aucune') {
         const xP = xc - sens * (Lp / 2 - 40);
         const haut = p.__typo === 'caisson-haut';
         const yP = haut ? y0 + j + 60 + (poig.entraxe || 0) / 2 : y0 + H - j - 60 - (poig.entraxe || 0) / 2;
-        objets3d.push({ type: poig.forme === 'barre' ? 'poignee-barre' : 'poignee-bouton', entraxe: poig.entraxe, categorie: 'quincaillerie', position: [xP, yP, zP + ep / 2], eclate: [0, 0, 1.6] });
+        objets3d.push({ type: poig.forme === 'barre' ? 'poignee-barre' : 'poignee-bouton', article: poig.id, entraxe: poig.entraxe, categorie: 'quincaillerie', position: [xP, yP, zP + ep / 2], eclate: [0, 0, 1.6] });
       }
     }
     ajouterQ(charn, n * nbCh);
@@ -265,14 +265,14 @@ export function genererCaisson(p, nomMeuble) {
   if (p.pieds) {
     const pied = article('pied', p.pied);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      objets3d.push({ type: pied.forme, categorie: 'quincaillerie', position: [sx * (W / 2 - 50), 0, sz * (P / 2 - 50)], hauteur: p.hPieds, eclate: [0, -1, 0] });
+      objets3d.push({ type: pied.forme, article: pied.id, categorie: 'quincaillerie', position: [sx * (W / 2 - 50), 0, sz * (P / 2 - 50)], hauteur: p.hPieds, eclate: [0, -1, 0] });
     }
     ajouterQ(pied, 4, ` ${p.hPieds} mm`);
   }
 
   // Fixation murale (rail de suspension)
   if (fixa.forme === 'rail') {
-    objets3d.push({ type: 'rail', categorie: 'quincaillerie', position: [0, y0 + H - 40, -P / 2 - 6], longueur: W, eclate: [0, 0, -2] });
+    objets3d.push({ type: 'rail', article: fixa.id, categorie: 'quincaillerie', position: [0, y0 + H - 40, -P / 2 - 6], longueur: W, eclate: [0, 0, -2] });
     for (const sx of [-1, 1]) objets3d.push({ type: 'ferrure', categorie: 'quincaillerie', position: [sx * (W / 2 - e - 25), y0 + H - e - 40, -P / 2 + 30], eclate: [0, 0, -1] });
     ajouterQ(fixa, 1, ` (rail ${W} mm)`);
   }

@@ -21,6 +21,7 @@ ORDRE = [
     "src/export/excel.js",
     "src/plans/plans.js",
     "src/render/materiaux3d.js",
+    "src/render/modeles3d.js",
     "src/render/visionneuse.js",
     "src/main.js",
 ]

@@ -346,6 +346,9 @@ table.edit td { vertical-align: middle; }
   <style id="style-page"></style>
   <script type="module">
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
@@ -616,7 +619,7 @@ function genererCaisson(p, nomMeuble) {
   for (const sx of [-1, 1]) for (const yj of [y0 + e / 2, y0 + H - e / 2]) {
     for (let k = 0; k < nbParJoint; k++) {
       const z = -P / 2 + 50 + (k * (P - 100)) / Math.max(1, nbParJoint - 1);
-      objets3d.push({ type: formeAss, categorie: 'quincaillerie', position: [sx * (W / 2 - e), yj, z], sens: sx, eclate: [sx * 0.5, yj > y0 + H / 2 ? 0.5 : -0.5, 0] });
+      objets3d.push({ type: formeAss, article: ass.id, categorie: 'quincaillerie', position: [sx * (W / 2 - e), yj, z], sens: sx, eclate: [sx * 0.5, yj > y0 + H / 2 ? 0.5 : -0.5, 0] });
     }
   }
   ajouterQ(ass, 4 * nbParJoint);
@@ -680,13 +683,13 @@ function genererCaisson(p, nomMeuble) {
       const xCup = xc + sens * (Lp / 2 - 21.5);
       for (let i = 0; i < nbCh; i++) {
         const y = y0 + j + 100 + (i * (Hp - 200)) / (nbCh - 1);
-        objets3d.push({ type: 'charniere', categorie: 'quincaillerie', position: [xCup, y, zP - ep / 2], sens, cote: sens * (W / 2 - e), zCorps: P / 2, eclate: [0, 0, 1.6] });
+        objets3d.push({ type: 'charniere', article: charn.id, categorie: 'quincaillerie', position: [xCup, y, zP - ep / 2], sens, cote: sens * (W / 2 - e), zCorps: P / 2, eclate: [0, 0, 1.6] });
       }
       if (poig.forme !== 'aucune') {
         const xP = xc - sens * (Lp / 2 - 40);
         const haut = p.__typo === 'caisson-haut';
         const yP = haut ? y0 + j + 60 + (poig.entraxe || 0) / 2 : y0 + H - j - 60 - (poig.entraxe || 0) / 2;
-        objets3d.push({ type: poig.forme === 'barre' ? 'poignee-barre' : 'poignee-bouton', entraxe: poig.entraxe, categorie: 'quincaillerie', position: [xP, yP, zP + ep / 2], eclate: [0, 0, 1.6] });
+        objets3d.push({ type: poig.forme === 'barre' ? 'poignee-barre' : 'poignee-bouton', article: poig.id, entraxe: poig.entraxe, categorie: 'quincaillerie', position: [xP, yP, zP + ep / 2], eclate: [0, 0, 1.6] });
       }
     }
     ajouterQ(charn, n * nbCh);
@@ -717,14 +720,14 @@ function genererCaisson(p, nomMeuble) {
   if (p.pieds) {
     const pied = article('pied', p.pied);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      objets3d.push({ type: pied.forme, categorie: 'quincaillerie', position: [sx * (W / 2 - 50), 0, sz * (P / 2 - 50)], hauteur: p.hPieds, eclate: [0, -1, 0] });
+      objets3d.push({ type: pied.forme, article: pied.id, categorie: 'quincaillerie', position: [sx * (W / 2 - 50), 0, sz * (P / 2 - 50)], hauteur: p.hPieds, eclate: [0, -1, 0] });
     }
     ajouterQ(pied, 4, ` ${p.hPieds} mm`);
   }
 
   // Fixation murale (rail de suspension)
   if (fixa.forme === 'rail') {
-    objets3d.push({ type: 'rail', categorie: 'quincaillerie', position: [0, y0 + H - 40, -P / 2 - 6], longueur: W, eclate: [0, 0, -2] });
+    objets3d.push({ type: 'rail', article: fixa.id, categorie: 'quincaillerie', position: [0, y0 + H - 40, -P / 2 - 6], longueur: W, eclate: [0, 0, -2] });
     for (const sx of [-1, 1]) objets3d.push({ type: 'ferrure', categorie: 'quincaillerie', position: [sx * (W / 2 - e - 25), y0 + H - e - 40, -P / 2 + 30], eclate: [0, 0, -1] });
     ajouterQ(fixa, 1, ` (rail ${W} mm)`);
   }
@@ -2337,6 +2340,115 @@ function uvSensDuFil(geo, axeFil, decalage) {
   uv.needsUpdate = true;
 }
 
+// Modèles 3D officiels de quincaillerie importés par l'utilisateur (STEP, GLB/GLTF, OBJ, STL).
+// Les fichiers restent dans le navigateur (IndexedDB) ; chaque article du catalogue peut recevoir son modèle,
+// avec une échelle (unité du fichier), des rotations par quarts de tour et un décalage pour le caler sur le point de référence.
+
+const NOM_BASE = 'atelier-modeles', STORE = 'fichiers';
+function db() {
+  return new Promise((ok, ko) => {
+    const r = indexedDB.open(NOM_BASE, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => ko(r.error);
+  });
+}
+async function tx(mode, fn) {
+  const d = await db();
+  return new Promise((ok, ko) => {
+    const t = d.transaction(STORE, mode);
+    const res = fn(t.objectStore(STORE));
+    t.oncomplete = () => ok(res?.result ?? res);
+    t.onerror = () => ko(t.error);
+  });
+}
+const REGLAGES_MODELE = { unite: 'mm', rot: [0, 0, 0], decal: [0, 0, 0] };
+// Copie en mémoire : sert aussi de repli quand le navigateur refuse IndexedDB (fichier ouvert en local, navigation privée)
+const memoire = {};
+async function listerModeles() {
+  try {
+    const d = await db();
+    const lus = await new Promise((ok) => {
+      const out = {};
+      const c = d.transaction(STORE).objectStore(STORE).openCursor();
+      c.onsuccess = () => { const cur = c.result; if (cur) { out[cur.key] = cur.value; cur.continue(); } else ok(out); };
+      c.onerror = () => ok({});
+    });
+    return { ...lus, ...memoire };
+  } catch { return { ...memoire }; }
+}
+async function enregistrerModele(id, v) {
+  memoire[id] = v;
+  try { await tx('readwrite', (s) => s.put(v, id)); } catch (e) { console.warn('Modèle gardé en mémoire seulement', e); }
+}
+async function supprimerModele(id) {
+  delete memoire[id];
+  try { await tx('readwrite', (s) => s.delete(id)); } catch {}
+}
+
+// ---------- Lecture des formats
+let occtPromesse;
+function chargerOCCT() {
+  occtPromesse ||= new Promise((ok, ko) => {
+    const base = 'https://cdn.jsdelivr.net/npm/occt-import-js@0.0.22/dist/';
+    const s = document.createElement('script');
+    s.src = base + 'occt-import-js.js';
+    s.onload = () => window.occtimportjs({ locateFile: (n) => base + n }).then(ok, ko);
+    s.onerror = () => ko(new Error('Lecteur STEP indisponible (connexion Internet ?)'));
+    document.head.appendChild(s);
+  });
+  return occtPromesse;
+}
+const MAT = new THREE.MeshStandardMaterial({ color: 0xc4c8cc, metalness: 0.85, roughness: 0.32 });
+
+async function lireBrut(entree) {
+  const ext = entree.ext.toLowerCase();
+  const buf = entree.buffer;
+  if (ext === 'glb' || ext === 'gltf') {
+    const g = await new GLTFLoader().parseAsync(buf, '');
+    return g.scene;
+  }
+  if (ext === 'obj') {
+    const o = new OBJLoader().parse(new TextDecoder().decode(buf));
+    o.traverse((c) => { if (c.isMesh) c.material = MAT; });
+    return o;
+  }
+  if (ext === 'stl') return new THREE.Mesh(new STLLoader().parse(buf), MAT);
+  if (ext === 'step' || ext === 'stp') {
+    const occt = await chargerOCCT();
+    const res = occt.ReadStepFile(new Uint8Array(buf), null);
+    if (!res.success) throw new Error('Fichier STEP illisible');
+    const g = new THREE.Group();
+    for (const m of res.meshes) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(m.attributes.position.array, 3));
+      if (m.attributes.normal) geo.setAttribute('normal', new THREE.Float32BufferAttribute(m.attributes.normal.array, 3));
+      if (m.index) geo.setIndex(Array.from(m.index.array));
+      if (!m.attributes.normal) geo.computeVertexNormals();
+      const mat = m.color ? new THREE.MeshStandardMaterial({ color: new THREE.Color(...m.color), metalness: 0.6, roughness: 0.4 }) : MAT;
+      g.add(new THREE.Mesh(geo, mat));
+    }
+    return g;
+  }
+  throw new Error('Format non pris en charge : ' + ext);
+}
+
+// Objet prêt à poser, en millimètres, réglages appliqués
+async function preparerModele(entree) {
+  const brut = await lireBrut(entree);
+  const r = { ...REGLAGES_MODELE, ...(entree.reglages || {}) };
+  const echelle = { mm: 1, cm: 10, m: 1000, in: 25.4 }[r.unite] || 1;
+  const pivot = new THREE.Group();
+  brut.scale.multiplyScalar(echelle);
+  brut.rotation.set(...r.rot.map((d) => (d * Math.PI) / 180));
+  pivot.add(brut);
+  pivot.position.set(...r.decal);
+  const g = new THREE.Group();
+  g.add(pivot);
+  g.traverse((c) => { if (c.isMesh) { c.castShadow = true; c.userData.matRendu = c.material; } });
+  return g;
+}
+
 // Visionneuse 3D : scène studio, modules, quincailleries, cotes, vue éclatée, sélection, déplacement, rendu HD.
 
 const MAT_ARETE = new THREE.LineBasicMaterial({ color: 0x2a2826 });
@@ -2599,6 +2711,15 @@ class Visionneuse {
   }
 
   quincaillerie(q) {
+    // Modèle officiel importé pour cet article ?
+    const modele = q.article && this.modeles?.get(q.article);
+    if (modele) {
+      const c = modele.clone(true);
+      if (q.sens > 0) c.scale.x = -1; // charnière / assemblage côté droit : symétrie
+      const g = new THREE.Group();
+      g.add(c);
+      return g;
+    }
     const g = new THREE.Group();
     const ajoute = (geo, mat, x = 0, y = 0, z = 0, rx = 0, rz = 0) => {
       const m = new THREE.Mesh(geo, mat);
@@ -3887,6 +4008,53 @@ function imprimerMontage() {
   setTimeout(() => window.print(), 150);
 }
 
+// ---------- Modèles 3D officiels de quincaillerie
+let infosModeles = {};
+vue.modeles = new Map();
+async function chargerModeles() {
+  infosModeles = await listerModeles();
+  vue.modeles = new Map();
+  for (const [id, e] of Object.entries(infosModeles)) {
+    try { vue.modeles.set(id, await preparerModele(e)); } catch (err) { console.warn(id, err); e.erreur = err.message; }
+  }
+  recalculer(false);
+}
+function sectionQuincaillerie() {
+  const familles = { charniere: 'Charnières', assemblage: 'Assemblages', poignee: 'Poignées', pied: 'Pieds', fixation: 'Fixations murales' };
+  const sel = (id, i, v) => `<select data-mrot="${id}" data-i="${i}" style="width:62px">${[0, 90, 180, 270].map((d) => `<option ${d === v ? 'selected' : ''}>${d}</option>`).join('')}</select>`;
+  return `<div class="groupe-mat"><h3><span>Quincaillerie — modèles 3D officiels</span><small>STEP · GLB · OBJ · STL</small></h3>
+    <table class="fiche edit"><thead><tr><th>Famille</th><th>Article</th><th>Modèle 3D</th><th>Unité</th><th>Rotation X / Y / Z (°)</th><th>Décalage X / Y / Z (mm)</th><th></th></tr></thead><tbody>
+    ${Object.entries(familles).flatMap(([fam, nomFam]) => CATALOGUE[fam].filter((a) => a.forme !== 'aucune').map((a) => {
+      const e = infosModeles[a.id];
+      const r = { ...REGLAGES_MODELE, ...(e?.reglages || {}) };
+      return `<tr><td>${nomFam}</td><td>${a.marque && a.marque !== '—' ? a.marque + ' ' : ''}${a.nom}${a.ref ? `<div class="us">réf. ${a.ref}</div>` : ''}</td>
+        <td>${e ? `<span class="badge">${e.nom}</span>${e.erreur ? `<div class="us" style="color:#b33">${e.erreur}</div>` : ''}` : '<span class="us">dessin simplifié</span>'}</td>
+        <td>${e ? `<select data-munit="${a.id}" style="width:64px">${['mm', 'cm', 'm', 'in'].map((u) => `<option ${u === r.unite ? 'selected' : ''}>${u}</option>`).join('')}</select>` : ''}</td>
+        <td>${e ? [0, 1, 2].map((i) => sel(a.id, i, r.rot[i])).join(' ') : ''}</td>
+        <td>${e ? [0, 1, 2].map((i) => `<input type="number" data-mdec="${a.id}" data-i="${i}" value="${r.decal[i]}" style="width:64px">`).join(' ') : ''}</td>
+        <td style="white-space:nowrap"><button class="btn-mini" data-mimp="${a.id}">Importer…</button>${e ? ` <button class="btn-mini danger" data-msup="${a.id}">✕</button>` : ''}</td></tr>`;
+    })).join('')}
+    </tbody></table>
+    <div class="note" style="padding:10px 14px">Télécharge le fichier CAO sur le site du fabricant (par exemple le <a href="https://www.blum.com/productconfigurator" target="_blank" rel="noopener">configurateur Blum</a>), puis « Importer… ». Le modèle remplace le dessin simplifié partout où l’article est utilisé. Point de référence : charnière = centre du boîtier Ø35 sur la face arrière de la porte ; poignée = milieu, sur la face avant de la porte ; pied = centre au sol ; assemblage = centre du joint. Règle rotation et décalage en regardant la 3D. Les fichiers restent dans ce navigateur.</div>
+    <input type="file" id="mod-fichier" accept=".step,.stp,.glb,.gltf,.obj,.stl" hidden></div>`;
+}
+let articleImport = null;
+function brancherQuincaillerie() {
+  document.querySelectorAll('[data-mimp]').forEach((b) => (b.onclick = () => { articleImport = b.dataset.mimp; $('#mod-fichier').click(); }));
+  $('#mod-fichier').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f || !articleImport) return;
+    const ext = f.name.split('.').pop().toLowerCase();
+    await enregistrerModele(articleImport, { nom: f.name, ext, buffer: await f.arrayBuffer(), reglages: { ...REGLAGES_MODELE, unite: ext === 'glb' || ext === 'gltf' ? 'm' : 'mm' } });
+    await chargerModeles(); afficherMateriaux();
+  };
+  const maj = async (id, fn) => { const e = infosModeles[id]; e.reglages = { ...REGLAGES_MODELE, ...(e.reglages || {}) }; fn(e.reglages); await enregistrerModele(id, e); await chargerModeles(); afficherMateriaux(); };
+  document.querySelectorAll('[data-munit]').forEach((s) => (s.onchange = () => maj(s.dataset.munit, (r) => (r.unite = s.value))));
+  document.querySelectorAll('[data-mrot]').forEach((s) => (s.onchange = () => maj(s.dataset.mrot, (r) => { r.rot = [...r.rot]; r.rot[+s.dataset.i] = +s.value; })));
+  document.querySelectorAll('[data-mdec]').forEach((s) => (s.onchange = () => maj(s.dataset.mdec, (r) => { r.decal = [...r.decal]; r.decal[+s.dataset.i] = parseFloat(s.value) || 0; })));
+  document.querySelectorAll('[data-msup]').forEach((b) => (b.onclick = async () => { await supprimerModele(b.dataset.msup); await chargerModeles(); afficherMateriaux(); }));
+}
+
 // ---------- Bibliothèque de matériaux (onglet)
 function afficherMateriaux() {
   const lignesMat = Object.entries(MATERIAUX);
@@ -3913,7 +4081,9 @@ function afficherMateriaux() {
         <label class="champ-case" style="margin:0 0 6px"><input type="checkbox" id="nm-fil"> fil</label>
         <button class="btn btn-plein" id="nm-ajout">Ajouter</button>
       </div></div>
-    <div class="note">Valeurs par défaut indicatives, à confirmer avec la fiche technique de ton fournisseur. Sources : voir docs/materiaux.md.</div>`;
+    <div class="note" style="margin-bottom:16px">Valeurs par défaut indicatives, à confirmer avec la fiche technique de ton fournisseur. Sources : voir docs/materiaux.md.</div>
+    ${sectionQuincaillerie()}`;
+  brancherQuincaillerie();
   document.querySelectorAll('[data-k]').forEach((i) => (i.onchange = () => {
     const k = i.dataset.k, c = i.dataset.champ, m = MATERIAUX[k];
     const b = (projet.biblio[k] ||= {});
@@ -3972,6 +4142,7 @@ function changerOnglet(o) {
 document.querySelectorAll('.onglet').forEach((b) => (b.onclick = () => changerOnglet(b.dataset.onglet)));
 
 recalculer(true);
+chargerModeles();
 
 // Réglages de démarrage par l'adresse, pratiques pour les captures :
 // ?demo=cuisine · ?piece=M3/cote-droite · ?eclate=0.6 · ?onglet=plans|fiche · ?portee=M2 · ?format=A4&orient=portrait · ?mode=filaire · ?hd=1
@@ -4001,6 +4172,15 @@ if (q.has('mode')) document.querySelector(`#modes [data-mode="${q.get('mode')}"]
 if (q.has('hd')) $('#btn-hd').click();
 if (q.has('amb')) { $('#vue-amb').value = q.get('amb'); $('#vue-amb').onchange({ target: $('#vue-amb') }); }
 if (q.has('pdv')) vue.pointDeVue(q.get('pdv'), boite);
+if (q.has('testmodele')) {
+  // STL de test (cube 40 mm) affecté à la charnière Blum, pour vérifier la chaîne d'import
+  const f = (n, v) => `facet normal ${n}\n outer loop\n${v.map((p) => `  vertex ${p.join(' ')}`).join('\n')}\n endloop\nendfacet`;
+  const c = [[0, 0, 0], [40, 0, 0], [40, 40, 0], [0, 40, 0], [0, 0, 40], [40, 0, 40], [40, 40, 40], [0, 40, 40]];
+  const faces = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [2, 3, 7], [2, 7, 6], [1, 2, 6], [1, 6, 5], [3, 0, 4], [3, 4, 7]];
+  const stl = `solid test\n${faces.map((t) => f('0 0 0', t.map((i) => c[i]))).join('\n')}\nendsolid test`;
+  enregistrerModele('blum-cliptop-110', { nom: 'test-cube.stl', ext: 'stl', buffer: new TextEncoder().encode(stl).buffer, reglages: { ...REGLAGES_MODELE, decal: [-20, -20, -20] } })
+    .then(chargerModeles).then(() => { if (q.get('onglet') === 'materiaux') afficherMateriaux(); });
+}
 if (q.has('montage')) setTimeout(() => {
   changerOnglet('montage');
   projet.montage.mode = q.get('montage') === 'assemblage' ? 'assemblage' : 'pose';

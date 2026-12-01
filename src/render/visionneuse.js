@@ -271,6 +271,15 @@ export class Visionneuse {
   }
 
   quincaillerie(q) {
+    // Modèle officiel importé pour cet article ?
+    const modele = q.article && this.modeles?.get(q.article);
+    if (modele) {
+      const c = modele.clone(true);
+      if (q.sens > 0) c.scale.x = -1; // charnière / assemblage côté droit : symétrie
+      const g = new THREE.Group();
+      g.add(c);
+      return g;
+    }
     const g = new THREE.Group();
     const ajoute = (geo, mat, x = 0, y = 0, z = 0, rx = 0, rz = 0) => {
       const m = new THREE.Mesh(geo, mat);

@@ -1,6 +1,7 @@
 import { Visionneuse } from './render/visionneuse.js';
 import { schemaCaisson, TYPOLOGIES, SCHEMA_LIBRE } from './model/caisson.js';
 import { etapesPose, etapesAssemblage } from './model/montage.js';
+import { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } from './render/modeles3d.js';
 import { chargerClipper, contours, boiteForme, booleen, decaler, aligner, deplacer, pourExtrusion } from './model/dessin.js';
 import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
@@ -1026,6 +1027,53 @@ function imprimerMontage() {
   setTimeout(() => window.print(), 150);
 }
 
+// ---------- Modèles 3D officiels de quincaillerie
+let infosModeles = {};
+vue.modeles = new Map();
+async function chargerModeles() {
+  infosModeles = await listerModeles();
+  vue.modeles = new Map();
+  for (const [id, e] of Object.entries(infosModeles)) {
+    try { vue.modeles.set(id, await preparerModele(e)); } catch (err) { console.warn(id, err); e.erreur = err.message; }
+  }
+  recalculer(false);
+}
+function sectionQuincaillerie() {
+  const familles = { charniere: 'Charnières', assemblage: 'Assemblages', poignee: 'Poignées', pied: 'Pieds', fixation: 'Fixations murales' };
+  const sel = (id, i, v) => `<select data-mrot="${id}" data-i="${i}" style="width:62px">${[0, 90, 180, 270].map((d) => `<option ${d === v ? 'selected' : ''}>${d}</option>`).join('')}</select>`;
+  return `<div class="groupe-mat"><h3><span>Quincaillerie — modèles 3D officiels</span><small>STEP · GLB · OBJ · STL</small></h3>
+    <table class="fiche edit"><thead><tr><th>Famille</th><th>Article</th><th>Modèle 3D</th><th>Unité</th><th>Rotation X / Y / Z (°)</th><th>Décalage X / Y / Z (mm)</th><th></th></tr></thead><tbody>
+    ${Object.entries(familles).flatMap(([fam, nomFam]) => CATALOGUE[fam].filter((a) => a.forme !== 'aucune').map((a) => {
+      const e = infosModeles[a.id];
+      const r = { ...REGLAGES_MODELE, ...(e?.reglages || {}) };
+      return `<tr><td>${nomFam}</td><td>${a.marque && a.marque !== '—' ? a.marque + ' ' : ''}${a.nom}${a.ref ? `<div class="us">réf. ${a.ref}</div>` : ''}</td>
+        <td>${e ? `<span class="badge">${e.nom}</span>${e.erreur ? `<div class="us" style="color:#b33">${e.erreur}</div>` : ''}` : '<span class="us">dessin simplifié</span>'}</td>
+        <td>${e ? `<select data-munit="${a.id}" style="width:64px">${['mm', 'cm', 'm', 'in'].map((u) => `<option ${u === r.unite ? 'selected' : ''}>${u}</option>`).join('')}</select>` : ''}</td>
+        <td>${e ? [0, 1, 2].map((i) => sel(a.id, i, r.rot[i])).join(' ') : ''}</td>
+        <td>${e ? [0, 1, 2].map((i) => `<input type="number" data-mdec="${a.id}" data-i="${i}" value="${r.decal[i]}" style="width:64px">`).join(' ') : ''}</td>
+        <td style="white-space:nowrap"><button class="btn-mini" data-mimp="${a.id}">Importer…</button>${e ? ` <button class="btn-mini danger" data-msup="${a.id}">✕</button>` : ''}</td></tr>`;
+    })).join('')}
+    </tbody></table>
+    <div class="note" style="padding:10px 14px">Télécharge le fichier CAO sur le site du fabricant (par exemple le <a href="https://www.blum.com/productconfigurator" target="_blank" rel="noopener">configurateur Blum</a>), puis « Importer… ». Le modèle remplace le dessin simplifié partout où l’article est utilisé. Point de référence : charnière = centre du boîtier Ø35 sur la face arrière de la porte ; poignée = milieu, sur la face avant de la porte ; pied = centre au sol ; assemblage = centre du joint. Règle rotation et décalage en regardant la 3D. Les fichiers restent dans ce navigateur.</div>
+    <input type="file" id="mod-fichier" accept=".step,.stp,.glb,.gltf,.obj,.stl" hidden></div>`;
+}
+let articleImport = null;
+function brancherQuincaillerie() {
+  document.querySelectorAll('[data-mimp]').forEach((b) => (b.onclick = () => { articleImport = b.dataset.mimp; $('#mod-fichier').click(); }));
+  $('#mod-fichier').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f || !articleImport) return;
+    const ext = f.name.split('.').pop().toLowerCase();
+    await enregistrerModele(articleImport, { nom: f.name, ext, buffer: await f.arrayBuffer(), reglages: { ...REGLAGES_MODELE, unite: ext === 'glb' || ext === 'gltf' ? 'm' : 'mm' } });
+    await chargerModeles(); afficherMateriaux();
+  };
+  const maj = async (id, fn) => { const e = infosModeles[id]; e.reglages = { ...REGLAGES_MODELE, ...(e.reglages || {}) }; fn(e.reglages); await enregistrerModele(id, e); await chargerModeles(); afficherMateriaux(); };
+  document.querySelectorAll('[data-munit]').forEach((s) => (s.onchange = () => maj(s.dataset.munit, (r) => (r.unite = s.value))));
+  document.querySelectorAll('[data-mrot]').forEach((s) => (s.onchange = () => maj(s.dataset.mrot, (r) => { r.rot = [...r.rot]; r.rot[+s.dataset.i] = +s.value; })));
+  document.querySelectorAll('[data-mdec]').forEach((s) => (s.onchange = () => maj(s.dataset.mdec, (r) => { r.decal = [...r.decal]; r.decal[+s.dataset.i] = parseFloat(s.value) || 0; })));
+  document.querySelectorAll('[data-msup]').forEach((b) => (b.onclick = async () => { await supprimerModele(b.dataset.msup); await chargerModeles(); afficherMateriaux(); }));
+}
+
 // ---------- Bibliothèque de matériaux (onglet)
 function afficherMateriaux() {
   const lignesMat = Object.entries(MATERIAUX);
@@ -1052,7 +1100,9 @@ function afficherMateriaux() {
         <label class="champ-case" style="margin:0 0 6px"><input type="checkbox" id="nm-fil"> fil</label>
         <button class="btn btn-plein" id="nm-ajout">Ajouter</button>
       </div></div>
-    <div class="note">Valeurs par défaut indicatives, à confirmer avec la fiche technique de ton fournisseur. Sources : voir docs/materiaux.md.</div>`;
+    <div class="note" style="margin-bottom:16px">Valeurs par défaut indicatives, à confirmer avec la fiche technique de ton fournisseur. Sources : voir docs/materiaux.md.</div>
+    ${sectionQuincaillerie()}`;
+  brancherQuincaillerie();
   document.querySelectorAll('[data-k]').forEach((i) => (i.onchange = () => {
     const k = i.dataset.k, c = i.dataset.champ, m = MATERIAUX[k];
     const b = (projet.biblio[k] ||= {});
@@ -1111,6 +1161,7 @@ function changerOnglet(o) {
 document.querySelectorAll('.onglet').forEach((b) => (b.onclick = () => changerOnglet(b.dataset.onglet)));
 
 recalculer(true);
+chargerModeles();
 
 // Réglages de démarrage par l'adresse, pratiques pour les captures :
 // ?demo=cuisine · ?piece=M3/cote-droite · ?eclate=0.6 · ?onglet=plans|fiche · ?portee=M2 · ?format=A4&orient=portrait · ?mode=filaire · ?hd=1
@@ -1140,6 +1191,15 @@ if (q.has('mode')) document.querySelector(`#modes [data-mode="${q.get('mode')}"]
 if (q.has('hd')) $('#btn-hd').click();
 if (q.has('amb')) { $('#vue-amb').value = q.get('amb'); $('#vue-amb').onchange({ target: $('#vue-amb') }); }
 if (q.has('pdv')) vue.pointDeVue(q.get('pdv'), boite);
+if (q.has('testmodele')) {
+  // STL de test (cube 40 mm) affecté à la charnière Blum, pour vérifier la chaîne d'import
+  const f = (n, v) => `facet normal ${n}\n outer loop\n${v.map((p) => `  vertex ${p.join(' ')}`).join('\n')}\n endloop\nendfacet`;
+  const c = [[0, 0, 0], [40, 0, 0], [40, 40, 0], [0, 40, 0], [0, 0, 40], [40, 0, 40], [40, 40, 40], [0, 40, 40]];
+  const faces = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [2, 3, 7], [2, 7, 6], [1, 2, 6], [1, 6, 5], [3, 0, 4], [3, 4, 7]];
+  const stl = `solid test\n${faces.map((t) => f('0 0 0', t.map((i) => c[i]))).join('\n')}\nendsolid test`;
+  enregistrerModele('blum-cliptop-110', { nom: 'test-cube.stl', ext: 'stl', buffer: new TextEncoder().encode(stl).buffer, reglages: { ...REGLAGES_MODELE, decal: [-20, -20, -20] } })
+    .then(chargerModeles).then(() => { if (q.get('onglet') === 'materiaux') afficherMateriaux(); });
+}
 if (q.has('montage')) setTimeout(() => {
   changerOnglet('montage');
   projet.montage.mode = q.get('montage') === 'assemblage' ? 'assemblage' : 'pose';
