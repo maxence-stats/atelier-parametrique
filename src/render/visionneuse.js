@@ -9,6 +9,21 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { materiauPanneau, uvSensDuFil, MAT_INOX, MAT_NICKEL, MAT_PLASTIQUE } from './materiaux3d.js';
+import { couleurApercu } from '../data/materiaux.js';
+
+const MAT_ARETE = new THREE.LineBasicMaterial({ color: 0x2a2826 });
+const MAT_INVISIBLE = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+const MAT_FIL_Q = new THREE.MeshBasicMaterial({ color: 0x2a2826, wireframe: true });
+const MAT_OMBRE_Q = new THREE.MeshStandardMaterial({ color: 0x9a9da1, roughness: 0.5, metalness: 0.2 });
+const cacheOmbre = {};
+const MAT_ARETE_SEL = new THREE.LineBasicMaterial({ color: 0xd2691e });
+function matOmbre(id) {
+  if (!cacheOmbre[id]) {
+    cacheOmbre[id] = new THREE.MeshStandardMaterial({ color: couleurApercu(id), roughness: 0.85, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    cacheOmbre[id].userData.partage = true;
+  }
+  return cacheOmbre[id];
+}
 
 const MM = 0.001;
 const DIST_ECLATE = 260; // mm
@@ -120,6 +135,10 @@ export class Visionneuse {
     this.scene.add(this.gizmo.getHelper());
 
     this.visibles = { corps: true, facade: true, fond: true, plan: true, quincaillerie: true, cotes: true };
+    this.modulesCaches = new Set();
+    this.matsCaches = new Set();
+    this.masques = new Set();
+    this.mode = 'rendu';
     this.eclate = 0;
     this.sel = { moduleId: null, pieceId: null };
     this.onSelection = () => {};
@@ -152,7 +171,11 @@ export class Visionneuse {
   construire(plat, boiteTotale) {
     this.gizmo.detach();
     for (const o of [...this.meuble.children]) {
-      o.traverse((c) => { if (c.isMesh) { c.geometry.dispose(); if (c.userData.matPropre) c.material.dispose(); } });
+      o.traverse((c) => {
+        if (c.geometry) c.geometry.dispose();
+        if (c.userData.matPropre) c.userData.matRendu.dispose();
+        if (c.material?.userData?.copie) c.material.dispose();
+      });
       this.meuble.remove(o);
     }
     this.groupes = {};
@@ -167,16 +190,22 @@ export class Visionneuse {
       for (const pan of gen.panneaux) {
         const geo = new RoundedBoxGeometry(pan.taille[0], pan.taille[1], pan.taille[2], 2, Math.min(1.2, pan.ep / 8));
         uvSensDuFil(geo, pan.axeFil, (graine++ * 137) % 600);
-        const mesh = new THREE.Mesh(geo, materiauPanneau(pan.materiau));
-        mesh.userData = { moduleId: m.id, pieceId: pan.id, categorie: pan.categorie, base: new THREE.Vector3(...pan.centre), eclate: new THREE.Vector3(...pan.eclate), matPropre: true };
+        const matR = materiauPanneau(pan.materiau);
+        const mesh = new THREE.Mesh(geo, matR);
+        mesh.userData = { moduleId: m.id, pieceId: pan.id, categorie: pan.categorie, materiau: pan.materiau, base: new THREE.Vector3(...pan.centre), eclate: new THREE.Vector3(...pan.eclate), matPropre: true, matRendu: matR };
         mesh.castShadow = mesh.receiveShadow = true;
+        const bx = new THREE.BoxGeometry(...pan.taille);
+        const aretes = new THREE.LineSegments(new THREE.EdgesGeometry(bx), MAT_ARETE);
+        bx.dispose();
+        aretes.userData.arete = true;
+        mesh.add(aretes);
         g.add(mesh);
         this.mesh[m.id + '/' + pan.id] = mesh;
       }
       for (const q of gen.objets3d) {
         const o = this.quincaillerie(q);
-        o.userData = { categorie: 'quincaillerie', base: new THREE.Vector3(...q.position), eclate: new THREE.Vector3(...q.eclate) };
-        o.traverse((c) => { if (c.isMesh) c.castShadow = true; });
+        o.userData = { categorie: 'quincaillerie', moduleId: m.id, base: new THREE.Vector3(...q.position), eclate: new THREE.Vector3(...q.eclate) };
+        o.traverse((c) => { if (c.isMesh) { c.castShadow = true; c.userData.matRendu = c.material; } });
         g.add(o);
       }
     }
@@ -284,18 +313,36 @@ export class Visionneuse {
   }
 
   appliquer() {
-    for (const g of Object.values(this.groupes || {})) {
+    const mode = this.mode || 'rendu';
+    for (const [mid, g] of Object.entries(this.groupes || {})) {
+      const k = this.eclateSeul && this.sel.moduleId && this.sel.moduleId !== mid ? 0 : this.eclate;
       for (const o of g.children) {
-        o.position.copy(o.userData.base).addScaledVector(o.userData.eclate, this.eclate * DIST_ECLATE);
-        o.visible = this.visibles[o.userData.categorie] !== false;
+        o.position.copy(o.userData.base).addScaledVector(o.userData.eclate, k * DIST_ECLATE);
+        const u = o.userData;
+        o.visible = this.visibles[u.categorie] !== false
+          && !this.modulesCaches.has(mid)
+          && !(u.materiau && this.matsCaches.has(u.materiau))
+          && !(u.pieceId && this.masques.has(mid + '/' + u.pieceId));
+        // Mode d'affichage
+        if (u.pieceId) {
+          o.material = mode === 'filaire' ? MAT_INVISIBLE : mode === 'ombre' ? matOmbre(u.materiau) : u.matRendu;
+          o.castShadow = o.receiveShadow = mode !== 'filaire';
+          o.children.forEach((c) => (c.visible = mode !== 'rendu'));
+        } else {
+          o.traverse((c) => { if (c.isMesh && c.userData.matRendu) c.material = mode === 'filaire' ? MAT_FIL_Q : mode === 'ombre' ? MAT_OMBRE_Q : c.userData.matRendu; });
+        }
       }
     }
+    this.soleil.castShadow = mode !== 'filaire';
+    if (this.mesh) this.selectionner(this.sel);
     this.cotes.visible = this.visibles.cotes && this.eclate < 0.02;
     this.labels.domElement.style.display = this.cotes.visible ? '' : 'none';
     this.majCadre();
   }
 
   setEclate(k) { this.eclate = k; this.appliquer(); }
+  setMode(m) { this.mode = m; this.appliquer(); this.selectionner(this.sel); }
+  setEclateSeul(v) { this.eclateSeul = v; this.appliquer(); }
   setVisible(cat, v) { this.visibles[cat] = v; this.appliquer(); }
 
   clic(e) {
@@ -311,10 +358,17 @@ export class Visionneuse {
     this.sel = sel;
     for (const [cle, m] of Object.entries(this.mesh || {})) {
       const on = sel.pieceId && cle === sel.moduleId + '/' + sel.pieceId;
-      if (!m.userData.couleur) m.userData.couleur = m.material.color.clone();
-      if (on) m.material.color.set(0xe8894a); else m.material.color.copy(m.userData.couleur);
-      m.material.emissive.set(on ? 0xb5652d : 0x000000);
-      m.material.emissiveIntensity = on ? 0.25 : 0;
+      const mat = m.material;
+      if (mat === MAT_INVISIBLE) { m.children.forEach((c) => (c.material = on ? MAT_ARETE_SEL : MAT_ARETE)); continue; }
+      if (mat.userData.partage) {
+        // matériau partagé (mode ombré) : on donne à la pièce sélectionnée sa propre copie teintée
+        if (on) { m.material = mat.clone(); m.material.userData = { copie: true }; m.material.color.set(0xe8894a); }
+        continue;
+      }
+      if (mat.userData.copie && !on) { m.material = matOmbre(m.userData.materiau); continue; }
+      if (!mat.userData.couleur) mat.userData.couleur = mat.color.clone();
+      if (on) mat.color.set(0xe8894a); else mat.color.copy(mat.userData.couleur);
+      if (mat.emissive) { mat.emissive.set(on ? 0xb5652d : 0x000000); mat.emissiveIntensity = on ? 0.25 : 0; }
     }
     const g = sel.moduleId && this.groupes?.[sel.moduleId];
     if (g && this.modeDeplacement) this.gizmo.attach(g); else this.gizmo.detach();

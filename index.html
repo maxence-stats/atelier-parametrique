@@ -1,11 +1,11 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="fr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Atelier Paramétrique</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Caveat:wght@500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="src/style.css">
   <script type="importmap">
   {
@@ -19,7 +19,7 @@
 <body>
   <header class="barre">
     <div class="gauche">
-      <div class="marque"><span class="logo">▣</span> Atelier Paramétrique <span class="version">V2</span></div>
+      <div class="marque"><span class="logo">▣</span> Atelier Paramétrique <span class="version">V3</span></div>
       <nav class="menus">
         <details class="menu">
           <summary>Ajouter</summary>
@@ -46,6 +46,7 @@
     <div class="onglets">
       <button class="onglet actif" data-onglet="3d">Modèle 3D</button>
       <button class="onglet" data-onglet="plans">Plans</button>
+      <button class="onglet" data-onglet="fiche">Fiche de débit</button>
     </div>
     <div class="actions">
       <button id="btn-deplacer" class="btn" title="Déplacer le meuble sélectionné avec les flèches (aimantation aux voisins)">✥ Déplacer</button>
@@ -63,7 +64,12 @@
     <section class="vue" id="vue-3d">
       <div id="canvas-3d"></div>
       <div class="vue-outils">
+        <div class="segment" id="modes">
+          <button data-mode="filaire">Filaire</button><button data-mode="ombre">Ombré</button><button data-mode="rendu" class="actif">Rendu</button>
+        </div>
+        <span class="sep"></span>
         <label>Vue éclatée <input id="eclate" type="range" min="0" max="1" step="0.01" value="0"></label>
+        <label title="N'éclater que le meuble sélectionné"><input type="checkbox" id="eclate-seul"> meuble sélectionné seul</label>
         <span class="sep"></span>
         <button class="btn-mini" id="btn-recadrer" title="Recadrer la vue">⤢ Recadrer</button>
       </div>
@@ -72,10 +78,24 @@
     </section>
 
     <section class="vue vue-plans" id="vue-plans" hidden>
-      <div class="feuille-wrap"><div id="feuille"></div></div>
+      <div class="plans-outils">
+        <button class="btn-mini" id="pl-cote" title="Cliquer deux points puis la position de la ligne de cote">⟷ Ajouter une cote</button>
+        <button class="btn-mini" id="pl-gomme" title="Cliquer sur une cote ajoutée pour l'effacer">⌫ Effacer une cote</button>
+        <span class="sep"></span>
+        <button class="btn-mini" id="pl-zm">−</button><span id="pl-zoom" class="mono">100 %</span><button class="btn-mini" id="pl-zp">+</button>
+        <button class="btn-mini" id="pl-z0">Ajuster</button>
+        <span id="pl-aide" class="note"></span>
+      </div>
+      <div class="feuille-wrap" id="feuille-wrap"><div id="feuille"></div></div>
+    </section>
+
+    <section class="vue vue-fiche" id="vue-fiche" hidden>
+      <div id="fiche-page"></div>
     </section>
   </main>
   <input type="file" id="fichier" accept=".json" hidden>
+  <div id="impression"></div>
+  <style id="style-page"></style>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@ import { schemaCaisson, TYPOLOGIES } from './model/caisson.js';
 import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
 import { exporterExcel } from './export/excel.js';
-import { genererPlan } from './plans/plans.js';
+import { genererFeuille, FORMATS } from './plans/plans.js';
 import { MATERIAUX, CHANTS, couleurApercu } from './data/materiaux.js';
 import { CATALOGUE } from './data/quincaillerie.js';
 
@@ -14,14 +14,16 @@ const CLE = 'atelier-projet-v2';
 let projet;
 try { projet = JSON.parse(localStorage.getItem(CLE)); } catch { projet = null; }
 if (!projet || !projet.modules) { projet = nouveauProjet(); ajouterModule(projet, 'caisson-bas'); }
+projet.cotesManuelles ||= {};
 let sel = { moduleId: projet.modules[0]?.id || null, pieceId: null };
 let plat, lignes, quinc, boite, onglet = '3d';
-const optionsPlan = { portee: 'projet', facades: true, echelle: 0 };
+const optionsPlan = { portee: 'projet', format: 'A3', orientation: 'paysage', facades: true, echelle: 0, nomenclature: true };
 
 const vue = new Visionneuse($('#canvas-3d'));
 const sauver = () => { try { localStorage.setItem(CLE, JSON.stringify(projet)); } catch {} };
 const moduleSel = () => projet.modules.find((m) => m.id === sel.moduleId);
 const f2 = (n, d = 2) => n.toFixed(d).replace('.', ',');
+const nomTypo = (m) => TYPOLOGIES[m.typo].nom;
 
 function boiteTotale() {
   if (!plat.modules.length) return null;
@@ -33,6 +35,7 @@ function boiteTotale() {
 function recalculer(inspecteur = true) {
   plat = aplatir(projet);
   lignes = ficheDeDebit(plat);
+  plat.lignesFiche = lignes;
   quinc = nomenclatureQuinc(plat.quinc);
   boite = boiteTotale();
   vue.construire(plat, boite);
@@ -40,6 +43,7 @@ function recalculer(inspecteur = true) {
   if (inspecteur) afficherInspecteur();
   afficherResume();
   if (onglet === 'plans') dessinerPlan();
+  if (onglet === 'fiche') afficherFiche();
   sauver();
 }
 
@@ -55,33 +59,49 @@ function afficherInspecteur() {
   const box = $('#inspecteur');
   box.innerHTML = '';
   const m = moduleSel();
-
-  // Pièce sélectionnée
   if (m && sel.pieceId) {
-    const gen = genererModule(m);
-    const pan = gen.panneaux.find((p) => p.id === sel.pieceId);
+    const pan = genererModule(m).panneaux.find((p) => p.id === sel.pieceId);
     if (pan) box.appendChild(cartePiece(m, pan));
   }
+  box.appendChild(carteCalques());
+  if (m) box.appendChild(carteModule(m));
+}
 
-  // Liste des meubles
-  const cp = document.createElement('div');
-  cp.className = 'carte';
-  cp.innerHTML = `<div class="carte-titre"><h2 style="margin:0">Meubles du projet</h2></div><div class="modules"></div>
-    <div class="note" style="margin-top:8px">${projet.modules.length ? 'Ajoute d’autres meubles par le menu « Ajouter ».' : 'Projet vide : utilise le menu « Ajouter ».'}</div>`;
-  for (const x of projet.modules) {
-    const d = document.createElement('div');
-    d.className = 'mod' + (x.id === sel.moduleId ? ' actif' : '');
-    d.innerHTML = `<span class="pastille">${x.id}</span>${TYPOLOGIES[x.typo].nom}<span class="dim">${x.params.largeur}×${x.params.hauteur}</span>`;
-    d.onclick = () => choisir({ moduleId: x.id, pieceId: null });
-    cp.querySelector('.modules').appendChild(d);
+function carteCalques() {
+  const c = document.createElement('div');
+  c.className = 'carte';
+  const oeil = (cache) => (cache ? '◌' : '●');
+  let h = `<div class="carte-titre"><h2 style="margin:0">Calques</h2><div class="segment" id="cq-onglets"><button data-t="meubles" class="${(sel.calques || 'meubles') === 'meubles' ? 'actif' : ''}">Meubles</button><button data-t="materiaux" class="${sel.calques === 'materiaux' ? 'actif' : ''}">Matériaux</button></div></div>`;
+  if ((sel.calques || 'meubles') === 'meubles') {
+    h += projet.modules.map((x) => `<div class="calque ${vue.modulesCaches.has(x.id) ? 'cache' : ''} ${x.id === sel.moduleId ? 'mod actif' : ''}" data-mod="${x.id}" style="cursor:pointer">
+      <button class="oeil" data-oeil-mod="${x.id}" title="Afficher / cacher">${oeil(vue.modulesCaches.has(x.id))}</button>
+      <span class="pastille" style="font-family:var(--mono);font-size:11px;background:var(--texte);color:#fff;border-radius:4px;padding:1px 5px">${x.id}</span>${nomTypo(x)}
+      <span class="fin"><small>${x.params.largeur}×${x.params.hauteur}</small></span></div>`).join('') || '<div class="note">Projet vide : menu « Ajouter ».</div>';
+  } else {
+    const parMat = {};
+    for (const l of lignes) parMat[l.materiauId] = (parMat[l.materiauId] || 0) + l.qte;
+    h += Object.entries(parMat).map(([k, n]) => `<div class="calque ${vue.matsCaches.has(k) ? 'cache' : ''}">
+      <button class="oeil" data-oeil-mat="${k}">${oeil(vue.matsCaches.has(k))}</button>
+      <span class="pastille-mat" style="background:${couleurApercu(k)}"></span>${MATERIAUX[k].nom}
+      <span class="fin"><small>${n} p.</small><button class="btn-mini" data-fiche-mat="${k}" title="Fiche de débit de ce matériau (Excel)">⤓</button></span></div>`).join('');
   }
-  box.appendChild(cp);
-  if (!m) return;
+  if (vue.masques.size) h += `<div class="ligne-btn"><button class="btn-mini" data-a="reafficher">Réafficher les ${vue.masques.size} pièce(s) masquée(s)</button></div>`;
+  c.innerHTML = h;
+  c.querySelectorAll('#cq-onglets button').forEach((b) => (b.onclick = () => { sel.calques = b.dataset.t; afficherInspecteur(); }));
+  c.querySelectorAll('[data-mod]').forEach((d) => (d.onclick = (e) => { if (!e.target.closest('.oeil')) choisir({ moduleId: d.dataset.mod, pieceId: null }); }));
+  c.querySelectorAll('[data-oeil-mod]').forEach((b) => (b.onclick = () => { basculer(vue.modulesCaches, b.dataset.oeilMod); }));
+  c.querySelectorAll('[data-oeil-mat]').forEach((b) => (b.onclick = () => { basculer(vue.matsCaches, b.dataset.oeilMat); }));
+  c.querySelectorAll('[data-fiche-mat]').forEach((b) => (b.onclick = () => exporterFiche({ materiau: b.dataset.ficheMat })));
+  c.querySelector('[data-a=reafficher]')?.addEventListener('click', () => { vue.masques.clear(); vue.appliquer(); afficherInspecteur(); });
+  return c;
+}
+function basculer(ens, k) { if (ens.has(k)) ens.delete(k); else ens.add(k); vue.appliquer(); afficherInspecteur(); }
 
-  // Meuble sélectionné
+function carteModule(m) {
   const cm = document.createElement('div');
   cm.className = 'carte';
-  cm.innerHTML = `<div class="carte-titre"><b>${m.id} · ${TYPOLOGIES[m.typo].nom}</b></div>
+  const autres = projet.modules.filter((x) => x.id !== m.id);
+  cm.innerHTML = `<div class="carte-titre"><b>${m.id} · ${nomTypo(m)}</b></div>
     <div class="ligne-btn">
       <button class="btn-mini" data-a="dup">⧉ Dupliquer à côté</button>
       <button class="btn-mini" data-a="sup">⬒ Superposer</button>
@@ -89,7 +109,13 @@ function afficherInspecteur() {
     </div>
     <div style="margin-top:10px"><h2>Position (mm)</h2>
       <div class="trio">${['X', 'Y (hauteur)', 'Z'].map((l, i) => `<div><label>${l}</label><input type="number" step="10" data-pos="${i}" value="${m.position[i]}"></div>`).join('')}</div>
-    </div>`;
+    </div>
+    ${autres.length ? `<div style="margin-top:10px"><h2>Aligner sur</h2>
+      <div class="champ" style="grid-template-columns:1fr"><select id="al-ref">${autres.map((x) => `<option value="${x.id}">${x.id} · ${nomTypo(x)}</option>`).join('')}</select></div>
+      <div class="ligne-btn">
+        <button class="btn-mini" data-al="dessus">Dessus alignés</button><button class="btn-mini" data-al="dessous">Dessous alignés</button>
+        <button class="btn-mini" data-al="facade">Façades alignées</button><button class="btn-mini" data-al="droite">Coller à droite</button><button class="btn-mini" data-al="gauche">Coller à gauche</button>
+      </div></div>` : ''}`;
   cm.querySelector('[data-a=dup]').onclick = () => { const n = dupliquer(projet, m.id); choisir({ moduleId: n.id, pieceId: null }); };
   cm.querySelector('[data-a=sup]').onclick = () => { const n = superposer(projet, m.id); choisir({ moduleId: n.id, pieceId: null }); };
   cm.querySelector('[data-a=del]').onclick = () => {
@@ -97,9 +123,17 @@ function afficherInspecteur() {
     supprimer(projet, m.id);
     choisir({ moduleId: projet.modules[0]?.id || null, pieceId: null });
   };
-  cm.querySelectorAll('[data-pos]').forEach((inp) => (inp.onchange = () => {
-    m.position[+inp.dataset.pos] = parseFloat(inp.value) || 0;
-    recalculer(false);
+  cm.querySelectorAll('[data-pos]').forEach((inp) => (inp.onchange = () => { m.position[+inp.dataset.pos] = parseFloat(inp.value) || 0; recalculer(false); }));
+  cm.querySelectorAll('[data-al]').forEach((b) => (b.onclick = () => {
+    const ref = projet.modules.find((x) => x.id === cm.querySelector('#al-ref').value);
+    const eR = genererModule(ref).encombrement, eM = genererModule(m).encombrement;
+    const a = b.dataset.al;
+    if (a === 'dessus') m.position[1] = ref.position[1] + eR.hauteur - eM.hauteur;
+    if (a === 'dessous') m.position[1] = ref.position[1];
+    if (a === 'facade') m.position[2] = ref.position[2] + eR.zAvant - eM.zAvant;
+    if (a === 'droite') { m.position[0] = ref.position[0] + ref.params.largeur / 2 + m.params.largeur / 2; }
+    if (a === 'gauche') { m.position[0] = ref.position[0] - ref.params.largeur / 2 - m.params.largeur / 2; }
+    recalculer(true);
   }));
 
   SCHEMA.forEach((g, gi) => {
@@ -114,7 +148,7 @@ function afficherInspecteur() {
     }
     cm.appendChild(det);
   });
-  box.appendChild(cm);
+  return cm;
 }
 
 function champ(m, c) {
@@ -170,26 +204,27 @@ function cartePiece(m, pan) {
     </div>
     <div class="ligne-btn">
       <button class="btn-mini" data-a="fil">↻ Tourner le sens du fil</button>
-      <button class="btn-mini" data-a="reset">Réinitialiser la pièce</button>
+      <button class="btn-mini" data-a="masquer">◌ Masquer la pièce</button>
+      <button class="btn-mini" data-a="reset">Réinitialiser</button>
       <button class="btn-mini" data-a="fermer">Fermer</button>
     </div>`;
   d.querySelectorAll('[data-mat]').forEach((sw) => (sw.onclick = () => { s.materiau = sw.dataset.mat; recalculer(true); }));
   d.querySelectorAll('[data-ch]').forEach((se) => (se.onchange = () => {
     s.chants = s.chants || {};
-    // les chants affichés tiennent déjà compte d'une rotation du fil : on les stocke dans le repère d'origine
     const r = se.dataset.ch;
     const orig = s.filTourne ? { L1: 'l1', L2: 'l2', l1: 'L1', l2: 'L2' }[r] : r;
     s.chants[orig] = se.value;
     recalculer(true);
   }));
   d.querySelector('[data-a=fil]').onclick = () => { s.filTourne = !s.filTourne; recalculer(true); };
+  d.querySelector('[data-a=masquer]').onclick = () => { vue.masques.add(m.id + '/' + pan.id); choisir({ moduleId: m.id, pieceId: null }); };
   d.querySelector('[data-a=reset]').onclick = () => { delete m.surcharges[pan.id]; recalculer(true); };
   d.querySelector('[data-a=fermer]').onclick = () => choisir({ moduleId: m.id, pieceId: null });
   return d;
 }
 
 function choisir(s) {
-  sel = { ...s, ouverts: sel.ouverts };
+  sel = { ...s, ouverts: sel.ouverts, calques: sel.calques };
   recalculer(true);
 }
 vue.onSelection = (s) => { if (s.moduleId || !vue.modeDeplacement) choisir(s); };
@@ -242,18 +277,27 @@ function telecharger(contenu, nom, type) {
   a.href = URL.createObjectURL(blob); a.download = nom; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+function filtrer(f = {}) {
+  let ls = lignes, qs = quinc;
+  if (f.module) { ls = ls.filter((l) => l.moduleId === f.module); qs = nomenclatureQuinc(plat.quinc.filter((q) => q.moduleId === f.module)); }
+  if (f.materiau) { ls = ls.filter((l) => l.materiauId === f.materiau); qs = []; }
+  return { ls, qs };
+}
+async function exporterFiche(f = {}) {
+  const { ls, qs } = filtrer(f);
+  const suffixe = [f.module, f.materiau && MATERIAUX[f.materiau].nom].filter(Boolean).join('-').toLowerCase().replace(/[^a-z0-9]+/gi, '-');
+  try { await exporterExcel({ lignes: ls, quinc: qs, cartouche: projet.cartouche, nomFichier: `fiche-debit-${nomBase()}${suffixe ? '-' + suffixe : ''}.xlsx` }); }
+  catch (err) { alert(err.message); }
+}
 const ACTIONS = {
-  excel: async () => {
-    try { await exporterExcel({ lignes, quinc, cartouche: projet.cartouche, nomFichier: `fiche-debit-${nomBase()}.xlsx` }); }
-    catch (err) { alert(err.message); }
-  },
+  excel: () => exporterFiche(),
   csv: () => telecharger(exportCSV(lignes, quinc), `fiche-debit-${nomBase()}.csv`, 'text/csv;charset=utf-8'),
   image: () => { const a = document.createElement('a'); a.href = vue.capture(2400, 1600); a.download = `rendu-${nomBase()}.png`; a.click(); },
   sauver: () => telecharger(JSON.stringify(projet, null, 2), `${nomBase()}.json`, 'application/json'),
   ouvrir: () => $('#fichier').click(),
   nouveau: () => {
     if (!confirm('Nouveau projet ? Le projet actuel sera remplacé (pense à l’enregistrer).')) return;
-    projet = nouveauProjet(); ajouterModule(projet, 'caisson-bas');
+    projet = nouveauProjet(); projet.cotesManuelles = {}; ajouterModule(projet, 'caisson-bas');
     vue.cadre = false;
     choisir({ moduleId: projet.modules[0].id, pieceId: null });
   },
@@ -265,7 +309,7 @@ $('#fichier').onchange = async (e) => {
   try {
     const p = JSON.parse(await f.text());
     if (!p.modules) throw new Error('Fichier de projet invalide');
-    projet = p; vue.cadre = false;
+    projet = p; projet.cotesManuelles ||= {}; vue.cadre = false;
     choisir({ moduleId: projet.modules[0]?.id || null, pieceId: null });
   } catch (err) { alert(err.message); }
   e.target.value = '';
@@ -273,6 +317,11 @@ $('#fichier').onchange = async (e) => {
 
 // ---------- Outils 3D
 $('#eclate').oninput = (e) => vue.setEclate(parseFloat(e.target.value));
+$('#eclate-seul').onchange = (e) => vue.setEclateSeul(e.target.checked);
+document.querySelectorAll('#modes button').forEach((b) => (b.onclick = () => {
+  document.querySelectorAll('#modes button').forEach((x) => x.classList.toggle('actif', x === b));
+  vue.setMode(b.dataset.mode);
+}));
 $('#btn-recadrer').onclick = () => boite && vue.recadrer(boite);
 $('#btn-hd').onclick = async () => {
   const on = await vue.basculerHD();
@@ -286,70 +335,258 @@ $('#btn-deplacer').onclick = () => {
 $('#replier').onclick = () => {
   $('#espace').classList.toggle('replie');
   $('#replier').textContent = $('#espace').classList.contains('replie') ? '›' : '‹';
+  if (onglet === 'plans') ajusterZoom();
 };
 document.addEventListener('keydown', (e) => {
   if (e.target.matches('input, select, textarea')) return;
-  if (e.key === 'Escape') choisir({ moduleId: null, pieceId: null });
+  if (e.key === 'Escape') { if (outil) choisirOutil(null); else choisir({ moduleId: null, pieceId: null }); }
   if (e.key.toLowerCase() === 'd' && e.ctrlKey && sel.moduleId) { e.preventDefault(); const n = dupliquer(projet, sel.moduleId); choisir({ moduleId: n.id, pieceId: null }); }
-  if (e.key.toLowerCase() === 'g' && !e.ctrlKey) $('#btn-deplacer').click();
+  if (e.key.toLowerCase() === 'g' && !e.ctrlKey && onglet === '3d') $('#btn-deplacer').click();
 });
 
 // ---------- Plans
-let imagePlan = null;
+let imagePlan = null, feuilleCourante = null;
+const zoom = { z: 1, x: 20, y: 20 };
+let outil = null, clicsCote = [];
+const cleFeuille = () => optionsPlan.portee;
+
 function panneauPlans() {
   const c = projet.cartouche;
-  const champs = [['societe', 'Société'], ['projet', 'Projet'], ['client', 'Client'], ['designation', 'Désignation'], ['numero', 'N° de plan'], ['indice', 'Indice'], ['date', 'Date'], ['dessine', 'Dessiné par'], ['verifie', 'Vérifié par']];
+  const champs = [['signature', 'Signature'], ['societe', 'Établissement'], ['projet', 'Projet'], ['client', 'Client'], ['designation', 'Titre'], ['numero', 'N° de document'], ['indice', 'Indice'], ['date', 'Date'], ['dessine', 'Dessiné par'], ['verifie', 'Vérifié par']];
   $('#panneau-plans').innerHTML = `
-    <div class="carte"><h2>Contenu de la feuille</h2>
-      <div class="champ"><label>Portée</label><select id="pl-portee"><option value="projet">Projet entier</option>${projet.modules.map((m) => `<option value="${m.id}" ${optionsPlan.portee === m.id ? 'selected' : ''}>${m.id} · ${TYPOLOGIES[m.typo].nom}</option>`).join('')}</select></div>
-      <div class="champ"><label>Échelle</label><select id="pl-echelle"><option value="0">Automatique</option>${[5, 10, 15, 20, 25, 50].map((e) => `<option value="${e}" ${optionsPlan.echelle === e ? 'selected' : ''}>1:${e}</option>`).join('')}</select></div>
-      <label class="champ-case"><input type="checkbox" id="pl-facades" ${optionsPlan.facades ? 'checked' : ''}> Afficher les façades</label>
+    <div class="carte"><h2>Feuille</h2>
+      <div class="champ"><label>Contenu</label><select id="pl-portee"><option value="projet">Implantation (projet)</option>${projet.modules.map((m) => `<option value="${m.id}">Fabrication ${m.id} · ${nomTypo(m)}</option>`).join('')}</select></div>
+      <div class="champ"><label>Format</label><div class="segment" id="pl-format">${Object.keys(FORMATS).map((f) => `<button data-v="${f}" class="${optionsPlan.format === f ? 'actif' : ''}">${f}</button>`).join('')}</div></div>
+      <div class="champ"><label>Orientation</label><div class="segment" id="pl-orient"><button data-v="paysage" class="${optionsPlan.orientation === 'paysage' ? 'actif' : ''}">Paysage</button><button data-v="portrait" class="${optionsPlan.orientation === 'portrait' ? 'actif' : ''}">Portrait</button></div></div>
+      <div class="champ"><label>Échelle</label><select id="pl-echelle"><option value="0">Automatique</option>${[2, 5, 10, 15, 20, 25, 50].map((e) => `<option value="${e}" ${optionsPlan.echelle === e ? 'selected' : ''}>1:${e}</option>`).join('')}</select></div>
+      <label class="champ-case"><input type="checkbox" id="pl-nom" ${optionsPlan.nomenclature ? 'checked' : ''}> Nomenclature</label>
+      <label class="champ-case"><input type="checkbox" id="pl-facades" ${optionsPlan.facades ? 'checked' : ''}> Façades (implantation)</label>
       <div class="ligne-btn"><button class="btn-mini" id="pl-photo">📷 Reprendre la perspective</button></div>
-      <div class="note" style="margin-top:6px">La perspective reprend l’angle de la vue 3D : oriente le meuble dans l’onglet « Modèle 3D » puis clique ici.</div>
+      <div class="note" style="margin-top:6px">La feuille « Fabrication » d’un meuble donne la vue de face sans façade avec repères, les coupes A-A et B-B hachurées, la porte vue de l’intérieur avec ses usinages et un détail agrandi de la charnière. Les pièces masquées dans la 3D disparaissent aussi des plans.</div>
     </div>
     <div class="carte"><h2>Cartouche</h2>${champs.map(([k, l]) => `<div class="champ"><label>${l}</label><input type="text" data-cart="${k}" value="${(c[k] || '').replace(/"/g, '&quot;')}"></div>`).join('')}</div>
     <div class="ligne-btn">
-      <button class="btn btn-plein" id="pl-imprimer">Imprimer / PDF (A3)</button>
-      <button class="btn" id="pl-svg">Télécharger SVG</button>
+      <button class="btn btn-plein" id="pl-imprimer">Imprimer / PDF</button>
+      <button class="btn" id="pl-dossier" title="Implantation + une feuille de fabrication par meuble">Imprimer le dossier complet</button>
+      <button class="btn" id="pl-svg">SVG</button>
     </div>
-    <div class="note" style="margin-top:8px">Pour un PDF : « Imprimer » puis choisir « Enregistrer au format PDF », format A3 paysage, marges aucune.</div>`;
+    <div class="note" style="margin-top:8px">PDF : « Imprimer » puis « Enregistrer au format PDF », marges : aucune. Les cotes ajoutées à la main (en orange) sont gardées avec le projet.</div>`;
   $('#pl-portee').value = optionsPlan.portee;
-  $('#pl-portee').onchange = (e) => { optionsPlan.portee = e.target.value; dessinerPlan(); };
+  $('#pl-portee').onchange = (e) => { optionsPlan.portee = e.target.value; dessinerPlan(true); };
+  document.querySelectorAll('#pl-format button').forEach((b) => (b.onclick = () => { optionsPlan.format = b.dataset.v; panneauPlans(); dessinerPlan(true); }));
+  document.querySelectorAll('#pl-orient button').forEach((b) => (b.onclick = () => { optionsPlan.orientation = b.dataset.v; panneauPlans(); dessinerPlan(true); }));
   $('#pl-echelle').onchange = (e) => { optionsPlan.echelle = +e.target.value; dessinerPlan(); };
+  $('#pl-nom').onchange = (e) => { optionsPlan.nomenclature = e.target.checked; dessinerPlan(); };
   $('#pl-facades').onchange = (e) => { optionsPlan.facades = e.target.checked; dessinerPlan(); };
-  $('#pl-photo').onclick = () => { imagePlan = vue.capture(1400, 520); dessinerPlan(); };
+  $('#pl-photo').onclick = () => { imagePlan = vue.capture(1400, 900); dessinerPlan(); };
   document.querySelectorAll('[data-cart]').forEach((i) => (i.oninput = () => { projet.cartouche[i.dataset.cart] = i.value; sauver(); dessinerPlan(); }));
-  $('#pl-imprimer').onclick = () => window.print();
-  $('#pl-svg').onclick = () => telecharger($('#feuille').innerHTML, `plan-${nomBase()}.svg`, 'image/svg+xml');
+  $('#pl-imprimer').onclick = () => imprimer([optionsPlan.portee]);
+  $('#pl-dossier').onclick = () => imprimer(['projet', ...projet.modules.map((m) => m.id)]);
+  $('#pl-svg').onclick = () => telecharger(feuilleCourante.svg, `plan-${nomBase()}-${optionsPlan.portee}.svg`, 'image/svg+xml');
 }
-function dessinerPlan() {
-  $('#feuille').innerHTML = genererPlan(plat, projet.cartouche, {
-    moduleId: optionsPlan.portee === 'projet' ? null : optionsPlan.portee,
-    facades: optionsPlan.facades, echelle: optionsPlan.echelle || 0, image: imagePlan,
+
+function feuillePour(portee, numero) {
+  return genererFeuille({
+    plat, lignes, cartouche: projet.cartouche,
+    options: {
+      ...optionsPlan, moduleId: portee === 'projet' ? null : portee, image: portee === 'projet' ? imagePlan : null,
+      cotesManuelles: projet.cotesManuelles[portee] || [], masques: [...vue.masques], feuille: numero || '1/1',
+    },
   });
 }
+function dessinerPlan(recentrer) {
+  if (optionsPlan.portee !== 'projet' && !projet.modules.some((m) => m.id === optionsPlan.portee)) optionsPlan.portee = 'projet';
+  feuilleCourante = feuillePour(optionsPlan.portee);
+  $('#feuille').innerHTML = feuilleCourante.svg;
+  if (recentrer || !zoom.init) ajusterZoom(); else appliquerZoom();
+}
+function ajusterZoom() {
+  const w = $('#feuille-wrap').clientWidth, h = $('#feuille-wrap').clientHeight;
+  if (!feuilleCourante || !w) return;
+  zoom.z = Math.min((w - 40) / feuilleCourante.L, (h - 40) / feuilleCourante.H);
+  zoom.x = (w - feuilleCourante.L * zoom.z) / 2; zoom.y = (h - feuilleCourante.H * zoom.z) / 2;
+  zoom.init = true;
+  appliquerZoom();
+}
+function appliquerZoom() {
+  const svg = $('#feuille svg');
+  if (!svg) return;
+  svg.setAttribute('width', feuilleCourante.L * zoom.z);
+  svg.setAttribute('height', feuilleCourante.H * zoom.z);
+  $('#feuille').style.transform = `translate(${zoom.x}px, ${zoom.y}px)`;
+  $('#pl-zoom').textContent = Math.round(zoom.z * 100 / 3.78) + ' %';
+}
+function zoomer(f, cx, cy) {
+  const r = $('#feuille-wrap').getBoundingClientRect();
+  cx ??= r.width / 2; cy ??= r.height / 2;
+  zoom.x = cx - (cx - zoom.x) * f; zoom.y = cy - (cy - zoom.y) * f; zoom.z *= f;
+  appliquerZoom();
+}
+$('#pl-zp').onclick = () => zoomer(1.25);
+$('#pl-zm').onclick = () => zoomer(0.8);
+$('#pl-z0').onclick = () => ajusterZoom();
+$('#feuille-wrap').addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const r = $('#feuille-wrap').getBoundingClientRect();
+  zoomer(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left, e.clientY - r.top);
+}, { passive: false });
+let glisse = null;
+$('#feuille-wrap').addEventListener('pointerdown', (e) => {
+  if (outil && e.button === 0) return;
+  glisse = { x: e.clientX, y: e.clientY, zx: zoom.x, zy: zoom.y };
+});
+window.addEventListener('pointermove', (e) => {
+  if (glisse) { zoom.x = glisse.zx + e.clientX - glisse.x; zoom.y = glisse.zy + e.clientY - glisse.y; appliquerZoom(); }
+  if (outil === 'cote' && clicsCote.length) apercuCote(e);
+});
+window.addEventListener('pointerup', () => (glisse = null));
+
+function choisirOutil(o) {
+  outil = outil === o ? null : o;
+  clicsCote = [];
+  $('#pl-cote').classList.toggle('actif', outil === 'cote');
+  $('#pl-gomme').classList.toggle('actif', outil === 'gomme');
+  $('#feuille-wrap').classList.toggle('outil', !!outil);
+  $('#pl-aide').textContent = outil === 'cote' ? '1er point (s’accroche aux angles)…' : outil === 'gomme' ? 'Clique sur une cote orange pour l’effacer.' : '';
+  document.querySelector('#feuille .apercu')?.remove();
+}
+$('#pl-cote').onclick = () => choisirOutil('cote');
+$('#pl-gomme').onclick = () => choisirOutil('gomme');
+
+function pointPapier(e) {
+  const svg = $('#feuille svg');
+  const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+  return pt.matrixTransform(svg.getScreenCTM().inverse());
+}
+function vueSous(p) {
+  return feuilleCourante.vues.find((v) => !v.clipCercle && p.x >= v.X(v.ext.u0) - 8 && p.x <= v.X(v.ext.u1) + 8 && p.y >= v.Y(v.ext.v1) - 8 && p.y <= v.Y(v.ext.v0) + 8);
+}
+function accrocher(v, p) {
+  let best = null, dmin = 2.5;
+  for (const [u, w] of v.points()) {
+    const d = Math.hypot(v.X(u) - p.x, v.Y(w) - p.y);
+    if (d < dmin) { dmin = d; best = [u, w]; }
+  }
+  return best || [Math.round(v.U(p.x)), Math.round(v.V(p.y))];
+}
+$('#feuille-wrap').addEventListener('click', (e) => {
+  if (!outil || !feuilleCourante) return;
+  const p = pointPapier(e);
+  const liste = (projet.cotesManuelles[cleFeuille()] ||= []);
+  if (outil === 'gomme') {
+    let iBest = -1, dmin = 3;
+    liste.forEach((c, i) => {
+      const v = feuilleCourante.vues.find((x) => x.id === c.vue);
+      if (!v) return;
+      const d = c.sens === 'h'
+        ? (p.x >= Math.min(v.X(c.a[0]), v.X(c.b[0])) - 2 && p.x <= Math.max(v.X(c.a[0]), v.X(c.b[0])) + 2 ? Math.abs(p.y - v.Y(c.pos)) : 99)
+        : (p.y >= Math.min(v.Y(c.a[1]), v.Y(c.b[1])) - 2 && p.y <= Math.max(v.Y(c.a[1]), v.Y(c.b[1])) + 2 ? Math.abs(p.x - v.X(c.pos)) : 99);
+      if (d < dmin) { dmin = d; iBest = i; }
+    });
+    if (iBest >= 0) { liste.splice(iBest, 1); sauver(); dessinerPlan(); }
+    return;
+  }
+  const v = clicsCote[0]?.vue ? feuilleCourante.vues.find((x) => x.id === clicsCote[0].vue) : vueSous(p);
+  if (!v) return;
+  if (clicsCote.length < 2) {
+    clicsCote.push({ vue: v.id, pt: accrocher(v, p) });
+    $('#pl-aide').textContent = clicsCote.length === 1 ? '2e point…' : 'Place la ligne de cote (clic)…';
+    return;
+  }
+  const [a, b] = clicsCote.map((c) => c.pt);
+  const sens = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]) ? 'h' : 'v';
+  liste.push({ vue: v.id, a, b, sens, pos: sens === 'h' ? v.V(p.y) : v.U(p.x) });
+  sauver();
+  clicsCote = [];
+  $('#pl-aide').textContent = 'Cote ajoutée. 1er point de la suivante… (Échap pour finir)';
+  dessinerPlan();
+});
+function apercuCote(e) {
+  const v = feuilleCourante.vues.find((x) => x.id === clicsCote[0].vue);
+  const p = pointPapier(e);
+  const svg = $('#feuille svg');
+  svg.querySelector('.apercu')?.remove();
+  const a = clicsCote[0].pt, b = clicsCote[1]?.pt || accrocher(v, p);
+  const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  g.setAttribute('class', 'apercu');
+  g.innerHTML = `<circle cx="${v.X(a[0])}" cy="${v.Y(a[1])}" r="1" fill="#b5652d"/><circle cx="${v.X(b[0])}" cy="${v.Y(b[1])}" r="1" fill="#b5652d"/><line x1="${v.X(a[0])}" y1="${v.Y(a[1])}" x2="${v.X(b[0])}" y2="${v.Y(b[1])}" stroke="#b5652d" stroke-width=".25" stroke-dasharray="1 .6"/>`;
+  svg.appendChild(g);
+}
+
+function imprimer(portees) {
+  const n = portees.length;
+  const [a, b] = FORMATS[optionsPlan.format];
+  const [L, H] = optionsPlan.orientation === 'portrait' ? [b, a] : [a, b];
+  $('#style-page').textContent = `@page { size: ${L}mm ${H}mm; margin: 0 }`;
+  $('#impression').innerHTML = portees.map((p, i) => feuillePour(p, `${i + 1}/${n}`).svg).join('');
+  setTimeout(() => window.print(), 100);
+}
+
+// ---------- Fiche de débit (onglet)
+const filtreFiche = { module: '', materiau: '' };
+function afficherFiche() {
+  const { ls, qs } = filtrer(filtreFiche);
+  const t = totaux(ls, qs);
+  const m2 = Object.values(t.parMat).reduce((s, v) => s + v.surface, 0);
+  const ml = Object.values(t.chants).reduce((s, v) => s + v, 0);
+  const groupes = {};
+  for (const l of ls) (groupes[`${l.materiau} — ${l.ep} mm`] ||= []).push(l);
+  const ch = (c) => (c ? CHANTS[c].ep : '·');
+  $('#fiche-page').innerHTML = `
+    <div class="fiche-entete">
+      <div><div class="note">${projet.cartouche.projet} · ${projet.cartouche.numero}</div><h1>Fiche de débit</h1></div>
+      <div class="fiche-filtres">
+        <select id="ff-mod"><option value="">Tous les meubles</option>${projet.modules.map((m) => `<option value="${m.id}" ${filtreFiche.module === m.id ? 'selected' : ''}>${m.id} · ${nomTypo(m)}</option>`).join('')}</select>
+        <select id="ff-mat"><option value="">Tous les matériaux</option>${[...new Set(lignes.map((l) => l.materiauId))].map((k) => `<option value="${k}" ${filtreFiche.materiau === k ? 'selected' : ''}>${MATERIAUX[k].nom}</option>`).join('')}</select>
+        <button class="btn btn-plein" id="ff-xlsx">Exporter Excel</button><button class="btn" id="ff-csv">CSV optimiseur</button>
+      </div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><span>Pièces</span><b>${t.pieces}</b></div>
+      <div class="kpi"><span>Surface nette</span><b>${f2(m2)} m²</b></div>
+      <div class="kpi"><span>Chants</span><b>${f2(ml, 1)} ml</b></div>
+      <div class="kpi"><span>Poids${qs.length ? ' (avec quincaillerie)' : ''}</span><b>${f2(t.poidsTotal, 1)} kg</b></div>
+    </div>
+    ${Object.entries(groupes).map(([nom, g]) => {
+      const s = g.reduce((a, l) => ({ q: a.q + l.qte, m: a.m + l.surface, k: a.k + l.poids }), { q: 0, m: 0, k: 0 });
+      return `<div class="groupe-mat"><h3><span>${nom}</span><small>${s.q} pièces · ${f2(s.m, 3)} m² · ${f2(s.k, 1)} kg${g[0].format ? ` · format ${g[0].format[0]}×${g[0].format[1]}` : ''}</small></h3>
+      <table class="fiche"><thead><tr><th>Rep.</th><th>Meuble</th><th>Désignation</th><th class="n">Qté</th><th class="n">Long. (fil)</th><th class="n">Larg.</th><th class="n">Fil</th><th class="n">Chants L1 L2 l1 l2</th><th class="n">Débit</th><th class="n">m²</th><th class="n">kg</th></tr></thead>
+      <tbody>${g.map((l) => `<tr><td class="n" style="text-align:left"><b>${l.repere}</b></td><td>${l.meuble}</td><td>${l.nom}<div class="us">${l.usinages.join(' · ')}</div></td><td class="n">${l.qte}</td><td class="n">${l.longueur}</td><td class="n">${l.largeur}</td><td class="n">${l.fil ? '↕' : ''}</td><td class="n">${[l.chants.L1, l.chants.L2, l.chants.l1, l.chants.l2].map(ch).join(' ')}</td><td class="n">${f2(l.longueurDebit, 1)} × ${f2(l.largeurDebit, 1)}</td><td class="n">${f2(l.surface, 3)}</td><td class="n">${f2(l.poids)}</td></tr>`).join('')}</tbody></table></div>`;
+    }).join('')}
+    ${qs.length ? `<div class="groupe-mat"><h3><span>Quincaillerie</span><small>${qs.reduce((s, q) => s + q.qte, 0)} articles</small></h3><table class="fiche"><thead><tr><th>Marque</th><th>Article</th><th>Réf.</th><th class="n">Qté</th><th>Meubles</th></tr></thead><tbody>${qs.map((q) => `<tr><td>${q.marque || '—'}</td><td>${q.ref}</td><td>${q.refFab || ''}</td><td class="n">${q.qte}</td><td>${(q.modules || []).join(', ')}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+  $('#ff-mod').onchange = (e) => { filtreFiche.module = e.target.value; afficherFiche(); };
+  $('#ff-mat').onchange = (e) => { filtreFiche.materiau = e.target.value; afficherFiche(); };
+  $('#ff-xlsx').onclick = () => exporterFiche(filtreFiche);
+  $('#ff-csv').onclick = () => { const { ls: a, qs: b } = filtrer(filtreFiche); telecharger(exportCSV(a, b), `fiche-debit-${nomBase()}.csv`, 'text/csv;charset=utf-8'); };
+}
+
 function changerOnglet(o) {
   onglet = o;
   document.querySelectorAll('.onglet').forEach((b) => b.classList.toggle('actif', b.dataset.onglet === o));
   $('#vue-3d').hidden = o !== '3d';
   $('#vue-plans').hidden = o !== 'plans';
+  $('#vue-fiche').hidden = o !== 'fiche';
   $('#inspecteur').hidden = o !== '3d';
   $('#panneau-plans').hidden = o !== 'plans';
+  $('#espace').classList.toggle('sans-panneau', o === 'fiche');
   $('#btn-deplacer').disabled = $('#btn-hd').disabled = o !== '3d';
+  if (o !== 'plans' && outil) choisirOutil(null);
   if (o === 'plans') {
-    if (!imagePlan) imagePlan = vue.capture(1400, 520);
+    if (!imagePlan) imagePlan = vue.capture(1400, 900);
     panneauPlans();
-    dessinerPlan();
+    dessinerPlan(true);
   }
+  if (o === 'fiche') afficherFiche();
 }
 document.querySelectorAll('.onglet').forEach((b) => (b.onclick = () => changerOnglet(b.dataset.onglet)));
 
 recalculer(true);
 
-// Réglages de démarrage par l'adresse, pratiques pour les captures : ?eclate=0.6 · ?onglet=plans · ?demo=cuisine · ?hd=1
+// Réglages de démarrage par l'adresse, pratiques pour les captures :
+// ?demo=cuisine · ?piece=M3/cote-droite · ?eclate=0.6 · ?onglet=plans|fiche · ?portee=M2 · ?format=A4&orient=portrait · ?mode=filaire · ?hd=1
 const q = new URLSearchParams(location.search);
 if (q.get('demo') === 'cuisine') {
-  projet = nouveauProjet();
+  projet = nouveauProjet(); projet.cotesManuelles = {};
   ajouterModule(projet, 'colonne');
   const ev = ajouterModule(projet, 'caisson-evier');
   ajouterModule(projet, 'caisson-bas');
@@ -368,18 +605,13 @@ if (q.get('demo') === 'cuisine') {
 }
 if (q.has('piece')) { const [mid, pid] = q.get('piece').split('/'); choisir({ moduleId: mid, pieceId: pid }); }
 if (q.has('eclate')) { $('#eclate').value = q.get('eclate'); vue.setEclate(parseFloat(q.get('eclate'))); }
+if (q.has('mode')) document.querySelector(`#modes [data-mode="${q.get('mode')}"]`)?.click();
 if (q.has('hd')) $('#btn-hd').click();
-if (q.get('onglet') === 'plans') setTimeout(() => changerOnglet('plans'), 300);
+if (q.has('portee')) optionsPlan.portee = q.get('portee');
+if (q.has('format')) optionsPlan.format = q.get('format');
+if (q.has('orient')) optionsPlan.orientation = q.get('orient');
+if (q.get('onglet')) setTimeout(() => changerOnglet(q.get('onglet')), 300);
 if (q.get('test') === 'excel') exporterExcel({ lignes, quinc, cartouche: projet.cartouche, nomFichier: 'test.xlsx' })
-  .then(async (b) => {
-    $('#aide').textContent = 'EXCEL OK ' + b.size + ' octets';
-    const t = document.createElement('textarea'); t.id = 'b64'; t.hidden = true;
-    t.value = btoa(String.fromCharCode(...new Uint8Array(await b.arrayBuffer())));
-    document.body.appendChild(t);
-  })
+  .then((b) => ($('#aide').textContent = 'EXCEL OK ' + b.size + ' octets'))
   .catch((e) => ($('#aide').textContent = 'EXCEL ERREUR ' + e.message));
-if (q.has('debug')) setTimeout(() => {
-  const m = vue.mesh[sel.moduleId + '/' + sel.pieceId];
-  $('#aide').textContent = JSON.stringify({ sel: vue.sel, cadre: vue.cadreSel.visible, em: m && m.material.emissive.getHexString(), nb: Object.keys(vue.mesh).length, frame: vue.renderer.info.render.frame, err: window.__err, box: vue.cadreSel.box, inScene: !!vue.cadreSel.parent, mv: vue.cadreSel.matrixWorld.elements.slice(12) });
-}, 2500);
-window.addEventListener('error', (e) => (window.__err = e.message));
+window.addEventListener('error', (e) => { if (q.has('debug')) $('#aide').textContent = 'ERREUR ' + e.message; });

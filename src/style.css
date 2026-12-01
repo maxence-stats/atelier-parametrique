@@ -15,6 +15,7 @@ body {
   display: flex; flex-direction: column;
 }
 button { font: inherit; }
+[hidden] { display: none !important; }
 
 /* ---------- Barre */
 .barre {
@@ -60,8 +61,10 @@ button { font: inherit; }
 
 /* ---------- Espace */
 .espace { flex: 1; display: grid; grid-template-columns: 330px 1fr; min-height: 0; position: relative; }
-.espace.replie { grid-template-columns: 0 1fr; }
+.espace.replie { grid-template-columns: 1fr; }
 .espace.replie .panneau-gauche { display: none; }
+.espace.sans-panneau { grid-template-columns: 1fr; }
+.espace.sans-panneau .panneau-gauche, .espace.sans-panneau .replier { display: none; }
 .replier {
   position: absolute; z-index: 5; top: 12px; left: 330px; transform: translateX(-50%); width: 22px; height: 40px;
   border: 1px solid var(--ligne); background: white; border-radius: 6px; cursor: pointer; color: var(--texte-2);
@@ -130,17 +133,55 @@ details.groupe[open] summary::after { content: '–'; }
 .espace:not(.replie) .aide { left: 24px; }
 .cote-label { font-family: var(--mono); font-size: 11px; background: var(--texte); color: white; padding: 1px 5px; border-radius: 3px; pointer-events: none; }
 
+.segment { display: flex; background: #e6e2dc; border-radius: 6px; padding: 2px; }
+.segment button { border: 0; background: none; padding: 3px 9px; border-radius: 4px; cursor: pointer; font-size: 12px; color: var(--texte-2); }
+.segment button.actif { background: white; color: var(--texte); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.mono { font-family: var(--mono); font-size: 11px; min-width: 42px; text-align: center; display: inline-block; }
+
+/* Calques */
+.calque { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 5px; }
+.calque:hover { background: #f3f0eb; }
+.calque .oeil { border: 0; background: none; cursor: pointer; width: 22px; font-size: 14px; color: var(--texte); opacity: .85; }
+.calque.cache { color: var(--texte-2); }
+.calque.cache .oeil { opacity: .35; }
+.calque .pastille-mat { width: 14px; height: 14px; border-radius: 3px; box-shadow: 0 0 0 1px var(--ligne); }
+.calque .fin { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+.calque small { color: var(--texte-2); font-family: var(--mono); font-size: 10.5px; }
+
 /* ---------- Plans */
-.vue-plans { background: #d9d5cf; overflow: auto; }
-.feuille-wrap { padding: 24px; display: flex; justify-content: center; }
-#feuille svg { width: min(100%, 1400px); height: auto; background: white; box-shadow: 0 6px 30px rgba(0,0,0,.18); }
+.vue-plans { background: #d9d5cf; overflow: hidden; display: flex; flex-direction: column; }
+.plans-outils { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--ligne); }
+.plans-outils .btn-mini.actif { background: var(--texte); color: white; border-color: var(--texte); }
+.feuille-wrap { flex: 1; overflow: hidden; position: relative; cursor: grab; }
+.feuille-wrap.outil { cursor: crosshair; }
+#feuille { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#feuille svg { display: block; background: white; box-shadow: 0 6px 30px rgba(0,0,0,.18); }
+#impression { display: none; }
+
+/* ---------- Fiche de débit */
+.vue-fiche { overflow: auto; background: var(--fond); }
+#fiche-page { max-width: 1250px; margin: 0 auto; padding: 24px; }
+.fiche-entete { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+.fiche-entete h1 { margin: 0; font-size: 22px; }
+.fiche-filtres { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.fiche-filtres select { width: auto; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+.kpi { background: white; border: 1px solid var(--ligne); border-radius: 10px; padding: 12px 14px; }
+.kpi b { display: block; font-size: 20px; font-family: var(--mono); }
+.kpi span { font-size: 11px; color: var(--texte-2); text-transform: uppercase; letter-spacing: .6px; }
+.groupe-mat { background: white; border: 1px solid var(--ligne); border-radius: 10px; margin-bottom: 14px; overflow: hidden; }
+.groupe-mat h3 { margin: 0; padding: 10px 14px; font-size: 13px; background: var(--accent-doux); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.groupe-mat h3 small { font-weight: 400; color: var(--texte-2); font-family: var(--mono); }
+table.fiche { border-collapse: collapse; width: 100%; font-size: 12px; }
+table.fiche th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .4px; color: var(--texte-2); padding: 7px 10px; border-bottom: 1px solid var(--ligne); background: #faf9f7; }
+table.fiche td { padding: 6px 10px; border-bottom: 1px solid #f0ede8; vertical-align: top; }
+table.fiche td.n { font-family: var(--mono); text-align: right; white-space: nowrap; }
+table.fiche th.n { text-align: right; }
+table.fiche .us { color: var(--texte-2); font-size: 11px; }
 
 @media print {
-  @page { size: A3 landscape; margin: 0; }
   body { background: white; display: block; }
-  .barre, .panneau-gauche, .replier, #vue-3d { display: none !important; }
-  .espace { display: block; }
-  .vue-plans { background: white; overflow: visible; }
-  .feuille-wrap { padding: 0; }
-  #feuille svg { width: 420mm; height: 297mm; box-shadow: none; }
+  .barre, .espace { display: none !important; }
+  #impression { display: block; }
+  #impression svg { display: block; page-break-after: always; break-after: page; }
 }

@@ -6,7 +6,7 @@ export function nouveauProjet() {
     modules: [],
     compteur: 0,
     cartouche: {
-      societe: 'Atelier Paramétrique', projet: 'Cuisine', client: '', designation: 'Implantation et élévations',
+      signature: 'Maxence', societe: 'Atelier Paramétrique', projet: 'Cuisine', client: '', designation: 'Implantation et élévations',
       numero: 'PL-001', indice: 'A', dessine: 'M.', verifie: '', date: new Date().toLocaleDateString('fr-FR'),
     },
   };
@@ -110,21 +110,24 @@ export function boiteModule(m, gen) {
 export function aimanter(projet, id, pos, seuil = 40) {
   const m = projet.modules.find((x) => x.id === id);
   const w = m.params.largeur;
+  const moi = genererModule(m).encombrement;
   let [x, y, z] = pos;
-  let meilleurX = null, meilleurY = null;
+  let meilleurX = null, meilleurY = null, meilleurZ = null;
+  const garder = (cand, val, best) => (Math.abs(cand - val) < seuil && (best === null || Math.abs(cand - val) < Math.abs(best - val)) ? cand : best);
   for (const o of projet.modules) {
     if (o.id === id) continue;
     const g = genererModule(o).encombrement;
-    const ow = o.params.largeur;
-    for (const cand of [o.position[0] + ow / 2 + w / 2, o.position[0] - ow / 2 - w / 2, o.position[0]]) {
-      if (Math.abs(cand - x) < seuil && (meilleurX === null || Math.abs(cand - x) < Math.abs(meilleurX - x))) meilleurX = cand;
-    }
-    for (const cand of [o.position[1] + g.hauteur, o.position[1]]) {
-      if (Math.abs(cand - y) < seuil && (meilleurY === null || Math.abs(cand - y) < Math.abs(meilleurY - y))) meilleurY = cand;
-    }
+    const ow = o.params.largeur, [ox, oy, oz] = o.position;
+    // côte à côte, bords gauches alignés, bords droits alignés, axes alignés
+    for (const c of [ox + ow / 2 + w / 2, ox - ow / 2 - w / 2, ox - ow / 2 + w / 2, ox + ow / 2 - w / 2, ox]) meilleurX = garder(c, x, meilleurX);
+    // posé dessus, dessous alignés, DESSUS ALIGNÉS (hauteur), sous le voisin
+    for (const c of [oy + g.hauteur, oy, oy + g.hauteur - moi.hauteur, oy - moi.hauteur]) meilleurY = garder(c, y, meilleurY);
+    // façades alignées
+    meilleurZ = garder(oz + g.zAvant - moi.zAvant, z, meilleurZ);
   }
   if (meilleurX !== null) x = meilleurX;
   if (meilleurY !== null) y = meilleurY;
+  if (meilleurZ !== null) z = meilleurZ;
   if (Math.abs(y) < seuil) y = 0;
   const zMur = m.params.profondeur / 2 + (m.params.fond === 'visse' ? 8 : 0);
   if (Math.abs(z - zMur) < seuil) z = zMur;

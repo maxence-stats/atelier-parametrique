@@ -17,4 +17,8 @@ la quincaillerie et le poids se génèrent à partir de la même liste de pannea
 - Plans A3 en projection européenne (face, dessus, gauche, perspective, cartouche), impression PDF et SVG.
 - Fiche de débit Excel mise en page : débit par matériau, panneaux bruts à commander, chants, quincaillerie.
 
-Détails techniques : voir [LISEZMOI.md](LISEZMOI.md). Réalisé avec Three.js et ExcelJS, sans étape de compilation.
+- V3 : plans de fabrication par meuble (coupes A-A / B-B hachurées, porte vue de l'intérieur avec usinages, détail de charnière, repères et nomenclature), A4/A3 portrait/paysage, cotes ajoutées à la main, dossier complet à imprimer ; modes 3D Filaire / Ombré / Rendu, calques par meuble et par matériau, éclaté d'un seul meuble, aimantation et alignement en hauteur ; onglet Fiche de débit.
+
+![Plan de fabrication](captures/v3-plan-fabrication.png)
+
+Conventions de mise en plan et sources : [docs/mise-en-plan.md](docs/mise-en-plan.md). Détails techniques : voir [LISEZMOI.md](LISEZMOI.md). Réalisé avec Three.js et ExcelJS, sans étape de compilation.
