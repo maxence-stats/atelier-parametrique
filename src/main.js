@@ -51,6 +51,7 @@ function recalculer(inspecteur = true) {
   quinc = nomenclatureQuinc(plat.quinc);
   boite = boiteTotale();
   vue.construire(plat, boite);
+  if (vue.ambiance !== 'studio') vue.setAmbiance(vue.ambiance, boite);
   vue.selectionner(sel);
   if (inspecteur) afficherInspecteur();
   afficherResume();
@@ -338,6 +339,12 @@ document.querySelectorAll('#modes button').forEach((b) => (b.onclick = () => {
   vue.setMode(b.dataset.mode);
 }));
 $('#btn-recadrer').onclick = () => boite && vue.recadrer(boite);
+$('#vue-pdv').onchange = (e) => { if (e.target.value) vue.pointDeVue(e.target.value, boite); e.target.value = ''; };
+$('#vue-amb').onchange = (e) => {
+  vue.setAmbiance(e.target.value, boite);
+  if (e.target.value !== 'studio') { vue.setVisible('cotes', false); }
+};
+$('#btn-photo').onclick = () => ACTIONS.image();
 $('#btn-hd').onclick = async () => {
   const on = await vue.basculerHD();
   $('#btn-hd').classList.toggle('actif', on);
@@ -808,6 +815,8 @@ if (q.has('piece')) { const [mid, pid] = q.get('piece').split('/'); choisir({ mo
 if (q.has('eclate')) { $('#eclate').value = q.get('eclate'); vue.setEclate(parseFloat(q.get('eclate'))); }
 if (q.has('mode')) document.querySelector(`#modes [data-mode="${q.get('mode')}"]`)?.click();
 if (q.has('hd')) $('#btn-hd').click();
+if (q.has('amb')) { $('#vue-amb').value = q.get('amb'); $('#vue-amb').onchange({ target: $('#vue-amb') }); }
+if (q.has('pdv')) vue.pointDeVue(q.get('pdv'), boite);
 if (q.has('portee')) optionsPlan.portee = q.get('portee');
 if (q.has('format')) optionsPlan.format = q.get('format');
 if (q.has('orient')) optionsPlan.orientation = q.get('orient');

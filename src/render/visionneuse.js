@@ -103,6 +103,10 @@ export class Visionneuse {
     sol.rotation.x = -Math.PI / 2;
     sol.receiveShadow = true;
     this.scene.add(sol);
+    this.sol = sol;
+    this.decor = new THREE.Group();
+    this.scene.add(this.decor);
+    this.ambiance = 'studio';
 
     this.meuble = new THREE.Group();
     this.meuble.scale.setScalar(MM);
@@ -384,6 +388,74 @@ export class Visionneuse {
       this.scene.updateMatrixWorld(true);
       this.cadreSel.box.setFromObject(g).expandByScalar(0.004);
     }
+  }
+
+  // ---------- Ambiances de rendu : pièce (sol, murs, plinthe), lumières, fond
+  setAmbiance(nom, boite) {
+    this.ambiance = nom;
+    this.boiteAmb = boite || this.boiteAmb;
+    for (const o of [...this.decor.children]) { this.decor.remove(o); o.traverse((c) => { c.geometry?.dispose(); }); }
+    const b = this.boiteAmb || { x0: -300, x1: 300, y1: 800, z0: 0, z1: 600 };
+    const cx = ((b.x0 + b.x1) / 2) * MM, w = (b.x1 - b.x0) * MM;
+    const A = {
+      studio:   { fond: 0xe4e1dc, env: 0.9, soleil: [0xfff4e8, 1.6, [1.6, 3, 2.6]], expo: 0.95, piece: false },
+      jour:     { fond: 0xdfe6ec, env: 0.75, soleil: [0xfff1dc, 2.6, [2.5, 2.6, 3.2]], expo: 1.0, piece: true, mur: 0xeeebe4, solMat: 'chene', fenetre: true },
+      soiree:   { fond: 0x2a2724, env: 0.18, soleil: [0xffc48a, 0.35, [1.2, 2.2, 2.5]], expo: 1.1, piece: true, mur: 0xd8cfc2, solMat: 'noyer', spots: true },
+      showroom: { fond: 0x1c1c1e, env: 0.35, soleil: [0xffffff, 1.2, [0.4, 3.2, 2.2]], expo: 1.0, piece: false, showroom: true, spots: true },
+    }[nom] || {};
+    this.scene.background = new THREE.Color(A.fond);
+    this.scene.fog = new THREE.Fog(A.fond, 9, 26);
+    this.scene.environmentIntensity = A.env;
+    this.renderer.toneMappingExposure = A.expo;
+    this.soleil.color.set(A.soleil[0]); this.soleil.intensity = A.soleil[1]; this.soleil.position.set(cx + A.soleil[2][0], A.soleil[2][1], A.soleil[2][2]);
+    this.soleil.target.position.set(cx, 0.5, 0.3);
+    this.sol.material.color.set(A.showroom ? 0x2b2b2e : nom === 'soiree' ? 0x5a4a3c : 0xf2eee8);
+    this.sol.visible = !A.piece;
+    if (A.piece) {
+      // sol parquet, mur du fond (z = 0) et mur de gauche, plinthe
+      const tex = materiauPanneau(A.solMat === 'noyer' ? 'agglo-noyer' : 'agglo-chene').map.clone();
+      tex.needsUpdate = true; tex.repeat.set(6, 6); tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      const L = Math.max(4, w + 3);
+      const parquet = new THREE.Mesh(new THREE.PlaneGeometry(L, 4), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
+      parquet.rotation.x = -Math.PI / 2; parquet.position.set(cx, 0, 2); parquet.receiveShadow = true;
+      const matMur = new THREE.MeshStandardMaterial({ color: A.mur, roughness: 0.92 });
+      const mur = new THREE.Mesh(new THREE.PlaneGeometry(L, 2.7), matMur);
+      mur.position.set(cx, 1.35, 0); mur.receiveShadow = true;
+      const murG = new THREE.Mesh(new THREE.PlaneGeometry(4, 2.7), matMur);
+      murG.rotation.y = Math.PI / 2; murG.position.set(b.x0 * MM - 0.6, 1.35, 2); murG.receiveShadow = true;
+      const plinthe = new THREE.Mesh(new THREE.BoxGeometry(L, 0.08, 0.015), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }));
+      plinthe.position.set(cx, 0.04, 0.008);
+      this.decor.add(parquet, mur, murG, plinthe);
+      if (A.fenetre) {
+        // découpe lumineuse de fenêtre sur le mur de gauche
+        const fen = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.3), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+        fen.rotation.y = Math.PI / 2; fen.position.set(b.x0 * MM - 0.595, 1.45, 1.6);
+        this.decor.add(fen);
+      }
+    }
+    if (A.spots) {
+      // spots encastrés au-dessus des meubles et ruban LED sous les meubles hauts
+      const n = Math.max(2, Math.round(w / 0.8));
+      for (let i = 0; i < n; i++) {
+        const sp = new THREE.SpotLight(0xffd8a8, nom === 'showroom' ? 14 : 6, 5, Math.PI / 4, 0.85, 1.5);
+        const x = b.x0 * MM + ((i + 0.5) * w) / n;
+        sp.position.set(x, Math.max(2.5, b.y1 * MM + 0.3), 1.3);
+        sp.target.position.set(x, 0, 0.35);
+        this.decor.add(sp, sp.target);
+      }
+    }
+    if (this.soleil.shadow.map) { this.soleil.shadow.map.dispose(); this.soleil.shadow.map = null; }
+  }
+
+  // Points de vue prédéfinis
+  pointDeVue(nom, b) {
+    if (!b) return;
+    const c = new THREE.Vector3((b.x0 + b.x1) / 2, b.y1 / 2, (b.z0 + b.z1) / 2).multiplyScalar(MM);
+    const d = Math.max(b.x1 - b.x0, b.y1, b.z1 - b.z0) * MM * 2.9;
+    const dir = { face: [0, 0.12, 1], troisquarts: [0.55, 0.38, 0.75], plongee: [0.25, 1.1, 0.7], gauche: [-0.8, 0.3, 0.6] }[nom] || [0.55, 0.38, 0.75];
+    this.controls.target.copy(c);
+    this.camera.position.copy(c).add(new THREE.Vector3(...dir).normalize().multiplyScalar(d));
+    this.camera.updateProjectionMatrix();
   }
 
   async basculerHD() {
