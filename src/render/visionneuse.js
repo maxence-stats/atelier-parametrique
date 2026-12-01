@@ -27,7 +27,7 @@ function dedans(pt, c) {
   return ok;
 }
 function geometrieForme(pan) {
-  const f = pan.forme, ep = pan.ep;
+  const f = pan.forme, ep = f.profondeur ?? pan.ep;
   const ext = f.contours.filter((c) => aireSignee(c) > 0), trous = f.contours.filter((c) => aireSignee(c) <= 0);
   const vers = (c) => c.map(([x, y]) => new THREE.Vector2(x - f.L / 2, y - f.H / 2));
   const formes = ext.map((c) => {

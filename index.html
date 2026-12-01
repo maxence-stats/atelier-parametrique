@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="fr">
 <head>
   <meta charset="utf-8">
@@ -115,20 +115,13 @@
     <section class="vue vue-fiche" id="vue-calepinage" hidden>
       <div id="calepinage-page" class="page-large"></div>
     </section>
-    <section class="vue vue-plans" id="vue-dessin" hidden>
-      <div class="plans-outils" id="dessin-outils">
-        <div class="segment" id="ds-outils">
-          <button data-o="select" class="actif" title="Sélection / déplacement (V)">↖ Sélection</button>
-          <button data-o="rect" title="Rectangle (R)">▭ Rectangle</button>
-          <button data-o="cercle" title="Cercle (C)">◯ Cercle</button>
-          <button data-o="poly" title="Polyligne (P) — double-clic ou clic sur le 1er point pour fermer">⌇ Polyligne</button>
-        </div>
-        <span class="sep"></span>
-        <label class="note">Grille <select id="ds-grille" style="width:auto;padding:2px 4px"><option>1</option><option selected>5</option><option>10</option><option>50</option></select> mm</label>
-        <span id="ds-aide" class="note"></span>
-        <span style="margin-left:auto" id="ds-coord" class="mono"></span>
+    <section class="vue vue-cad" id="vue-dessin" hidden>
+      <div class="cad-barre" id="cad-barre"></div>
+      <div class="cad-zone"><svg id="ds-svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+      <div class="cad-bas">
+        <div class="cad-cmd"><span id="cad-invite" class="cad-invite"></span><input id="cad-saisie" autocomplete="off" spellcheck="false" placeholder="commande ou valeur…"></div>
+        <div class="cad-etat"><div id="cad-osnap" class="cad-osnap"></div><span id="ds-coord" class="mono"></span></div>
       </div>
-      <div class="feuille-wrap" id="ds-wrap" style="background:#fbfaf8;cursor:crosshair"><svg id="ds-svg" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;display:block"></svg></div>
     </section>
     <section class="vue vue-fiche" id="vue-montage" hidden>
       <div id="montage-page" class="page-large"></div>

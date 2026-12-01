@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="fr">
 <head>
   <meta charset="utf-8">
@@ -208,6 +208,27 @@ table.fiche .us { color: var(--texte-2); font-size: 11px; }
 .etape textarea { width: 100%; min-height: 70px; font: inherit; border: 1px solid var(--ligne); border-radius: 6px; padding: 6px 8px; resize: vertical; }
 .etape .pastilles { margin-top: 6px; display: flex; gap: 4px; flex-wrap: wrap; }
 .etape .outils { display: flex; flex-direction: column; gap: 4px; }
+/* ---------- Dessin (CAO) */
+.vue-cad { display: flex; flex-direction: column; background: #fbfaf8; }
+.cad-barre { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 6px 10px; background: var(--surface); border-bottom: 1px solid var(--ligne); align-items: center; }
+.cad-groupe { display: flex; gap: 2px; align-items: center; }
+.cad-groupe .titre { font-size: 10px; text-transform: uppercase; letter-spacing: .6px; color: var(--texte-2); margin-right: 4px; }
+.cad-barre button { border: 1px solid transparent; background: none; border-radius: 5px; padding: 3px 7px; cursor: pointer; font-size: 12px; color: var(--texte); white-space: nowrap; }
+.cad-barre button:hover { background: var(--accent-doux); border-color: #e6c9b2; }
+.cad-barre button.actif { background: var(--texte); color: white; }
+.cad-zone { flex: 1; position: relative; min-height: 0; cursor: crosshair; }
+.cad-zone svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cad-bas { background: var(--surface); border-top: 1px solid var(--ligne); }
+.cad-cmd { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid #eeeae4; }
+.cad-invite { font-family: var(--mono); font-size: 12px; color: var(--texte); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 70%; }
+.cad-cmd input { flex: 1; font-family: var(--mono); font-size: 12.5px; padding: 5px 8px; border: 1px solid var(--ligne); border-radius: 5px; }
+.cad-cmd input:focus { outline: 2px solid var(--accent-doux); border-color: var(--accent); }
+.cad-etat { display: flex; justify-content: space-between; align-items: center; padding: 4px 10px; gap: 10px; }
+.cad-osnap { display: flex; gap: 2px; flex-wrap: wrap; }
+.cad-osnap label { font-size: 11.5px; padding: 2px 7px; border-radius: 4px; cursor: pointer; user-select: none; border: 1px solid var(--ligne); background: white; }
+.cad-osnap label.on { background: var(--texte); color: white; border-color: var(--texte); }
+.cad-osnap input { display: none; }
+.cad-osnap .sep2 { width: 8px; }
 .page-large { max-width: 1300px; margin: 0 auto; padding: 24px; }
 .feuille-cal { background: white; border: 1px solid var(--ligne); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; display: inline-block; margin-right: 12px; vertical-align: top; }
 .feuille-cal .tete { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; margin-bottom: 6px; }
@@ -336,20 +357,13 @@ table.edit td { vertical-align: middle; }
     <section class="vue vue-fiche" id="vue-calepinage" hidden>
       <div id="calepinage-page" class="page-large"></div>
     </section>
-    <section class="vue vue-plans" id="vue-dessin" hidden>
-      <div class="plans-outils" id="dessin-outils">
-        <div class="segment" id="ds-outils">
-          <button data-o="select" class="actif" title="Sélection / déplacement (V)">↖ Sélection</button>
-          <button data-o="rect" title="Rectangle (R)">▭ Rectangle</button>
-          <button data-o="cercle" title="Cercle (C)">◯ Cercle</button>
-          <button data-o="poly" title="Polyligne (P) — double-clic ou clic sur le 1er point pour fermer">⌇ Polyligne</button>
-        </div>
-        <span class="sep"></span>
-        <label class="note">Grille <select id="ds-grille" style="width:auto;padding:2px 4px"><option>1</option><option selected>5</option><option>10</option><option>50</option></select> mm</label>
-        <span id="ds-aide" class="note"></span>
-        <span style="margin-left:auto" id="ds-coord" class="mono"></span>
+    <section class="vue vue-cad" id="vue-dessin" hidden>
+      <div class="cad-barre" id="cad-barre"></div>
+      <div class="cad-zone"><svg id="ds-svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+      <div class="cad-bas">
+        <div class="cad-cmd"><span id="cad-invite" class="cad-invite"></span><input id="cad-saisie" autocomplete="off" spellcheck="false" placeholder="commande ou valeur…"></div>
+        <div class="cad-etat"><div id="cad-osnap" class="cad-osnap"></div><span id="ds-coord" class="mono"></span></div>
       </div>
-      <div class="feuille-wrap" id="ds-wrap" style="background:#fbfaf8;cursor:crosshair"><svg id="ds-svg" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;display:block"></svg></div>
     </section>
     <section class="vue vue-fiche" id="vue-montage" hidden>
       <div id="montage-page" class="page-large"></div>
@@ -381,6 +395,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
+const __m_data_materiaux = (() => {
 // Bibliothèque de matériaux. Masses volumiques et formats bruts modifiables dans l'onglet « Matériaux »
 // (les réglages sont enregistrés avec le projet). Valeurs par défaut : voir docs/materiaux.md pour les sources.
 // aspect : melamine | bois | laque. fil : le décor a un sens (le calepinage le respecte).
@@ -439,7 +454,10 @@ function couleurApercu(id) {
   if (m.couleur) return m.couleur;
   return { chene: '#c49a6c', noyer: '#6e4a33', bouleau: '#e2cfae' }[m.essence] || '#ccc';
 }
+return { MATERIAUX, MATERIAUX_ORIGINE, appliquerBibliotheque, CHANTS, couleurApercu };
+})();
 
+const __m_data_quincaillerie = (() => {
 // Catalogue de quincaillerie. Les modèles 3D sont pour l'instant simplifiés (forme = type de dessin) ;
 // le champ `fichier3d` accueillera les vrais fichiers fabricants (GLB/STEP) quand ils seront importés.
 // Les références sont indicatives : à vérifier sur le catalogue fabricant avant commande.
@@ -476,10 +494,14 @@ const CATALOGUE = {
 
 const article = (famille, id) => CATALOGUE[famille].find((a) => a.id === id) || CATALOGUE[famille][0];
 const libelle = (a) => (a.marque && a.marque !== '—' ? `${a.marque} ${a.nom}` : a.nom);
+return { CATALOGUE, article, libelle };
+})();
 
+const __m_model_caisson = (() => {
 // Modèle paramétrique des caissons (bas, évier, haut, colonne).
 // Tout est en millimètres. Repère LOCAL du module : x = largeur (centré), y = hauteur (bas du module = 0), z = profondeur (avant du corps = +P/2).
 // Le modèle renvoie une liste de panneaux + quincailleries. 3D, plans, fiche de débit et poids se lisent tous sur cette liste.
+const { article, libelle } = __m_data_quincaillerie;
 
 const optCat = (famille, CAT) => CAT[famille].map((a) => [a.id, libelle(a)]);
 
@@ -549,7 +571,7 @@ const SCHEMA_LIBRE = [
   { groupe: 'Panneau dessiné', champs: [
     { cle: 'ep', label: 'Épaisseur', type: 'nombre', min: 3, max: 80, pas: 1, unite: 'mm' },
     { cle: 'materiau', label: 'Matériau', type: 'materiau' },
-    { cle: 'orientation', label: 'Orientation', type: 'choix', options: [['face', 'Debout, de face'], ['plat', 'À plat'], ['cote', 'Debout, de côté']] },
+    { cle: 'orientation', label: 'Orientation', type: 'choix', options: [['face', 'Debout, de face'], ['plat', 'À plat / extrudé en hauteur'], ['cote', 'Debout, de côté']] },
     { cle: 'chant', label: 'Chant périphérique', type: 'choix', options: [['', 'Aucun'], ['ABS1', 'ABS 1 mm'], ['ABS2', 'ABS 2 mm']] },
   ]},
 ];
@@ -563,13 +585,16 @@ function genererLibre(p, nomMeuble) {
   const centre = [0, taille[1] / 2, 0];
   const ch = p.chant;
   const peri = Math.round(perimetre(p.contours));
+  // Panneau cintré (bande épaissie extrudée en hauteur) : la fiche de débit donne le développé
+  const cintre = p.vertical && p.cintre;
   return {
     nomMeuble, panneaux: [{
-      id: 'piece', nom: p.nom || 'Panneau dessiné', categorie: 'corps', materiau: p.materiau, ep,
-      longueur: L, largeur: H, fil: false, chants: { L1: ch, L2: ch, l1: ch, l2: ch },
-      usinages: [`Contour dessiné : découpe CN (${p.contours.length} contour${p.contours.length > 1 ? 's' : ''}, périmètre ${peri} mm)`],
+      id: 'piece', nom: p.nom || 'Panneau dessiné', categorie: 'corps', materiau: p.materiau, ep: cintre ? p.cintre.ep : ep,
+      longueur: cintre ? p.cintre.developpe : L, largeur: cintre ? ep : H, fil: !!cintre, chants: { L1: ch, L2: ch, l1: ch, l2: ch },
+      usinages: cintre ? [`Panneau cintré : développé ${p.cintre.developpe} mm, hauteur ${ep} mm (encombrement ${L} × ${H})`]
+        : [`Contour dessiné : découpe CN (${p.contours.length} contour${p.contours.length > 1 ? 's' : ''}, périmètre ${peri} mm)`],
       taille, centre, axeFil: o === 'cote' ? 'z' : 'x', eclate: [0, 0, 1],
-      forme: { contours: p.contours, L, H, orientation: o },
+      forme: { contours: p.contours, L, H, orientation: o, profondeur: ep },
     }],
     quinc: [], objets3d: [], yEtageres: [],
     encombrement: { largeur: taille[0], hauteur: taille[1], profondeur: taille[2], y0: 0, zArriere: -taille[2] / 2, zAvant: taille[2] / 2 },
@@ -763,8 +788,12 @@ function genererCaisson(p, nomMeuble) {
     encombrement: { largeur: W, hauteur: hTotal, profondeur: profTotale, y0, zArriere: -P / 2 - (p.fond === 'visse' ? EP_FOND_REF() : 0), zAvant: p.plan ? profAvant + p.debord : profAvant },
   };
 }
+return { schemaCaisson, TYPOLOGIES, POSE_Y, SCHEMA_LIBRE, genererLibre, CONSTRUCTION, genererCaisson };
+})();
 
+const __m_model_projet = (() => {
 // Projet = une composition de modules (caissons) positionnés dans la pièce, avec réglages par pièce.
+const { TYPOLOGIES, POSE_Y, genererCaisson, genererLibre } = __m_model_caisson;
 
 function nouveauProjet() {
   return {
@@ -901,10 +930,14 @@ function aimanter(projet, id, pos, seuil = 40) {
   if (Math.abs(z - zMur) < seuil) z = zMur;
   return [Math.round(x), Math.round(y), Math.round(z)];
 }
+return { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, genererModule, aplatir, boiteModule, aimanter };
+})();
 
+const __m_model_debit = (() => {
 // Fiche de débit : regroupe les pièces identiques d'un même meuble, calcule cotes de débit, surfaces et poids.
 // Convention des chants : L1 / L2 = rives le long de la longueur (sens du fil), l1 / l2 = rives le long de la largeur.
 // Cote de débit = cote finie − épaisseur des chants posés sur les rives concernées.
+const { MATERIAUX, CHANTS } = __m_data_materiaux;
 
 const epChant = (c) => (CHANTS[c] ? CHANTS[c].ep : 0);
 
@@ -1000,12 +1033,16 @@ function exportCSV(lignes, quinc) {
   for (const q of quinc) rows.push([q.ref, q.qte]);
   return '﻿' + rows.map((r) => r.map(esc).join(';')).join('\r\n');
 }
+return { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV };
+})();
 
+const __m_model_calepinage = (() => {
 // Calepinage (optimisation des découpes) en coupes guillotine, adaptées à une scie à panneaux ou une sectionneuse.
 // · trait de scie et délignage réglables ;
 // · sens du fil : une pièce à fil imposé dans un matériau à fil garde sa longueur dans le sens de la longueur du panneau ;
 // · stock de chutes utilisé en priorité ; les chutes au-dessus d'un seuil sont proposées au stock ;
 // · double calepinage : panneau support + feuilles de stratifié (HPL) pour les matériaux plaqués de stratifié.
+const { MATERIAUX } = __m_data_materiaux;
 
 const REGLAGES_DEFAUT = { trait: 3, delignage: 10, chuteMinL: 300, chuteMinl: 300, utiliserStock: true, respecterFil: true, surcoteHPL: 10 };
 
@@ -1129,7 +1166,10 @@ function svgPanneau(b, reglages, largeurPx = 760) {
   if (b.fil) s += `<text x="${b.L - 8 / k}" y="${b.l - 8 / k}" font-size="${12 / k}" text-anchor="end" fill="#6d685f">fil →</text>`;
   return s + '</svg>';
 }
+return { REGLAGES_DEFAUT, piecesACalepiner, calepiner, svgPanneau };
+})();
 
+const __m_model_chargement = (() => {
 // Chargement des meubles montés dans des fourgons (12 / 20 m³), en sanglage direct ou sur palettes Europe.
 // Règles : meubles toujours debout (rotation autour de la verticale seulement), lourds et hauts contre la cabine,
 // passages de roues évités, 2e niveau seulement sur une base plus large, plus lourde, au dessus plat,
@@ -1293,7 +1333,10 @@ function svgCamion(ch, camion, largeurPx = 620) {
   }
   return s + '</svg>';
 }
+return { CAMIONS_DEFAUT, PALETTE, REGLAGES_CHARGEMENT, colisDuProjet, charger, svgCamion };
+})();
 
+const __m_model_dessin = (() => {
 // Dessin 2D paramétrique (inspiré des outils Rhino les plus utilisés) :
 // Rectangle, Cercle, Polyligne · Décaler (Offset) · Union / Différence / Intersection (CurveBoolean) · Aligner.
 // Les formes « rect » et « cercle » restent paramétriques (cotes modifiables) ; un résultat d'opération devient un contour libre.
@@ -1393,9 +1436,13 @@ function pourExtrusion(formes) {
   const x1 = Math.max(...pts.map((p) => p[0])), y1 = Math.max(...pts.map((p) => p[1]));
   return { contours: cs.map((c) => c.map(([x, y]) => [Math.round((x - x0) * 10) / 10, Math.round((y - y0) * 10) / 10])), L: Math.round(x1 - x0), H: Math.round(y1 - y0) };
 }
+return { chargerClipper, contours, aire, boiteForme, booleen, decaler, aligner, deplacer, pourExtrusion };
+})();
 
+const __m_model_montage = (() => {
 // Storyboard de montage : propositions d'ordre de pose (chantier) et d'ordre d'assemblage (atelier).
 // Chaque étape = des meubles (pose) ou des pièces d'un meuble (assemblage), un titre et une consigne.
+const { article, libelle } = __m_data_quincaillerie;
 
 // Ordre de pose d'une implantation : colonnes et bas de gauche à droite, puis hauts, puis plans de travail, puis réglages.
 function etapesPose(plat) {
@@ -1451,9 +1498,324 @@ function etapesAssemblage(m, gen) {
   if (ids.includes('plan')) e.push({ titre: 'Plan de travail', pieces: ['plan'], texte: 'Poser le plan de travail (souvent sur chantier).' });
   return e;
 }
+return { etapesPose, etapesAssemblage };
+})();
 
+const __m_cad_geometrie = (() => {
+// Géométrie 2D de l'onglet Dessin (inspirée de Rhino) : entités, échantillonnage, points d'accroche, transformations,
+// congé / chanfrein entre deux lignes, décalage, épaississement (panneau cintré), jointure, réseau.
+// Unités : mm, y vers le haut. Les angles sont en radians.
+
+const TAU = Math.PI * 2;
+const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+const longueurPolyligne = (pts, ferme) => pts.reduce((s, p, i) => (i < pts.length - 1 || ferme ? s + dist(p, pts[(i + 1) % pts.length]) : s), 0);
+function aire(c) {
+  let a = 0;
+  for (let i = 0; i < c.length; i++) { const p = c[i], q = c[(i + 1) % c.length]; a += p[0] * q[1] - q[0] * p[1]; }
+  return a / 2;
+}
+function dedans(pt, c) {
+  let ok = false;
+  for (let i = 0, j = c.length - 1; i < c.length; j = i++) {
+    const [xi, yi] = c[i], [xj, yj] = c[j];
+    if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) ok = !ok;
+  }
+  return ok;
+}
+
+// ---------- Arcs
+function normAngle(a) { while (a < 0) a += TAU; while (a >= TAU) a -= TAU; return a; }
+function balayage(e) { let s = normAngle(e.a1 - e.a0); if (s === 0) s = TAU; return s; }
+const pointArc = (e, a) => [e.c[0] + e.r * Math.cos(a), e.c[1] + e.r * Math.sin(a)];
+function arcTroisPoints(p1, p2, p3) {
+  const [ax, ay] = p1, [bx, by] = p2, [cx, cy] = p3;
+  const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+  if (Math.abs(d) < 1e-9) return null;
+  const ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d;
+  const uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d;
+  const c = [ux, uy], r = dist(c, p1);
+  let a0 = Math.atan2(ay - uy, ax - ux), a1 = Math.atan2(cy - uy, cx - ux), am = Math.atan2(by - uy, bx - ux);
+  // sens trigonométrique de a0 vers a1 en passant par am, sinon on inverse
+  const s = normAngle(a1 - a0), m = normAngle(am - a0);
+  if (m > s) [a0, a1] = [a1, a0];
+  return { type: 'arc', c, r, a0: normAngle(a0), a1: normAngle(a1) };
+}
+const milieuArc = (e) => pointArc(e, e.a0 + balayage(e) / 2);
+const extremitesArc = (e) => [pointArc(e, e.a0), pointArc(e, e.a0 + balayage(e))];
+
+// ---------- Courbes libres
+function catmullRom(pts, ferme, n = 16) {
+  if (pts.length < 3) return pts.slice();
+  const P = ferme ? [pts[pts.length - 1], ...pts, pts[0], pts[1]] : [pts[0], ...pts, pts[pts.length - 1]];
+  const out = [];
+  for (let i = 1; i < P.length - 2; i++) {
+    const [p0, p1, p2, p3] = [P[i - 1], P[i], P[i + 1], P[i + 2]];
+    const t = (a, b) => Math.pow(dist(a, b), 0.5) || 1e-6;
+    const t1 = t(p0, p1), t2 = t1 + t(p1, p2), t3 = t2 + t(p2, p3);
+    for (let k = 0; k < n; k++) {
+      const u = t1 + ((t2 - t1) * k) / n;
+      const A1 = lerp(p0, p1, (u - 0) / t1), A2 = lerp(p1, p2, (u - t1) / (t2 - t1)), A3 = lerp(p2, p3, (u - t2) / (t3 - t2));
+      const B1 = lerp(A1, A2, (u - 0) / t2), B2 = lerp(A2, A3, (u - t1) / (t3 - t1));
+      out.push(lerp(B1, B2, (u - t1) / (t2 - t1)));
+    }
+  }
+  if (!ferme) out.push(pts[pts.length - 1]);
+  return out;
+}
+function bspline(pts, ferme, n = 16) {
+  const k = Math.min(3, pts.length - 1);
+  if (k < 2) return pts.slice();
+  const P = ferme ? [...pts, ...pts.slice(0, k)] : pts;
+  const m = P.length;
+  const noeuds = ferme ? Array.from({ length: m + k + 1 }, (_, i) => i)
+    : [...Array(k + 1).fill(0), ...Array.from({ length: m - k - 1 }, (_, i) => i + 1), ...Array(k + 1).fill(m - k)];
+  const deBoor = (t) => {
+    let s = k;
+    while (s < m - 1 && t >= noeuds[s + 1]) s++;
+    const d = Array.from({ length: k + 1 }, (_, j) => P[j + s - k].slice());
+    for (let r = 1; r <= k; r++) for (let j = k; j >= r; j--) {
+      const i = j + s - k, a = (t - noeuds[i]) / (noeuds[i + k + 1 - r] - noeuds[i] || 1);
+      d[j] = lerp(d[j - 1], d[j], a);
+    }
+    return d[k];
+  };
+  const t0 = noeuds[k], t1 = noeuds[m];
+  const nb = n * (m - k);
+  return Array.from({ length: nb + 1 }, (_, i) => deBoor(t0 + ((t1 - t0) * i) / nb - (i === nb ? 1e-9 : 0)));
+}
+
+// ---------- Échantillonnage : liste de polylignes { pts, ferme }
+function echantillonner(e) {
+  switch (e.type) {
+    case 'ligne': return [{ pts: [e.a, e.b], ferme: false }];
+    case 'poly': case 'chemin': return [{ pts: e.pts, ferme: !!e.ferme }];
+    case 'rect': {
+      const { x, y, w, h } = e, r = Math.min(e.rayon || 0, w / 2, h / 2);
+      if (!r) return [{ pts: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], ferme: true }];
+      const coins = [[x + w - r, y + r, -Math.PI / 2], [x + w - r, y + h - r, 0], [x + r, y + h - r, Math.PI / 2], [x + r, y + r, Math.PI]];
+      const pts = [];
+      for (const [cx, cy, a0] of coins) for (let i = 0; i <= 8; i++) { const a = a0 + (i / 8) * (Math.PI / 2); pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
+      return [{ pts, ferme: true }];
+    }
+    case 'cercle': {
+      const n = Math.max(32, Math.min(180, Math.round(e.r / 2)));
+      return [{ pts: Array.from({ length: n }, (_, i) => [e.cx + e.r * Math.cos((TAU * i) / n), e.cy + e.r * Math.sin((TAU * i) / n)]), ferme: true }];
+    }
+    case 'arc': {
+      const s = balayage(e), n = Math.max(8, Math.ceil((s / TAU) * Math.max(32, Math.min(180, e.r / 2))));
+      return [{ pts: Array.from({ length: n + 1 }, (_, i) => pointArc(e, e.a0 + (s * i) / n)), ferme: false }];
+    }
+    case 'courbe': return [{ pts: e.mode === 'ctrl' ? bspline(e.pts, e.ferme) : catmullRom(e.pts, e.ferme), ferme: !!e.ferme }];
+    case 'region': return e.contours.map((c) => ({ pts: c, ferme: true }));
+    default: return [];
+  }
+}
+function contoursFermes(e) { return echantillonner(e).filter((p) => p.ferme && p.pts.length > 2).map((p) => p.pts); }
+
+function boite(e) {
+  const pts = echantillonner(e).flatMap((p) => p.pts);
+  return { x0: Math.min(...pts.map((p) => p[0])), x1: Math.max(...pts.map((p) => p[0])), y0: Math.min(...pts.map((p) => p[1])), y1: Math.max(...pts.map((p) => p[1])) };
+}
+
+// ---------- Points d'accroche par type
+function pointsCles(e) {
+  const r = { fin: [], milieu: [], centre: [], quadrant: [], controle: [] };
+  const segMilieux = (pts, ferme) => { for (let i = 0; i < pts.length - (ferme ? 0 : 1); i++) r.milieu.push(lerp(pts[i], pts[(i + 1) % pts.length], 0.5)); };
+  if (e.type === 'ligne') { r.fin.push(e.a, e.b); r.milieu.push(lerp(e.a, e.b, 0.5)); }
+  if (e.type === 'poly') { r.fin.push(...e.pts); segMilieux(e.pts, e.ferme); if (e.ferme) r.centre.push(centroide(e.pts)); }
+  if (e.type === 'chemin') { r.fin.push(e.pts[0], e.pts[e.pts.length - 1]); r.controle.push(...(e.sommets || [])); }
+  if (e.type === 'rect') {
+    const c = [[e.x, e.y], [e.x + e.w, e.y], [e.x + e.w, e.y + e.h], [e.x, e.y + e.h]];
+    r.fin.push(...c); segMilieux(c, true); r.centre.push([e.x + e.w / 2, e.y + e.h / 2]);
+  }
+  if (e.type === 'cercle') { r.centre.push([e.cx, e.cy]); for (let i = 0; i < 4; i++) r.quadrant.push([e.cx + e.r * Math.cos((i * Math.PI) / 2), e.cy + e.r * Math.sin((i * Math.PI) / 2)]); }
+  if (e.type === 'arc') {
+    r.fin.push(...extremitesArc(e)); r.milieu.push(milieuArc(e)); r.centre.push(e.c);
+    for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 2; if (normAngle(a - e.a0) <= balayage(e)) r.quadrant.push(pointArc(e, a)); }
+  }
+  if (e.type === 'courbe') { const s = echantillonner(e)[0].pts; r.fin.push(s[0], s[s.length - 1]); r.controle.push(...e.pts); }
+  if (e.type === 'region') for (const c of e.contours) r.fin.push(...c.filter((_, i) => i % Math.max(1, Math.floor(c.length / 64)) === 0));
+  return r;
+}
+function centroide(pts) { return [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length]; }
+
+// Segments (pour intersection, perpendiculaire, proche)
+function segments(e) {
+  const out = [];
+  for (const { pts, ferme } of echantillonner(e)) for (let i = 0; i < pts.length - (ferme ? 0 : 1); i++) out.push([pts[i], pts[(i + 1) % pts.length]]);
+  return out;
+}
+function intersectionSegments([a, b], [c, d]) {
+  const r = [b[0] - a[0], b[1] - a[1]], s = [d[0] - c[0], d[1] - c[1]];
+  const den = r[0] * s[1] - r[1] * s[0];
+  if (Math.abs(den) < 1e-12) return null;
+  const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den;
+  return t >= -1e-9 && t <= 1 + 1e-9 && u >= -1e-9 && u <= 1 + 1e-9 ? [a[0] + t * r[0], a[1] + t * r[1]] : null;
+}
+function projeteSurSegment(p, [a, b]) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1e-12;
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
+  return [a[0] + t * dx, a[1] + t * dy];
+}
+function piedPerpendiculaire(p, [a, b]) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1e-12;
+  const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2;
+  return t >= 0 && t <= 1 ? [a[0] + t * dx, a[1] + t * dy] : null;
+}
+function pointsTangents(p, cx, cy, r) {
+  const d = Math.hypot(p[0] - cx, p[1] - cy);
+  if (d <= r) return [];
+  const a = Math.atan2(p[1] - cy, p[0] - cx), b = Math.acos(r / d);
+  return [[cx + r * Math.cos(a + b), cy + r * Math.sin(a + b)], [cx + r * Math.cos(a - b), cy + r * Math.sin(a - b)]];
+}
+
+// ---------- Transformations (déplacer, tourner, miroir, échelle) : f(point) → point
+function transformer(e, f, { uniforme = 1, conserveRect = false } = {}) {
+  const t = JSON.parse(JSON.stringify(e));
+  switch (e.type) {
+    case 'ligne': t.a = f(e.a); t.b = f(e.b); return t;
+    case 'poly': case 'chemin': t.pts = e.pts.map(f); if (e.sommets) t.sommets = e.sommets.map(f); return t;
+    case 'courbe': t.pts = e.pts.map(f); return t;
+    case 'region': t.contours = e.contours.map((c) => c.map(f)); if (e.meta?.axe) t.meta.axe = e.meta.axe.map(f); return t;
+    case 'cercle': { const c = f([e.cx, e.cy]); t.cx = c[0]; t.cy = c[1]; t.r = e.r * uniforme; return t; }
+    case 'arc': { const [p1, p3] = extremitesArc(e); const n = arcTroisPoints(f(p1), f(milieuArc(e)), f(p3)); return n ? { ...t, ...n } : t; }
+    case 'rect': {
+      if (conserveRect) { const a = f([e.x, e.y]), b = f([e.x + e.w, e.y + e.h]); return { ...t, x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(b[0] - a[0]), h: Math.abs(b[1] - a[1]) }; }
+      if (e.rayon) return { type: 'region', id: e.id, contours: [echantillonner(e)[0].pts.map(f)] };
+      return { type: 'poly', id: e.id, ferme: true, pts: [[e.x, e.y], [e.x + e.w, e.y], [e.x + e.w, e.y + e.h], [e.x, e.y + e.h]].map(f) };
+    }
+    default: return t;
+  }
+}
+const translation = (dx, dy) => (p) => [p[0] + dx, p[1] + dy];
+const rotation = (c, a) => (p) => { const x = p[0] - c[0], y = p[1] - c[1]; return [c[0] + x * Math.cos(a) - y * Math.sin(a), c[1] + x * Math.sin(a) + y * Math.cos(a)]; };
+const echelle = (c, s) => (p) => [c[0] + (p[0] - c[0]) * s, c[1] + (p[1] - c[1]) * s];
+const miroir = (a, b) => (p) => {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1e-12;
+  const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2, q = [a[0] + t * dx, a[1] + t * dy];
+  return [2 * q[0] - p[0], 2 * q[1] - p[1]];
+};
+
+// ---------- Congé et chanfrein entre deux lignes (les lignes sont raccourcies jusqu'au raccord)
+function intersectionDroites(a, b, c, d) {
+  const r = [b[0] - a[0], b[1] - a[1]], s = [d[0] - c[0], d[1] - c[1]];
+  const den = r[0] * s[1] - r[1] * s[0];
+  if (Math.abs(den) < 1e-12) return null;
+  const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den;
+  return [a[0] + t * r[0], a[1] + t * r[1]];
+}
+function raccord(l1, clic1, l2, clic2, calcul) {
+  const P = intersectionDroites(l1.a, l1.b, l2.a, l2.b);
+  if (!P) return null;
+  // côté gardé de chaque ligne = celui où l'on a cliqué
+  const garde = (l, clic) => {
+    const pa = dist(P, l.a), pb = dist(P, l.b);
+    const loin = pa > pb ? l.a : l.b;
+    const u = [(loin[0] - P[0]) / dist(P, loin), (loin[1] - P[1]) / dist(P, loin)];
+    const sens = (clic[0] - P[0]) * u[0] + (clic[1] - P[1]) * u[1] >= 0 ? 1 : -1;
+    return { u: [u[0] * sens, u[1] * sens], loin: sens > 0 ? loin : (pa > pb ? l.b : l.a) };
+  };
+  const g1 = garde(l1, clic1), g2 = garde(l2, clic2);
+  return calcul(P, g1, g2);
+}
+function conge(l1, clic1, l2, clic2, r) {
+  return raccord(l1, clic1, l2, clic2, (P, g1, g2) => {
+    const cosT = g1.u[0] * g2.u[0] + g1.u[1] * g2.u[1];
+    const th = Math.acos(Math.max(-1, Math.min(1, cosT)));
+    if (th < 1e-6 || Math.PI - th < 1e-6) return null;
+    const t = r / Math.tan(th / 2);
+    const T1 = [P[0] + g1.u[0] * t, P[1] + g1.u[1] * t], T2 = [P[0] + g2.u[0] * t, P[1] + g2.u[1] * t];
+    const bis = [g1.u[0] + g2.u[0], g1.u[1] + g2.u[1]], lb = Math.hypot(...bis);
+    const C = [P[0] + (bis[0] / lb) * (r / Math.sin(th / 2)), P[1] + (bis[1] / lb) * (r / Math.sin(th / 2))];
+    const mid = [C[0] - (bis[0] / lb) * r, C[1] - (bis[1] / lb) * r];
+    return { l1: { ...l1, a: g1.loin, b: T1 }, l2: { ...l2, a: g2.loin, b: T2 }, arc: { ...arcTroisPoints(T1, mid, T2) } };
+  });
+}
+function chanfrein(l1, clic1, l2, clic2, d1, d2 = d1) {
+  return raccord(l1, clic1, l2, clic2, (P, g1, g2) => {
+    const T1 = [P[0] + g1.u[0] * d1, P[1] + g1.u[1] * d1], T2 = [P[0] + g2.u[0] * d2, P[1] + g2.u[1] * d2];
+    return { l1: { ...l1, a: g1.loin, b: T1 }, l2: { ...l2, a: g2.loin, b: T2 }, ligne: { type: 'ligne', a: T1, b: T2 } };
+  });
+}
+
+// ---------- Décalage d'une courbe ouverte (normale par sommet), côté choisi par le signe
+function decalerOuvert(pts, d) {
+  const n = pts.length, out = [];
+  const normale = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [-dy / l, dx / l]; };
+  for (let i = 0; i < n; i++) {
+    const n1 = i > 0 ? normale(pts[i - 1], pts[i]) : null, n2 = i < n - 1 ? normale(pts[i], pts[i + 1]) : null;
+    let m = n1 && n2 ? [n1[0] + n2[0], n1[1] + n2[1]] : n1 || n2;
+    const lm = Math.hypot(...m) || 1;
+    m = [m[0] / lm, m[1] / lm];
+    const cos = n1 && n2 ? Math.max(0.25, m[0] * n1[0] + m[1] * n1[1]) : 1;
+    out.push([pts[i][0] + (m[0] * d) / cos, pts[i][1] + (m[1] * d) / cos]);
+  }
+  return out;
+}
+
+// Épaissir une courbe ouverte → région fermée ; garde l'axe (fibre neutre) pour calculer le développé du panneau cintré
+function epaissir(e, ep, cote = 1) {
+  const pts = echantillonner(e)[0].pts;
+  const off = decalerOuvert(pts, ep * cote);
+  const contour = [...pts, ...off.reverse()];
+  const c = aire(contour) < 0 ? contour.reverse() : contour;
+  const axe = decalerOuvert(pts, (ep * cote) / 2);
+  return { type: 'region', contours: [c], meta: { cintre: true, ep, developpe: Math.round(longueurPolyligne(axe, false)), axe } };
+}
+
+// Joindre des entités ouvertes qui se touchent par leurs extrémités (tolérance 0,5 mm)
+function joindre(ents, tol = 0.5) {
+  const morceaux = ents.flatMap((e) => echantillonner(e).filter((p) => !p.ferme).map((p) => p.pts.slice()));
+  if (!morceaux.length) return null;
+  let chaine = morceaux.shift();
+  let progres = true;
+  while (morceaux.length && progres) {
+    progres = false;
+    for (let i = 0; i < morceaux.length; i++) {
+      const m = morceaux[i], deb = chaine[0], fin = chaine[chaine.length - 1];
+      if (dist(fin, m[0]) < tol) chaine = [...chaine, ...m.slice(1)];
+      else if (dist(fin, m[m.length - 1]) < tol) chaine = [...chaine, ...m.reverse().slice(1)];
+      else if (dist(deb, m[m.length - 1]) < tol) chaine = [...m, ...chaine.slice(1)];
+      else if (dist(deb, m[0]) < tol) chaine = [...m.reverse(), ...chaine.slice(1)];
+      else continue;
+      morceaux.splice(i, 1); progres = true; break;
+    }
+  }
+  const ferme = dist(chaine[0], chaine[chaine.length - 1]) < tol;
+  if (ferme) chaine.pop();
+  const sommets = ents.flatMap((e) => (e.type === 'ligne' ? [e.a, e.b] : e.type === 'arc' ? extremitesArc(e) : []));
+  return { type: 'chemin', pts: chaine, ferme, sommets, restants: morceaux.length };
+}
+
+// Éclater en lignes
+function eclater(e) {
+  if (e.type === 'ligne') return [e];
+  if (e.type === 'arc' || e.type === 'cercle' || e.type === 'courbe') return [e];
+  return echantillonner(e).flatMap(({ pts, ferme }) => {
+    const ls = [];
+    for (let i = 0; i < pts.length - (ferme ? 0 : 1); i++) ls.push({ type: 'ligne', a: pts[i], b: pts[(i + 1) % pts.length] });
+    return ls;
+  });
+}
+
+// Contours prêts à extruder : profondeur d'imbrication paire = extérieur (sens trigo), impaire = trou (sens horaire)
+function contoursPourExtrusion(ents) {
+  const cs = ents.flatMap(contoursFermes);
+  return cs.map((c) => {
+    const prof = cs.filter((o) => o !== c && dedans(c[0], o)).length;
+    const exterieur = prof % 2 === 0;
+    return (aire(c) > 0) === exterieur ? c : [...c].reverse();
+  });
+}
+return { TAU, longueurPolyligne, aire, dedans, normAngle, balayage, pointArc, arcTroisPoints, extremitesArc, echantillonner, contoursFermes, boite, pointsCles, segments, intersectionSegments, projeteSurSegment, piedPerpendiculaire, pointsTangents, transformer, translation, rotation, echelle, miroir, conge, chanfrein, decalerOuvert, epaissir, joindre, eclater, contoursPourExtrusion };
+})();
+
+const __m_export_excel = (() => {
 // Export Excel mis en page (.xlsx) : s'ouvre tel quel dans Excel et Google Sheets (Fichier › Importer).
 // Onglets : Fiche de débit (groupée par matériau) · Récap matières · Chants · Quincaillerie.
+const { CHANTS } = __m_data_materiaux;
+const { totaux } = __m_model_debit;
 
 const URL_EXCELJS = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
 let chargement;
@@ -1661,7 +2023,10 @@ async function exporterExcel({ lignes, quinc, cartouche, nomFichier }) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   return blob;
 }
+return { exporterExcel };
+})();
 
+const __m_plans_plans = (() => {
 // Mise en plan automatique — conventions retenues (voir docs/mise-en-plan.md) :
 // · formats ISO 216 (A4, A3), cadre ISO 5457 : marge de reliure 20 mm à gauche, 10 mm ailleurs, repères de centrage ;
 // · cartouche compact type ISO 7200 (180 mm de large maxi) dans l'angle inférieur droit ;
@@ -1671,6 +2036,7 @@ async function exporterExcel({ lignes, quinc, cartouche, nomFichier }) {
 // · hachures (ISO 128-50) à 45°, motif selon le matériau, expliqué par une légende ; projection européenne ;
 // · cotation (ISO 129-1) en mm, traits obliques aux extrémités, chaînes de cotes + cote hors tout.
 
+const { MATERIAUX } = __m_data_materiaux;
 
 const FORMATS = { A4: [297, 210], A3: [420, 297] };
 const ECHELLES = [1, 2, 5, 10, 15, 20, 25, 50, 75, 100];
@@ -2262,8 +2628,12 @@ function vuesFabrication(plat, mp, filtre, options) {
   }
   return vues;
 }
+return { FORMATS, hachureDe, genererFeuille };
+})();
 
+const __m_render_materiaux3d = (() => {
 // Matériaux 3D : textures bois procédurales (aucun fichier image requis), mélaminé, laque, métal.
+const { MATERIAUX } = __m_data_materiaux;
 
 const TAILLE = 1024;
 const cacheTextures = {};
@@ -2366,7 +2736,10 @@ function uvSensDuFil(geo, axeFil, decalage) {
   }
   uv.needsUpdate = true;
 }
+return { materiauPanneau, MAT_INOX, MAT_NICKEL, MAT_PLASTIQUE, uvSensDuFil };
+})();
 
+const __m_render_modeles3d = (() => {
 // Modèles 3D officiels de quincaillerie importés par l'utilisateur (STEP, GLB/GLTF, OBJ, STL).
 // Les fichiers restent dans le navigateur (IndexedDB) ; chaque article du catalogue peut recevoir son modèle,
 // avec une échelle (unité du fichier), des rotations par quarts de tour et un décalage pour le caler sur le point de référence.
@@ -2475,7 +2848,10 @@ async function preparerModele(entree) {
   g.traverse((c) => { if (c.isMesh) { c.castShadow = true; c.userData.matRendu = c.material; } });
   return g;
 }
+return { REGLAGES_MODELE, listerModeles, enregistrerModele, supprimerModele, preparerModele };
+})();
 
+const __m_render_chargement3d = (() => {
 // Vue 3D interactive d'un véhicule chargé : meubles en volume, palettes, passages de roues.
 // Clic sur un colis = sélection ; glisser = déplacer au sol (pas de 10 mm) ; curseur d'étapes = ordre de chargement.
 
@@ -2648,8 +3024,13 @@ class VueCamion {
   }
   detruire() { this.renderer.setAnimationLoop(null); this.renderer.dispose(); this.renderer.domElement.remove(); }
 }
+return { VueCamion };
+})();
 
+const __m_render_visionneuse = (() => {
 // Visionneuse 3D : scène studio, modules, quincailleries, cotes, vue éclatée, sélection, déplacement, rendu HD.
+const { materiauPanneau, uvSensDuFil, MAT_INOX, MAT_NICKEL, MAT_PLASTIQUE } = __m_render_materiaux3d;
+const { couleurApercu } = __m_data_materiaux;
 
 const MAT_ARETE = new THREE.LineBasicMaterial({ color: 0x2a2826 });
 const MAT_INVISIBLE = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
@@ -2667,7 +3048,7 @@ function dedans(pt, c) {
   return ok;
 }
 function geometrieForme(pan) {
-  const f = pan.forme, ep = pan.ep;
+  const f = pan.forme, ep = f.profondeur ?? pan.ep;
   const ext = f.contours.filter((c) => aireSignee(c) > 0), trous = f.contours.filter((c) => aireSignee(c) <= 0);
   const vers = (c) => c.map(([x, y]) => new THREE.Vector2(x - f.L / 2, y - f.H / 2));
   const formes = ext.map((c) => {
@@ -3376,7 +3757,706 @@ class Visionneuse {
     return url;
   }
 }
+return { Visionneuse };
+})();
 
+const __m_cad_editeur = (() => {
+// Éditeur de dessin précis (onglet Dessin), sur le modèle de Rhino :
+// commandes avec invite, points cliqués ou tapés (x,y · @dx,dy · @d<angle · distance · <angle), accrochages,
+// mode Ortho (F8 ou Maj), repères d'alignement, poignées d'édition, annuler.
+const G = __m_cad_geometrie;
+const { chargerClipper } = __m_model_dessin;
+
+const ECH = 100;
+const versC = (cs) => cs.map((c) => c.map(([x, y]) => ({ X: Math.round(x * ECH), Y: Math.round(y * ECH) })));
+const depuisC = (ps) => ps.map((p) => p.map((q) => [q.X / ECH, q.Y / ECH]));
+const r2 = (n) => Math.round(n * 100) / 100;
+const fmt = (n) => (Math.round(n * 10) / 10).toString().replace('.', ',');
+
+const ACCROCHAGES = [['fin', 'Fin'], ['milieu', 'Milieu'], ['centre', 'Centre'], ['intersection', 'Int'], ['perpendiculaire', 'Perp'], ['tangente', 'Tan'], ['quadrant', 'Quad'], ['proche', 'Proche'], ['grille', 'Grille']];
+
+const COMMANDES = {
+  ligne: ['Ligne', 'L'], polyligne: ['Polyligne', 'PL'], arc: ['Arc 3 points', 'A'], arccentre: ['Arc centre', 'AC'], cercle: ['Cercle', 'C'], rectangle: ['Rectangle', 'R'],
+  courbe: ['Courbe interpolée', 'CI'], courbecp: ['Courbe à points de contrôle', 'CP'],
+  deplacer: ['Déplacer', 'M'], copier: ['Copier', 'CO'], rotation: ['Rotation', 'RO'], miroir: ['Miroir', 'MI'], echelle: ['Échelle', 'E'],
+  reseau: ['Réseau', 'RE'], reseaupolaire: ['Réseau polaire', 'RP'],
+  decaler: ['Décaler', 'O'], conge: ['Congé', 'F'], chanfrein: ['Chanfrein', 'CH'], joindre: ['Joindre', 'J'], eclater: ['Éclater', 'X'], epaissir: ['Épaissir (panneau cintré)', 'EP'],
+  union: ['Union', 'U'], difference: ['Différence', 'D'], intersection: ['Intersection', 'I'], supprimer: ['Supprimer', 'DEL'], annuler: ['Annuler', 'Z'],
+};
+
+class Annule extends Error {}
+
+class EditeurCAD {
+  constructor({ svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord }) {
+    Object.assign(this, { svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord });
+    this.vue = { x: -200, y: -1400, w: 2600, h: 1600 };
+    this.sel = [];
+    this.historique = [];
+    this.attente = null; // { type:'point'|'nombre'|'entite', resoudre, rejeter, options }
+    this.curseur = [0, 0];
+    this.dernier = null;
+    this.apercu = null;
+    this.contrainteAngle = null;
+    etat.entites ||= [];
+    etat.compteur ||= 0;
+    this.brancher();
+    this.inviteRepos();
+  }
+
+  // ---------- utilitaires
+  get mmParPx() { return this.vue.w / Math.max(1, this.svg.clientWidth); }
+  nouvelId() { return 'E' + ++this.etat.compteur; }
+  ajouter(e) { const n = { ...e, id: this.nouvelId() }; this.etat.entites.push(n); return n; }
+  entite(id) { return this.etat.entites.find((e) => e.id === id); }
+  selectionnees() { return this.sel.map((id) => this.entite(id)).filter(Boolean); }
+  memoriser() { this.historique.push(JSON.stringify(this.etat.entites)); if (this.historique.length > 60) this.historique.shift(); }
+  annuler() { const h = this.historique.pop(); if (h) { this.etat.entites = JSON.parse(h); this.sel = []; this.valider(); } }
+  valider() { this.onChange?.(); this.dessiner(); this.onSelection?.(this.selectionnees()); }
+  message(t) { this.invite.textContent = t; }
+  inviteRepos() { this.message('Commande : (tape un nom ou une lettre — L, PL, A, C, R, CI, O, F, M, RO…)'); }
+
+  pointEcran(e) {
+    const pt = this.svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    const p = pt.matrixTransform(this.svg.getScreenCTM().inverse());
+    return [p.x, -p.y];
+  }
+
+  // ---------- accrochages
+  accrocher(brut, shift) {
+    const tol = 10 * this.mmParPx, R = this.reglages;
+    const base = this.attente?.options?.base;
+    let p = brut;
+    // Ortho (F8 / Maj) puis contrainte d'angle tapée
+    if (base && (R.ortho !== shift)) {
+      const pas = ((R.angleOrtho || 90) * Math.PI) / 180;
+      const a = Math.round(Math.atan2(brut[1] - base[1], brut[0] - base[0]) / pas) * pas;
+      const d = Math.hypot(brut[0] - base[0], brut[1] - base[1]);
+      p = [base[0] + d * Math.cos(a), base[1] + d * Math.sin(a)];
+    }
+    if (base && this.contrainteAngle !== null) {
+      const a = this.contrainteAngle, u = [Math.cos(a), Math.sin(a)];
+      const t = (brut[0] - base[0]) * u[0] + (brut[1] - base[1]) * u[1];
+      p = [base[0] + t * u[0], base[1] + t * u[1]];
+    }
+    const proches = this.etat.entites.filter((e) => {
+      const b = G.boite(e);
+      return brut[0] > b.x0 - tol && brut[0] < b.x1 + tol && brut[1] > b.y0 - tol && brut[1] < b.y1 + tol;
+    });
+    const cands = [];
+    const ajouter = (type, pt) => { const d = Math.hypot(pt[0] - brut[0], pt[1] - brut[1]); if (d < tol) cands.push({ type, pt, d }); };
+    for (const e of proches) {
+      const k = G.pointsCles(e);
+      if (R.osnap.fin) { k.fin.forEach((q) => ajouter('fin', q)); if (this.sel.includes(e.id)) k.controle.forEach((q) => ajouter('point', q)); }
+      if (R.osnap.milieu) k.milieu.forEach((q) => ajouter('milieu', q));
+      if (R.osnap.centre) k.centre.forEach((q) => ajouter('centre', q));
+      if (R.osnap.quadrant) k.quadrant.forEach((q) => ajouter('quadrant', q));
+      if (base && R.osnap.tangente) {
+        if (e.type === 'cercle') G.pointsTangents(base, e.cx, e.cy, e.r).forEach((q) => ajouter('tangente', q));
+        if (e.type === 'arc') G.pointsTangents(base, e.c[0], e.c[1], e.r).forEach((q) => ajouter('tangente', q));
+      }
+    }
+    const segs = proches.flatMap((e) => G.segments(e).filter(([a, b]) => Math.min(a[0], b[0]) < brut[0] + tol && Math.max(a[0], b[0]) > brut[0] - tol && Math.min(a[1], b[1]) < brut[1] + tol && Math.max(a[1], b[1]) > brut[1] - tol).map((s) => ({ s, e })));
+    if (R.osnap.intersection) for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) {
+      if (segs[i].e === segs[j].e && G.echantillonner(segs[i].e)[0]?.pts.length > 2) continue;
+      const q = G.intersectionSegments(segs[i].s, segs[j].s);
+      if (q) ajouter('intersection', q);
+    }
+    if (base && R.osnap.perpendiculaire) for (const { s } of segs) { const q = G.piedPerpendiculaire(base, s); if (q) ajouter('perpendiculaire', q); }
+    cands.sort((a, b) => a.d - b.d);
+    if (cands.length) return { pt: cands[0].pt, type: cands[0].type };
+    if (R.osnap.proche && segs.length) {
+      const q = segs.map(({ s }) => G.projeteSurSegment(brut, s)).sort((a, b) => Math.hypot(a[0] - brut[0], a[1] - brut[1]) - Math.hypot(b[0] - brut[0], b[1] - brut[1]))[0];
+      if (Math.hypot(q[0] - brut[0], q[1] - brut[1]) < tol * 0.6) return { pt: q, type: 'proche' };
+    }
+    // repères d'alignement (comme SmartTrack) : même x ou même y qu'un point clé
+    const guides = {};
+    if (R.reperes) {
+      const cles = proches.length < 60 ? this.etat.entites.flatMap((e) => { const k = G.pointsCles(e); return [...k.fin, ...k.centre, ...k.milieu]; }) : [];
+      if (base) cles.push(base);
+      for (const q of cles) {
+        if (Math.abs(q[0] - p[0]) < tol * 0.5 && !guides.x) { guides.x = q; }
+        if (Math.abs(q[1] - p[1]) < tol * 0.5 && !guides.y) { guides.y = q; }
+      }
+      if (guides.x) p = [guides.x[0], p[1]];
+      if (guides.y) p = [p[0], guides.y[1]];
+      if (guides.x || guides.y) return { pt: p, type: 'repere', guides };
+    }
+    if (R.osnap.grille) { const g = R.grille || 5; p = [Math.round(p[0] / g) * g, Math.round(p[1] / g) * g]; }
+    return { pt: p, type: null };
+  }
+
+  // ---------- attentes (commandes)
+  demanderPoint(texte, options = {}) {
+    this.message(texte + (options.base ? '  (clic, ou x,y · @dx,dy · @distance<angle · distance · <angle)' : '  (clic ou x,y)') + (options.finEntree ? ' · Entrée pour terminer' : ''));
+    this.contrainteAngle = null;
+    return new Promise((resoudre, rejeter) => { this.attente = { type: 'point', resoudre, rejeter, options }; this.saisie.focus(); });
+  }
+  demanderNombre(texte, defaut) {
+    this.message(`${texte}${defaut !== undefined ? ` <${defaut}>` : ''}`);
+    return new Promise((resoudre, rejeter) => { this.attente = { type: 'nombre', resoudre, rejeter, options: { defaut } }; this.saisie.focus(); });
+  }
+  demanderEntite(texte, filtre = () => true) {
+    this.message(texte);
+    return new Promise((resoudre, rejeter) => { this.attente = { type: 'entite', resoudre, rejeter, options: { filtre } }; });
+  }
+  async demanderSelection(texte) {
+    if (this.sel.length) return this.selectionnees();
+    this.message(texte + ' puis Entrée');
+    await new Promise((resoudre, rejeter) => { this.attente = { type: 'selection', resoudre, rejeter, options: {} }; });
+    if (!this.sel.length) throw new Annule();
+    return this.selectionnees();
+  }
+  resoudre(v) { const a = this.attente; this.attente = null; this.apercu = null; a?.resoudre(v); }
+
+  interpreterSaisie(t) {
+    const a = this.attente;
+    const s = t.trim().replace(/\s+/g, '').replace(/,(?=\d+$)/, (m) => m); // garde « x,y »
+    if (!a) {
+      const cmd = this.trouverCommande(t.trim());
+      if (cmd) this.lancer(cmd); else if (t.trim()) this.message(`Commande inconnue : « ${t} »`);
+      return;
+    }
+    if (a.type === 'nombre') {
+      if (s === '' && a.options.defaut !== undefined) return this.resoudre(a.options.defaut);
+      const n = parseFloat(s.replace(',', '.'));
+      if (!isNaN(n)) return this.resoudre(n);
+      return;
+    }
+    if (a.type === 'selection' && s === '') return this.resoudre(true);
+    if (a.type !== 'point') return;
+    if (s === '') return a.options.finEntree ? this.resoudre(null) : undefined;
+    if (/^[fF]$/.test(s) && a.options.fermer) return this.resoudre('fermer');
+    const base = a.options.base;
+    const num = (x) => parseFloat(x.replace(',', '.'));
+    let m;
+    if ((m = s.match(/^<(-?[\d.]+)$/))) { this.contrainteAngle = (num(m[1]) * Math.PI) / 180; this.message(`Angle bloqué à ${m[1]}° — clique ou tape une distance`); return; }
+    if (base && (m = s.match(/^[@rR](-?[\d.]+)<(-?[\d.]+)$/))) { const d = num(m[1]), an = (num(m[2]) * Math.PI) / 180; return this.resoudre([base[0] + d * Math.cos(an), base[1] + d * Math.sin(an)]); }
+    if (base && (m = s.match(/^[@rR](-?[\d.]+);(-?[\d.]+)$/))) return this.resoudre([base[0] + num(m[1]), base[1] + num(m[2])]);
+    if ((m = s.match(/^(-?[\d.]+);(-?[\d.]+)$/))) return this.resoudre([num(m[1]), num(m[2])]);
+    if (base && (m = s.match(/^(-?[\d.]+)$/))) {
+      const d = num(m[1]);
+      const cible = this.accroche?.pt || this.curseur;
+      let dx = cible[0] - base[0], dy = cible[1] - base[1];
+      const l = Math.hypot(dx, dy);
+      if (l < 1e-6) { dx = 1; dy = 0; } else { dx /= l; dy /= l; }
+      return this.resoudre([base[0] + dx * d, base[1] + dy * d]);
+    }
+    this.message('Saisie non comprise. Exemples : 100;50 · @600;0 · @800<45 · 600');
+  }
+
+  trouverCommande(t) {
+    const x = t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const alias = { line: 'ligne', polyline: 'polyligne', circle: 'cercle', rect: 'rectangle', curve: 'courbe', interpcrv: 'courbe', move: 'deplacer', copy: 'copier', rotate: 'rotation', mirror: 'miroir', scale: 'echelle', array: 'reseau', arraypolar: 'reseaupolaire', offset: 'decaler', fillet: 'conge', chamfer: 'chanfrein', join: 'joindre', explode: 'eclater', delete: 'supprimer', undo: 'annuler' };
+    if (COMMANDES[x]) return x;
+    if (alias[x]) return alias[x];
+    const parRaccourci = Object.entries(COMMANDES).find(([, [, r]]) => r.toLowerCase() === x);
+    return parRaccourci?.[0] || null;
+  }
+
+  async lancer(nom) {
+    if (this.attente) { this.attente.rejeter(new Annule()); this.attente = null; }
+    if (nom === 'annuler') return this.annuler();
+    if (nom === 'supprimer') { if (this.sel.length) { this.memoriser(); this.etat.entites = this.etat.entites.filter((e) => !this.sel.includes(e.id)); this.sel = []; this.valider(); } return; }
+    this.commande = nom;
+    try {
+      await this['cmd_' + nom]();
+    } catch (err) {
+      if (!(err instanceof Annule)) { console.error(err); this.message('Erreur : ' + err.message); this.commande = null; this.apercu = null; this.dessiner(); return; }
+    }
+    this.commande = null;
+    this.apercu = null;
+    this.contrainteAngle = null;
+    this.inviteRepos();
+    this.valider();
+  }
+
+  // ---------- commandes de dessin
+  async cmd_ligne() {
+    const a = await this.demanderPoint('Début de la ligne');
+    this.dernier = a;
+    this.apercu = (p) => ({ type: 'ligne', a, b: p });
+    const b = await this.demanderPoint('Fin de la ligne', { base: a });
+    this.memoriser(); this.sel = [this.ajouter({ type: 'ligne', a, b }).id];
+    this.dernier = b;
+  }
+  async cmd_polyligne() {
+    const pts = [await this.demanderPoint('Premier point')];
+    for (;;) {
+      this.apercu = (p) => ({ type: 'poly', pts: [...pts, p] });
+      const p = await this.demanderPoint(`Point suivant (${pts.length} posés) · F pour fermer`, { base: pts[pts.length - 1], finEntree: true, fermer: pts.length > 2 });
+      if (p === null) break;
+      if (p === 'fermer' || (pts.length > 2 && Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) < 1e-6)) { this.memoriser(); this.sel = [this.ajouter({ type: 'poly', pts, ferme: true }).id]; return; }
+      pts.push(p); this.dernier = p;
+    }
+    if (pts.length > 1) { this.memoriser(); this.sel = [this.ajouter({ type: 'poly', pts, ferme: false }).id]; }
+  }
+  async cmd_arc() {
+    const p1 = await this.demanderPoint('Arc : point de départ');
+    this.apercu = (p) => ({ type: 'ligne', a: p1, b: p });
+    const p2 = await this.demanderPoint('Arc : point de passage', { base: p1 });
+    this.apercu = (p) => G.arcTroisPoints(p1, p2, p) || { type: 'ligne', a: p1, b: p };
+    const p3 = await this.demanderPoint('Arc : point de fin', { base: p2 });
+    const arc = G.arcTroisPoints(p1, p2, p3);
+    if (arc) { this.memoriser(); this.sel = [this.ajouter(arc).id]; }
+  }
+  async cmd_arccentre() {
+    const c = await this.demanderPoint('Arc : centre');
+    this.apercu = (p) => ({ type: 'cercle', cx: c[0], cy: c[1], r: Math.hypot(p[0] - c[0], p[1] - c[1]) });
+    const d = await this.demanderPoint('Arc : point de départ (fixe le rayon)', { base: c });
+    const r = Math.hypot(d[0] - c[0], d[1] - c[1]), a0 = Math.atan2(d[1] - c[1], d[0] - c[0]);
+    this.apercu = (p) => ({ type: 'arc', c, r, a0: G.normAngle(a0), a1: G.normAngle(Math.atan2(p[1] - c[1], p[0] - c[0])) });
+    const f = await this.demanderPoint('Arc : point de fin (sens trigonométrique)', { base: c });
+    this.memoriser(); this.sel = [this.ajouter({ type: 'arc', c, r, a0: G.normAngle(a0), a1: G.normAngle(Math.atan2(f[1] - c[1], f[0] - c[0])) }).id];
+  }
+  async cmd_cercle() {
+    const c = await this.demanderPoint('Cercle : centre');
+    this.apercu = (p) => ({ type: 'cercle', cx: c[0], cy: c[1], r: Math.hypot(p[0] - c[0], p[1] - c[1]) });
+    const p = await this.demanderPoint('Cercle : rayon (clic ou distance)', { base: c });
+    this.memoriser(); this.sel = [this.ajouter({ type: 'cercle', cx: c[0], cy: c[1], r: Math.hypot(p[0] - c[0], p[1] - c[1]) }).id];
+  }
+  async cmd_rectangle() {
+    const a = await this.demanderPoint('Rectangle : premier coin');
+    const rect = (b) => ({ type: 'rect', x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(b[0] - a[0]), h: Math.abs(b[1] - a[1]) });
+    this.apercu = rect;
+    const b = await this.demanderPoint('Rectangle : coin opposé (ex. @600;400)', { base: a });
+    const rayon = await this.demanderNombre('Rayon des angles (0 = vifs)', 0);
+    this.memoriser(); this.sel = [this.ajouter({ ...rect(b), rayon }).id];
+  }
+  async courbe(mode) {
+    const pts = [await this.demanderPoint(mode === 'ctrl' ? 'Premier point de contrôle' : 'Premier point de passage')];
+    for (;;) {
+      this.apercu = (p) => ({ type: 'courbe', mode, pts: [...pts, p] });
+      const p = await this.demanderPoint(`Point suivant (${pts.length}) · F pour fermer`, { base: pts[pts.length - 1], finEntree: true, fermer: pts.length > 2 });
+      if (p === null) break;
+      if (p === 'fermer') { this.memoriser(); this.sel = [this.ajouter({ type: 'courbe', mode, pts, ferme: true }).id]; return; }
+      pts.push(p);
+    }
+    if (pts.length > 1) { this.memoriser(); this.sel = [this.ajouter({ type: 'courbe', mode, pts, ferme: false }).id]; }
+  }
+  cmd_courbe() { return this.courbe('interp'); }
+  cmd_courbecp() { return this.courbe('ctrl'); }
+
+  // ---------- transformations
+  async transformerSel(texte, construire, copier = false) {
+    const ents = await this.demanderSelection(texte);
+    const f = await construire(ents);
+    if (!f) return;
+    this.memoriser();
+    const res = [];
+    for (const e of ents) {
+      const t = G.transformer(e, f.fn, f.opts);
+      if (copier || f.copier) res.push(this.ajouter(t).id);
+      else { Object.keys(e).forEach((k) => delete e[k]); Object.assign(e, t); res.push(e.id); }
+    }
+    this.sel = res;
+  }
+  async cmd_deplacer() {
+    await this.transformerSel('Déplacer : sélectionne les objets', async (ents) => {
+      const a = await this.demanderPoint('Point de départ');
+      this.apercuEnts = ents;
+      this.apercu = (p) => ents.map((e) => G.transformer(e, G.translation(p[0] - a[0], p[1] - a[1])));
+      const b = await this.demanderPoint('Point d’arrivée', { base: a });
+      return { fn: G.translation(b[0] - a[0], b[1] - a[1]), opts: { conserveRect: true } };
+    });
+  }
+  async cmd_copier() {
+    const ents = await this.demanderSelection('Copier : sélectionne les objets');
+    const a = await this.demanderPoint('Point de départ');
+    this.memoriser();
+    for (;;) {
+      this.apercu = (p) => ents.map((e) => G.transformer(e, G.translation(p[0] - a[0], p[1] - a[1]), { conserveRect: true }));
+      const b = await this.demanderPoint('Point d’arrivée de la copie', { base: a, finEntree: true });
+      if (b === null) break;
+      for (const e of ents) this.ajouter(G.transformer(e, G.translation(b[0] - a[0], b[1] - a[1]), { conserveRect: true }));
+      this.dessiner();
+    }
+  }
+  async cmd_rotation() {
+    await this.transformerSel('Rotation : sélectionne les objets', async (ents) => {
+      const c = await this.demanderPoint('Centre de rotation');
+      this.apercu = (p) => ents.map((e) => G.transformer(e, G.rotation(c, Math.atan2(p[1] - c[1], p[0] - c[0]))));
+      const a = await this.demanderNombre('Angle en degrés (sens trigonométrique)', 90);
+      const r = (a * Math.PI) / 180;
+      const rect = Math.abs(a % 90) < 1e-9;
+      return { fn: G.rotation(c, r), opts: { conserveRect: rect } };
+    });
+  }
+  async cmd_miroir() {
+    await this.transformerSel('Miroir : sélectionne les objets', async (ents) => {
+      const a = await this.demanderPoint('Miroir : début de l’axe');
+      this.apercu = (p) => ents.map((e) => G.transformer(e, G.miroir(a, p)));
+      const b = await this.demanderPoint('Miroir : fin de l’axe', { base: a });
+      return { fn: G.miroir(a, b), copier: true, opts: { conserveRect: Math.abs(a[0] - b[0]) < 1e-9 || Math.abs(a[1] - b[1]) < 1e-9 } };
+    });
+  }
+  async cmd_echelle() {
+    await this.transformerSel('Échelle : sélectionne les objets', async () => {
+      const c = await this.demanderPoint('Point de base');
+      const s = await this.demanderNombre('Facteur d’échelle', 2);
+      return { fn: G.echelle(c, s), opts: { uniforme: s, conserveRect: true } };
+    });
+  }
+  async cmd_reseau() {
+    const ents = await this.demanderSelection('Réseau : sélectionne les objets');
+    const nx = Math.max(1, Math.round(await this.demanderNombre('Nombre en X', 3)));
+    const dx = await this.demanderNombre('Pas en X (mm)', 150);
+    const ny = Math.max(1, Math.round(await this.demanderNombre('Nombre en Y', 1)));
+    const dy = ny > 1 ? await this.demanderNombre('Pas en Y (mm)', 150) : 0;
+    this.memoriser();
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) if (i || j) for (const e of ents) this.ajouter(G.transformer(e, G.translation(i * dx, j * dy), { conserveRect: true }));
+  }
+  async cmd_reseaupolaire() {
+    const ents = await this.demanderSelection('Réseau polaire : sélectionne les objets');
+    const c = await this.demanderPoint('Centre du réseau');
+    const n = Math.max(2, Math.round(await this.demanderNombre('Nombre d’éléments', 6)));
+    const total = await this.demanderNombre('Angle total (°)', 360);
+    const pas = ((total === 360 ? 360 / n : total / (n - 1)) * Math.PI) / 180;
+    this.memoriser();
+    for (let i = 1; i < n; i++) for (const e of ents) this.ajouter(G.transformer(e, G.rotation(c, pas * i)));
+  }
+
+  // ---------- édition de courbes
+  async cmd_decaler() {
+    const ent = this.sel.length === 1 ? this.entite(this.sel[0]) : (await this.demanderEntite('Décaler : clique la courbe')).e;
+    const d = await this.demanderNombre('Distance de décalage (mm)', this.reglages.dernierDecalage ?? 20);
+    this.reglages.dernierDecalage = d;
+    const cote = await this.demanderPoint('Côté du décalage (clic)');
+    this.memoriser();
+    let res = null;
+    if (ent.type === 'cercle') { const dedansC = Math.hypot(cote[0] - ent.cx, cote[1] - ent.cy) < ent.r; res = { ...ent, r: ent.r + (dedansC ? -d : d) }; }
+    else if (ent.type === 'arc') { const dedansC = Math.hypot(cote[0] - ent.c[0], cote[1] - ent.c[1]) < ent.r; res = { ...ent, r: ent.r + (dedansC ? -d : d) }; }
+    else {
+      const ps = G.echantillonner(ent);
+      if (ps[0].ferme) {
+        const C = await chargerClipper();
+        const exterieur = !ps.some((p) => G.dedans(cote, p.pts));
+        const co = new C.ClipperOffset(2, 0.1 * ECH);
+        co.AddPaths(versC(ps.map((p) => p.pts)), C.JoinType.jtMiter, C.EndType.etClosedPolygon);
+        const sol = new C.Paths(); co.Execute(sol, (exterieur ? d : -d) * ECH);
+        res = { type: 'region', contours: depuisC(sol) };
+      } else {
+        const pts = ps[0].pts;
+        // côté : signe du produit vectoriel avec le segment le plus proche
+        let best = 0, dm = Infinity;
+        for (let i = 0; i < pts.length - 1; i++) { const q = G.projeteSurSegment(cote, [pts[i], pts[i + 1]]); const dd = Math.hypot(q[0] - cote[0], q[1] - cote[1]); if (dd < dm) { dm = dd; best = i; } }
+        const [a, b] = [pts[best], pts[best + 1]];
+        const signe = Math.sign((b[0] - a[0]) * (cote[1] - a[1]) - (b[1] - a[1]) * (cote[0] - a[0])) || 1;
+        res = ent.type === 'ligne' ? { type: 'ligne', ...(() => { const o = G.decalerOuvert([ent.a, ent.b], d * signe); return { a: o[0], b: o[1] }; })() } : { type: 'chemin', pts: G.decalerOuvert(pts, d * signe), ferme: false };
+      }
+    }
+    if (res) this.sel = [this.ajouter(res).id];
+  }
+  async choisirLigne(texte) {
+    const { e, pt } = await this.demanderEntite(texte, (x) => x.type === 'ligne' || x.type === 'poly' || x.type === 'rect' || x.type === 'region' || x.type === 'chemin');
+    return { e, pt };
+  }
+  async cmd_conge() {
+    const r = await this.demanderNombre('Rayon du congé (mm)', this.reglages.dernierRayon ?? 20);
+    this.reglages.dernierRayon = r;
+    const p1 = await this.choisirLigne('Congé : clique la 1re ligne (ou un contour fermé pour arrondir tous ses angles)');
+    if (p1.e.type !== 'ligne') return this.arrondirTout(p1.e, r);
+    const p2 = await this.choisirLigne('Congé : clique la 2e ligne');
+    const res = G.conge(p1.e, p1.pt, p2.e, p2.pt, r);
+    if (!res) return this.message('Lignes parallèles : congé impossible');
+    this.memoriser();
+    Object.assign(p1.e, res.l1); Object.assign(p2.e, res.l2);
+    this.sel = [this.ajouter(res.arc).id];
+  }
+  async arrondirTout(e, r) {
+    if (e.type === 'rect') { this.memoriser(); e.rayon = r; this.sel = [e.id]; return; }
+    const C = await chargerClipper();
+    const cs = G.contoursFermes(e);
+    if (!cs.length) return this.message('Le contour doit être fermé');
+    const passe = (paths, d) => { const co = new C.ClipperOffset(2, 0.05 * ECH); co.AddPaths(paths, C.JoinType.jtRound, C.EndType.etClosedPolygon); const s = new C.Paths(); co.Execute(s, d * ECH); return s; };
+    // ouverture puis fermeture : arrondit les angles saillants et rentrants au même rayon
+    const res = passe(passe(passe(passe(versC(cs), -r), r), r), -r);
+    this.memoriser();
+    const n = { type: 'region', contours: depuisC(res) };
+    Object.keys(e).forEach((k) => k !== 'id' && delete e[k]); Object.assign(e, n);
+    this.sel = [e.id];
+  }
+  async cmd_chanfrein() {
+    const d = await this.demanderNombre('Distance du chanfrein (mm)', this.reglages.dernierChanfrein ?? 10);
+    this.reglages.dernierChanfrein = d;
+    const p1 = await this.choisirLigne('Chanfrein : clique la 1re ligne');
+    if (p1.e.type !== 'ligne') return this.message('Éclate d’abord le contour (X) pour chanfreiner deux de ses côtés');
+    const p2 = await this.choisirLigne('Chanfrein : clique la 2e ligne');
+    const res = G.chanfrein(p1.e, p1.pt, p2.e, p2.pt, d);
+    if (!res) return this.message('Lignes parallèles : chanfrein impossible');
+    this.memoriser();
+    Object.assign(p1.e, res.l1); Object.assign(p2.e, res.l2);
+    this.sel = [this.ajouter(res.ligne).id];
+  }
+  async cmd_joindre() {
+    const ents = await this.demanderSelection('Joindre : sélectionne les courbes qui se touchent');
+    const j = G.joindre(ents);
+    if (!j) return this.message('Rien à joindre (les courbes fermées sont déjà jointes)');
+    this.memoriser();
+    const ids = new Set(ents.filter((e) => G.echantillonner(e).some((p) => !p.ferme)).map((e) => e.id));
+    this.etat.entites = this.etat.entites.filter((e) => !ids.has(e.id));
+    const n = this.ajouter({ type: 'chemin', pts: j.pts, ferme: j.ferme, sommets: j.sommets });
+    this.sel = [n.id];
+    if (j.restants) this.message(`${j.restants} courbe(s) ne touchaient pas la chaîne et ont été ignorées`);
+  }
+  async cmd_eclater() {
+    const ents = await this.demanderSelection('Éclater : sélectionne les objets');
+    this.memoriser();
+    const res = [];
+    for (const e of ents) {
+      const parts = G.eclater(e);
+      if (parts.length === 1 && parts[0] === e) { res.push(e.id); continue; }
+      this.etat.entites = this.etat.entites.filter((x) => x !== e);
+      for (const p of parts) res.push(this.ajouter(p).id);
+    }
+    this.sel = res;
+  }
+  async cmd_epaissir() {
+    const { e } = this.sel.length === 1 ? { e: this.entite(this.sel[0]) } : await this.demanderEntite('Épaissir : clique la courbe (axe du panneau cintré)');
+    if (G.echantillonner(e)[0]?.ferme) return this.message('Épaissir s’applique à une courbe ouverte (arc, polyligne, courbe)');
+    const ep = await this.demanderNombre('Épaisseur du panneau (mm)', 19);
+    const cote = await this.demanderPoint('Côté de l’épaisseur (clic)');
+    const pts = G.echantillonner(e)[0].pts;
+    let best = 0, dm = Infinity;
+    for (let i = 0; i < pts.length - 1; i++) { const q = G.projeteSurSegment(cote, [pts[i], pts[i + 1]]); const dd = Math.hypot(q[0] - cote[0], q[1] - cote[1]); if (dd < dm) { dm = dd; best = i; } }
+    const [a, b] = [pts[best], pts[best + 1]];
+    const signe = Math.sign((b[0] - a[0]) * (cote[1] - a[1]) - (b[1] - a[1]) * (cote[0] - a[0])) || 1;
+    this.memoriser();
+    this.sel = [this.ajouter(G.epaissir(e, ep, signe)).id];
+    this.message(`Panneau cintré : développé ${G.longueurPolyligne(G.decalerOuvert(pts, (ep * signe) / 2), false).toFixed(0)} mm`);
+  }
+  async booleen(op) {
+    const ents = await this.demanderSelection(`${op} : sélectionne les contours fermés (le 1er sélectionné est la base)`);
+    const fermes = ents.filter((e) => G.contoursFermes(e).length);
+    if (fermes.length < 2) return this.message('Il faut au moins deux contours fermés');
+    const C = await chargerClipper();
+    const c = new C.Clipper();
+    c.AddPaths(versC(G.contoursFermes(fermes[0])), C.PolyType.ptSubject, true);
+    for (const e of fermes.slice(1)) c.AddPaths(versC(G.contoursFermes(e)), C.PolyType.ptClip, true);
+    const sol = new C.Paths();
+    c.Execute({ union: C.ClipType.ctUnion, difference: C.ClipType.ctDifference, intersection: C.ClipType.ctIntersection }[op], sol, C.PolyFillType.pftNonZero, C.PolyFillType.pftNonZero);
+    this.memoriser();
+    const ids = new Set(fermes.map((e) => e.id));
+    this.etat.entites = this.etat.entites.filter((e) => !ids.has(e.id));
+    this.sel = sol.length ? [this.ajouter({ type: 'region', contours: depuisC(sol) }).id] : [];
+  }
+  cmd_union() { return this.booleen('union'); }
+  cmd_difference() { return this.booleen('difference'); }
+  cmd_intersection() { return this.booleen('intersection'); }
+
+  // ---------- interaction
+  toucher(brut) {
+    const tol = 8 * this.mmParPx;
+    let best = null, dm = tol;
+    for (const e of this.etat.entites) {
+      for (const s of G.segments(e)) {
+        const q = G.projeteSurSegment(brut, s), d = Math.hypot(q[0] - brut[0], q[1] - brut[1]);
+        if (d < dm) { dm = d; best = e; }
+      }
+      if (!best && G.contoursFermes(e).some((c) => G.dedans(brut, c)) && e.type === 'region') best = e;
+    }
+    return best;
+  }
+  poignees() {
+    if (this.sel.length !== 1 || this.attente) return [];
+    const e = this.entite(this.sel[0]);
+    if (!e) return [];
+    if (e.type === 'ligne') return [['a', e.a], ['b', e.b]];
+    if (e.type === 'poly' || e.type === 'courbe') return e.pts.map((p, i) => [i, p]);
+    if (e.type === 'rect') return [['c0', [e.x, e.y]], ['c1', [e.x + e.w, e.y]], ['c2', [e.x + e.w, e.y + e.h]], ['c3', [e.x, e.y + e.h]]];
+    if (e.type === 'cercle') return [['centre', [e.cx, e.cy]], ['rayon', [e.cx + e.r, e.cy]]];
+    if (e.type === 'arc') { const [p1, p3] = G.extremitesArc(e); return [['p1', p1], ['pm', G.pointArc(e, e.a0 + G.balayage(e) / 2)], ['p3', p3]]; }
+    return [];
+  }
+  bougerPoignee(e, cle, p) {
+    if (e.type === 'ligne') e[cle] = p;
+    else if (e.type === 'poly' || e.type === 'courbe') e.pts[cle] = p;
+    else if (e.type === 'rect') {
+      const c = [[e.x, e.y], [e.x + e.w, e.y], [e.x + e.w, e.y + e.h], [e.x, e.y + e.h]];
+      const oppose = c[(+cle[1] + 2) % 4];
+      Object.assign(e, { x: Math.min(p[0], oppose[0]), y: Math.min(p[1], oppose[1]), w: Math.abs(p[0] - oppose[0]), h: Math.abs(p[1] - oppose[1]) });
+    } else if (e.type === 'cercle') { if (cle === 'centre') { e.cx = p[0]; e.cy = p[1]; } else e.r = Math.max(0.1, Math.hypot(p[0] - e.cx, p[1] - e.cy)); }
+    else if (e.type === 'arc') {
+      const [p1, p3] = G.extremitesArc(e), pm = G.pointArc(e, e.a0 + G.balayage(e) / 2);
+      const n = G.arcTroisPoints(cle === 'p1' ? p : p1, cle === 'pm' ? p : pm, cle === 'p3' ? p : p3);
+      if (n) Object.assign(e, n);
+    }
+  }
+
+  brancher() {
+    const svg = this.svg;
+    svg.addEventListener('contextmenu', (e) => e.preventDefault());
+    svg.addEventListener('pointerdown', (ev) => {
+      const brut = this.pointEcran(ev);
+      if (ev.button === 2 || ev.button === 1) { this.glisse = { pan: true, cx: ev.clientX, cy: ev.clientY, x: this.vue.x, y: this.vue.y }; return; }
+      const a = this.attente;
+      const acc = this.accrocher(brut, ev.shiftKey);
+      if (a?.type === 'point') { this.dernier = acc.pt; return this.resoudre(acc.pt); }
+      if (a?.type === 'entite') { const e = this.toucher(brut); if (e && a.options.filtre(e)) return this.resoudre({ e, pt: brut }); return; }
+      // poignées
+      const tol = 7 * this.mmParPx;
+      const g = this.poignees().find(([, p]) => Math.hypot(p[0] - brut[0], p[1] - brut[1]) < tol);
+      if (g) { this.memoriser(); this.glisse = { poignee: g[0], e: this.entite(this.sel[0]) }; return; }
+      const e = this.toucher(brut);
+      if (e) {
+        if (ev.shiftKey || ev.ctrlKey) this.sel = this.sel.includes(e.id) ? this.sel.filter((x) => x !== e.id) : [...this.sel, e.id];
+        else this.sel = [e.id];
+        this.dessiner(); this.onSelection?.(this.selectionnees());
+      } else this.glisse = { boite: brut, fin: brut };
+    });
+    window.addEventListener('pointermove', (ev) => {
+      if (!this.svg.isConnected || !this.svg.clientWidth) return;
+      const brut = this.pointEcran(ev);
+      this.curseur = brut;
+      const base = this.attente?.options?.base;
+      this.accroche = this.accrocher(brut, ev.shiftKey);
+      const p = this.accroche.pt;
+      this.onCoord?.(`X ${fmt(p[0])}  Y ${fmt(p[1])}${base ? `  ·  d ${fmt(Math.hypot(p[0] - base[0], p[1] - base[1]))}  ∠ ${fmt((Math.atan2(p[1] - base[1], p[0] - base[0]) * 180) / Math.PI)}°` : ''}`);
+      const gl = this.glisse;
+      if (gl?.pan) { const k = this.mmParPx; this.vue.x = gl.x - (ev.clientX - gl.cx) * k; this.vue.y = gl.y - (ev.clientY - gl.cy) * k; }
+      if (gl?.poignee !== undefined && gl.e) { this.bougerPoignee(gl.e, gl.poignee, p); this.onSelection?.(this.selectionnees()); }
+      if (gl?.boite) gl.fin = brut;
+      this.dessiner();
+    });
+    window.addEventListener('pointerup', () => {
+      const gl = this.glisse;
+      this.glisse = null;
+      if (!gl) return;
+      if (gl.poignee !== undefined) this.valider();
+      if (gl.boite) {
+        const [a, b] = [gl.boite, gl.fin];
+        if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 4 * this.mmParPx) { if (!this.attente) { this.sel = []; this.valider(); } }
+        else {
+          // de gauche à droite : objets entièrement dedans ; de droite à gauche : objets touchés (comme Rhino)
+          const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+          const croisee = b[0] < a[0];
+          this.sel = this.etat.entites.filter((e) => {
+            const bb = G.boite(e);
+            return croisee ? bb.x1 >= x0 && bb.x0 <= x1 && bb.y1 >= y0 && bb.y0 <= y1 : bb.x0 >= x0 && bb.x1 <= x1 && bb.y0 >= y0 && bb.y1 <= y1;
+          }).map((e) => e.id);
+          this.valider();
+        }
+      }
+      this.dessiner();
+    });
+    svg.addEventListener('wheel', (ev) => {
+      ev.preventDefault();
+      const [x, y] = this.pointEcran(ev);
+      const f = ev.deltaY < 0 ? 0.85 : 1 / 0.85;
+      this.vue.x = x - (x - this.vue.x) * f; this.vue.y = -y - (-y - this.vue.y) * f; this.vue.w *= f;
+      this.dessiner();
+    }, { passive: false });
+    this.saisie.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') { const t = this.saisie.value; this.saisie.value = ''; this.interpreterSaisie(t); ev.preventDefault(); }
+      if (ev.key === 'Escape') { this.saisie.value = ''; this.echap(); }
+    });
+  }
+  echap() {
+    if (this.attente) { this.attente.rejeter(new Annule()); this.attente = null; this.apercu = null; this.inviteRepos(); }
+    else { this.sel = []; this.onSelection?.([]); }
+    this.dessiner();
+  }
+  // touche pressée hors du champ de saisie : on l'envoie dans la ligne de commande (comme Rhino)
+  clavier(ev) {
+    if (ev.key === 'Escape') return this.echap();
+    if (ev.key === 'F8') { this.reglages.ortho = !this.reglages.ortho; this.onChange?.('reglages'); this.dessiner(); ev.preventDefault(); return; }
+    if ((ev.key === 'z' || ev.key === 'Z') && ev.ctrlKey) { this.annuler(); ev.preventDefault(); return; }
+    if ((ev.key === 'Delete' || ev.key === 'Backspace') && this.sel.length && !this.attente) { this.lancer('supprimer'); ev.preventDefault(); return; }
+    if (ev.key === 'Enter' && !this.attente) { if (this.derniereCommande) this.lancer(this.derniereCommande); return; }
+    if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) { this.saisie.focus(); }
+  }
+
+  zoomEtendu() {
+    const ents = this.etat.entites;
+    if (!ents.length) return;
+    const bs = ents.map(G.boite);
+    const b = { x0: Math.min(...bs.map((x) => x.x0)), x1: Math.max(...bs.map((x) => x.x1)), y0: Math.min(...bs.map((x) => x.y0)), y1: Math.max(...bs.map((x) => x.y1)) };
+    const W = (b.x1 - b.x0) * 1.3 + 100, H = (b.y1 - b.y0) * 1.3 + 100;
+    const ratio = this.svg.clientHeight / Math.max(1, this.svg.clientWidth);
+    this.vue.w = Math.max(W, H / ratio);
+    this.vue.x = (b.x0 + b.x1) / 2 - this.vue.w / 2;
+    this.vue.y = -(b.y0 + b.y1) / 2 - (this.vue.w * ratio) / 2;
+    this.dessiner();
+  }
+
+  // ---------- dessin
+  chemin(e) { return G.echantillonner(e).map(({ pts, ferme }) => 'M' + pts.map(([x, y]) => `${r2(x)} ${r2(-y)}`).join(' L') + (ferme ? ' Z' : '')).join(' '); }
+  dessiner() {
+    const svg = this.svg, r = svg.getBoundingClientRect();
+    if (!r.width) return;
+    this.vue.h = this.vue.w * (r.height / r.width);
+    svg.setAttribute('viewBox', `${this.vue.x} ${this.vue.y} ${this.vue.w} ${this.vue.h}`);
+    const k = this.mmParPx, R = this.reglages;
+    const pas = [1, 5, 10, 50, 100, 500, 1000, 5000].find((p) => p / k >= 14) || 5000;
+    let s = `<defs><pattern id="cad-g" width="${pas}" height="${pas}" patternUnits="userSpaceOnUse"><path d="M ${pas} 0 L 0 0 0 ${pas}" fill="none" stroke="#e8e4dd" stroke-width="${k}"/></pattern>
+      <pattern id="cad-G" width="${pas * 10}" height="${pas * 10}" patternUnits="userSpaceOnUse"><rect width="${pas * 10}" height="${pas * 10}" fill="url(#cad-g)"/><path d="M ${pas * 10} 0 L 0 0 0 ${pas * 10}" fill="none" stroke="#d2cdc4" stroke-width="${k}"/></pattern></defs>
+      <rect x="${this.vue.x}" y="${this.vue.y}" width="${this.vue.w}" height="${this.vue.h}" fill="url(#cad-G)"/>
+      <line x1="${this.vue.x}" y1="0" x2="${this.vue.x + this.vue.w}" y2="0" stroke="#c0392b" stroke-width="${k}" opacity=".45"/><line x1="0" y1="${this.vue.y}" x2="0" y2="${this.vue.y + this.vue.h}" stroke="#3c8c4a" stroke-width="${k}" opacity=".45"/>`;
+    for (const e of this.etat.entites) {
+      const on = this.sel.includes(e.id);
+      const ferme = G.contoursFermes(e).length > 0;
+      s += `<path d="${this.chemin(e)}" fill="${ferme ? (on ? 'rgba(181,101,45,.14)' : 'rgba(36,34,31,.05)') : 'none'}" fill-rule="evenodd" stroke="${on ? '#d2691e' : '#24221f'}" stroke-width="${(on ? 2 : 1.25) * k}" ${on ? `stroke-dasharray="${8 * k} ${3 * k}"` : ''}/>`;
+      if (e.type === 'courbe' && on) s += `<polyline points="${e.pts.map(([x, y]) => `${x},${-y}`).join(' ')}" fill="none" stroke="#b5652d" stroke-width="${0.8 * k}" stroke-dasharray="${3 * k} ${3 * k}"/>`;
+    }
+    // aperçu de la commande en cours
+    if (this.apercu && this.accroche) {
+      const ap = [].concat(this.apercu(this.accroche.pt) || []);
+      for (const e of ap) if (e) s += `<path d="${this.chemin(e)}" fill="none" stroke="#b5652d" stroke-width="${1.5 * k}" stroke-dasharray="${6 * k} ${4 * k}"/>`;
+    }
+    // poignées
+    for (const [, p] of this.poignees()) s += `<rect x="${p[0] - 4 * k}" y="${-p[1] - 4 * k}" width="${8 * k}" height="${8 * k}" fill="#fff" stroke="#d2691e" stroke-width="${1.5 * k}"/>`;
+    // cotes de la sélection
+    for (const e of this.selectionnees().slice(0, 6)) s += this.coteEntite(e, k);
+    // boîte de sélection
+    if (this.glisse?.boite) {
+      const [a, b] = [this.glisse.boite, this.glisse.fin];
+      s += `<rect x="${Math.min(a[0], b[0])}" y="${-Math.max(a[1], b[1])}" width="${Math.abs(b[0] - a[0])}" height="${Math.abs(b[1] - a[1])}" fill="rgba(47,111,179,.08)" stroke="#2f6fb3" stroke-width="${k}" ${b[0] < a[0] ? `stroke-dasharray="${5 * k} ${3 * k}"` : ''}/>`;
+    }
+    // accrochage
+    const acc = this.accroche;
+    if (acc && (this.attente || this.glisse?.poignee !== undefined)) {
+      const [x, y] = acc.pt, t = 6 * k;
+      if (acc.guides?.x) s += `<line x1="${acc.guides.x[0]}" y1="${-acc.guides.x[1]}" x2="${x}" y2="${-y}" stroke="#2f6fb3" stroke-width="${k}" stroke-dasharray="${4 * k} ${3 * k}"/>`;
+      if (acc.guides?.y) s += `<line x1="${acc.guides.y[0]}" y1="${-acc.guides.y[1]}" x2="${x}" y2="${-y}" stroke="#2f6fb3" stroke-width="${k}" stroke-dasharray="${4 * k} ${3 * k}"/>`;
+      if (acc.type && acc.type !== 'repere') {
+        s += `<rect x="${x - t}" y="${-y - t}" width="${2 * t}" height="${2 * t}" fill="none" stroke="#2f6fb3" stroke-width="${1.6 * k}"/>`;
+        s += `<text x="${x + t * 1.4}" y="${-y - t * 1.2}" font-size="${11 * k}" fill="#2f6fb3" font-family="Inter, sans-serif">${{ fin: 'Fin', milieu: 'Milieu', centre: 'Centre', quadrant: 'Quad', intersection: 'Int', perpendiculaire: 'Perp', tangente: 'Tan', proche: 'Proche', point: 'Point' }[acc.type] || ''}</text>`;
+      }
+      const base = this.attente?.options?.base;
+      if (base) s += `<line x1="${base[0]}" y1="${-base[1]}" x2="${x}" y2="${-y}" stroke="#2f6fb3" stroke-width="${0.8 * k}" opacity=".5"/>`;
+    }
+    svg.innerHTML = s;
+  }
+  coteEntite(e, k) {
+    const fs = 11 * k;
+    const texte = (x, y, t) => `<text x="${x}" y="${-y}" font-size="${fs}" fill="#b5652d" text-anchor="middle" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="#fbfaf8" stroke-width="${3 * k}">${t}</text>`;
+    if (e.type === 'ligne') { const m = [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2]; return texte(m[0], m[1] + 8 * k, `${fmt(Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]))}`); }
+    if (e.type === 'cercle') return texte(e.cx, e.cy, `Ø${fmt(e.r * 2)}`);
+    if (e.type === 'arc') { const m = G.pointArc(e, e.a0 + G.balayage(e) / 2); return texte(m[0], m[1] + 8 * k, `R${fmt(e.r)}`); }
+    const b = G.boite(e);
+    let t = `${fmt(b.x1 - b.x0)} × ${fmt(b.y1 - b.y0)}`;
+    if (e.meta?.cintre) t += ` · cintré, développé ${e.meta.developpe}`;
+    return texte((b.x0 + b.x1) / 2, b.y1 + 10 * k, t);
+  }
+}
+return { ACCROCHAGES, COMMANDES, EditeurCAD };
+})();
+
+const __m_main = (() => {
+const { Visionneuse } = __m_render_visionneuse;
+const { schemaCaisson, TYPOLOGIES, SCHEMA_LIBRE, CONSTRUCTION } = __m_model_caisson;
+const { etapesPose, etapesAssemblage } = __m_model_montage;
+const { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } = __m_render_modeles3d;
+const { EditeurCAD, ACCROCHAGES, COMMANDES } = __m_cad_editeur;
+const { contoursFermes: contoursFermesCAD, contoursPourExtrusion: contoursPourExtrusionCAD, arcTroisPoints: arcTroisPointsCAD, epaissir: epaissirCAD } = __m_cad_geometrie;
+const { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, boiteModule, aimanter, genererModule } = __m_model_projet;
+const { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } = __m_model_debit;
+const { exporterExcel } = __m_export_excel;
+const { genererFeuille, FORMATS } = __m_plans_plans;
+const { MATERIAUX, MATERIAUX_ORIGINE, CHANTS, couleurApercu, appliquerBibliotheque } = __m_data_materiaux;
+const { REGLAGES_DEFAUT, piecesACalepiner, calepiner, svgPanneau } = __m_model_calepinage;
+const { CAMIONS_DEFAUT, REGLAGES_CHARGEMENT, colisDuProjet, charger, svgCamion } = __m_model_chargement;
+const { VueCamion } = __m_render_chargement3d;
+const { CATALOGUE } = __m_data_quincaillerie;
 
 const $ = (s) => document.querySelector(s);
 const SCHEMA = schemaCaisson(CATALOGUE);
@@ -4257,213 +5337,119 @@ function afficherChargement() {
   };
 }
 
-// ---------- Dessin (onglet) : esquisse 2D paramétrique → extrusion en panneau
-let dsOutil = 'select', dsSel = [], dsTemp = null, dsPoly = null, dsGlisse = null;
-const dsVue = { x: -100, y: -900, w: 1600, h: 1000 };
-const esq = () => projet.esquisse;
-const dsSvg = () => $('#ds-svg');
-const mmParPx = () => dsVue.w / Math.max(1, dsSvg().clientWidth);
-function dsPoint(e) {
-  const pt = dsSvg().createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
-  const p = pt.matrixTransform(dsSvg().getScreenCTM().inverse());
-  return [p.x, -p.y];
-}
-function dsAccroche([x, y]) {
-  const tol = 8 * mmParPx();
-  for (const f of esq().formes) for (const c of contours(f)) for (const [px, py] of c) if (Math.hypot(px - x, py - y) < tol) return [px, py];
-  const g = parseFloat($('#ds-grille').value) || 5;
-  return [Math.round(x / g) * g, Math.round(y / g) * g];
-}
-const dPath = (cs) => cs.map((c) => 'M' + c.map(([x, y]) => `${+x.toFixed(2)} ${+(-y).toFixed(2)}`).join(' L') + ' Z').join(' ');
-function dessinerEsquisse() {
-  const svg = dsSvg();
-  const r = svg.getBoundingClientRect();
-  if (r.width) dsVue.h = dsVue.w * (r.height / r.width);
-  svg.setAttribute('viewBox', `${dsVue.x} ${dsVue.y} ${dsVue.w} ${dsVue.h}`);
-  const k = mmParPx();
-  const pas = [10, 50, 100, 500, 1000].find((p) => p / k >= 12) || 1000;
-  const fs = 11 * k;
-  let s = `<defs><pattern id="ds-g" width="${pas}" height="${pas}" patternUnits="userSpaceOnUse"><path d="M ${pas} 0 L 0 0 0 ${pas}" fill="none" stroke="#e7e3dc" stroke-width="${k}"/></pattern>
-    <pattern id="ds-G" width="${pas * 10}" height="${pas * 10}" patternUnits="userSpaceOnUse"><rect width="${pas * 10}" height="${pas * 10}" fill="url(#ds-g)"/><path d="M ${pas * 10} 0 L 0 0 0 ${pas * 10}" fill="none" stroke="#d3cec5" stroke-width="${k}"/></pattern></defs>
-    <rect x="${dsVue.x}" y="${dsVue.y}" width="${dsVue.w}" height="${dsVue.h}" fill="url(#ds-G)"/>
-    <line x1="${dsVue.x}" y1="0" x2="${dsVue.x + dsVue.w}" y2="0" stroke="#b5652d" stroke-width="${k}" opacity=".5"/><line x1="0" y1="${dsVue.y}" x2="0" y2="${dsVue.y + dsVue.h}" stroke="#b5652d" stroke-width="${k}" opacity=".5"/>`;
-  for (const f of esq().formes) {
-    const on = dsSel.includes(f.id);
-    s += `<path data-id="${f.id}" d="${dPath(contours(f))}" fill="${on ? '#f3d2b8' : '#ece8e1'}" fill-opacity=".85" fill-rule="evenodd" stroke="${on ? '#b5652d' : '#24221f'}" stroke-width="${(on ? 2 : 1.3) * k}" style="cursor:move"/>`;
-    const b = boiteForme(f);
-    if (on || f.type !== 'poly') {
-      const lab = f.type === 'cercle' ? `Ø${Math.round(f.r * 2)}` : `${Math.round(b.x1 - b.x0)} × ${Math.round(b.y1 - b.y0)}`;
-      s += `<text x="${(b.x0 + b.x1) / 2}" y="${-b.y1 - 6 * k}" font-size="${fs}" text-anchor="middle" fill="${on ? '#b5652d' : '#6d685f'}" font-family="JetBrains Mono, monospace" pointer-events="none">${lab}</text>`;
-    }
+// ---------- Dessin (onglet) : éditeur précis façon Rhino → extrusion en panneau
+const CLE_REGLAGES_CAD = 'atelier-reglages-cad';
+const reglagesCAD = { osnap: { fin: true, milieu: true, centre: true, intersection: true, perpendiculaire: true, tangente: false, quadrant: true, proche: false, grille: true }, ortho: false, angleOrtho: 90, grille: 5, reperes: true };
+try { const r = JSON.parse(localStorage.getItem(CLE_REGLAGES_CAD) || '{}'); Object.assign(reglagesCAD, r, { osnap: { ...reglagesCAD.osnap, ...(r.osnap || {}) } }); } catch {}
+const sauverReglagesCAD = () => { try { localStorage.setItem(CLE_REGLAGES_CAD, JSON.stringify(reglagesCAD)); } catch {} };
+function migrerEsquisse() {
+  const e = projet.esquisse;
+  if (!e.entites) {
+    e.entites = (e.formes || []).map((f, i) => (f.type === 'poly' ? { id: 'E' + (i + 1), type: 'region', contours: f.contours } : { ...f, id: 'E' + (i + 1) }));
+    e.compteur = e.entites.length;
+    delete e.formes;
   }
-  if (dsTemp) s += `<path d="${dPath(contours(dsTemp))}" fill="#b5652d" fill-opacity=".12" stroke="#b5652d" stroke-width="${1.5 * k}" stroke-dasharray="${6 * k} ${4 * k}"/>`;
-  if (dsPoly?.length) {
-    s += `<polyline points="${dsPoly.map(([x, y]) => `${x},${-y}`).join(' ')}" fill="none" stroke="#b5652d" stroke-width="${1.5 * k}"/>`;
-    s += `<circle cx="${dsPoly[0][0]}" cy="${-dsPoly[0][1]}" r="${5 * k}" fill="#b5652d"/>`;
-  }
-  svg.innerHTML = s;
 }
-function panneauDessin() {
-  const sel = dsSel.map((id) => esq().formes.find((f) => f.id === id)).filter(Boolean);
-  const f = sel.length === 1 ? sel[0] : null;
-  const num = (k, l) => `<div><label>${l}</label><input type="number" data-fp="${k}" value="${Math.round(f[k] * 10) / 10}"></div>`;
-  const matOpts = matsChoisissables().map(([k, v]) => `<option value="${k}">${v.nom}</option>`).join('');
-  $('#panneau-dessin').innerHTML = `
-    <div class="carte"><h2>Sélection (${sel.length})</h2>
-      ${f && f.type === 'rect' ? `<div class="trio" style="grid-template-columns:repeat(2,1fr)">${num('x', 'X')}${num('y', 'Y')}${num('w', 'Largeur')}${num('h', 'Hauteur')}</div>` : ''}
-      ${f && f.type === 'cercle' ? `<div class="trio">${num('cx', 'Centre X')}${num('cy', 'Centre Y')}${num('r', 'Rayon')}</div>` : ''}
-      ${f && f.type === 'poly' ? `<div class="note">Contour libre (${f.contours.length} contour${f.contours.length > 1 ? 's' : ''}). Déplace-le à la souris.</div>` : ''}
-      ${!sel.length ? '<div class="note">Clique une forme pour la sélectionner (Maj+clic pour en ajouter). Molette : zoom · clic droit : déplacer la vue.</div>' : ''}
-      <div class="ligne-btn">
-        <button class="btn-mini" data-op="dupliquer" ${sel.length ? '' : 'disabled'}>⧉ Dupliquer</button>
-        <button class="btn-mini danger" data-op="supprimer" ${sel.length ? '' : 'disabled'}>✕ Supprimer</button>
-      </div>
-    </div>
-    <div class="carte"><h2>Opérations</h2>
-      <div class="champ"><label>Décaler (offset)</label><div style="display:flex;gap:6px"><input type="number" id="ds-dec" value="${sel.length ? 20 : 20}"><button class="btn-mini" data-op="decaler" ${sel.length ? '' : 'disabled'}>OK</button></div></div>
-      <div class="note" style="margin-bottom:6px">Positif : vers l’extérieur · négatif : vers l’intérieur.</div>
-      <div class="ligne-btn">
-        <button class="btn-mini" data-op="union" ${sel.length > 1 ? '' : 'disabled'}>∪ Union</button>
-        <button class="btn-mini" data-op="difference" ${sel.length > 1 ? '' : 'disabled'} title="La première forme sélectionnée moins les suivantes">− Différence</button>
-        <button class="btn-mini" data-op="intersection" ${sel.length > 1 ? '' : 'disabled'}>∩ Intersection</button>
-      </div>
-      <h2 style="margin-top:12px">Aligner sur la 1re sélectionnée</h2>
-      <div class="ligne-btn">${[['gauche', '⇤ Gauche'], ['centreH', '↔ Centre'], ['droite', '⇥ Droite'], ['haut', '⤒ Haut'], ['centreV', '↕ Milieu'], ['bas', '⤓ Bas']].map(([m, l]) => `<button class="btn-mini" data-al2="${m}" ${sel.length > 1 ? '' : 'disabled'}>${l}</button>`).join('')}</div>
-    </div>
-    <div class="carte"><h2>Extruder en panneau</h2>
-      <div class="champ"><label>Nom</label><input type="text" id="ex-nom" value="Panneau dessiné"></div>
-      <div class="champ"><label>Épaisseur</label><div class="unite"><input type="number" id="ex-ep" value="21"><span>mm</span></div></div>
-      <div class="champ"><label>Matériau</label><select id="ex-mat">${matOpts}</select></div>
-      <div class="champ"><label>Orientation</label><select id="ex-or"><option value="face">Debout, de face</option><option value="plat">À plat</option><option value="cote">Debout, de côté</option></select></div>
-      <button class="btn btn-plein" id="ex-go" ${sel.length ? '' : 'disabled'}>Extruder la sélection</button>
-      <div class="note" style="margin-top:6px">Le panneau rejoint le projet : 3D, fiche de débit, calepinage (au rectangle englobant), plans et chargement.</div>
-    </div>
-    <div class="ligne-btn"><button class="btn-mini danger" id="ds-tout">Effacer l’esquisse</button></div>`;
-  document.querySelectorAll('[data-fp]').forEach((i) => (i.onchange = () => { const v = parseFloat(i.value); if (!isNaN(v) && (i.dataset.fp !== 'r' || v > 0) && (!['w', 'h'].includes(i.dataset.fp) || v > 0)) f[i.dataset.fp] = v; majEsquisse(); }));
-  document.querySelectorAll('[data-op]').forEach((b) => (b.onclick = () => operation(b.dataset.op)));
-  document.querySelectorAll('[data-al2]').forEach((b) => (b.onclick = () => { aligner(sel, b.dataset.al2); majEsquisse(); }));
-  $('#ex-go').onclick = () => {
-    const ex = pourExtrusion(sel);
-    projet.compteur++;
-    const m = { id: 'M' + projet.compteur, typo: 'libre', params: { ...TYPOLOGIES.libre.defauts, nom: $('#ex-nom').value || 'Panneau dessiné', ep: parseFloat($('#ex-ep').value) || 21, materiau: $('#ex-mat').value, orientation: $('#ex-or').value, contours: ex.contours, L: ex.L, H: ex.H }, position: [0, 0, 0], surcharges: {} };
-    const droite = projet.modules.length ? Math.max(...projet.modules.map((x) => x.position[0] + (x.params.largeur || 0) / 2)) : 0;
-    m.position = [droite + 50 + ex.L / 2, 0, 200];
-    projet.modules.push(m);
-    sel.length && ($('#ds-aide').textContent = `${m.id} créé : ouvre l’onglet Modèle 3D pour le placer.`);
-    sel.forEach(() => {});
-    recalculer(false);
-  };
-  $('#ds-tout').onclick = () => { if (confirm('Effacer toutes les formes de l’esquisse ?')) { esq().formes = []; dsSel = []; majEsquisse(); } };
-}
-function majEsquisse() { sauver(); dessinerEsquisse(); panneauDessin(); }
-async function operation(op) {
-  const sel = dsSel.map((id) => esq().formes.find((f) => f.id === id)).filter(Boolean);
-  const nouv = (cs) => ({ id: 'F' + ++esq().compteur, type: 'poly', contours: cs });
-  if (op === 'supprimer') { esq().formes = esq().formes.filter((f) => !dsSel.includes(f.id)); dsSel = []; return majEsquisse(); }
-  if (op === 'dupliquer') {
-    const copies = sel.map((f) => { const c = JSON.parse(JSON.stringify(f)); c.id = 'F' + ++esq().compteur; deplacer(c, 20, -20); return c; });
-    esq().formes.push(...copies); dsSel = copies.map((c) => c.id); return majEsquisse();
-  }
-  let C;
-  try { C = await chargerClipper(); } catch (err) { return alert(err.message); }
-  if (op === 'decaler') {
-    const d = parseFloat($('#ds-dec').value) || 0;
-    const res = sel.map((f) => nouv(decaler(C, f, d))).filter((f) => f.contours.length);
-    esq().formes.push(...res); dsSel = res.map((f) => f.id);
-  } else {
-    const cs = booleen(C, sel, op);
-    esq().formes = esq().formes.filter((f) => !dsSel.includes(f.id));
-    if (cs.length) { const f = nouv(cs); esq().formes.push(f); dsSel = [f.id]; } else dsSel = [];
-  }
-  majEsquisse();
-}
-function choisirOutilDessin(o) {
-  dsOutil = o; dsPoly = null; dsTemp = null;
-  document.querySelectorAll('#ds-outils button').forEach((b) => b.classList.toggle('actif', b.dataset.o === o));
-  $('#ds-aide').textContent = { select: 'Clique une forme · glisse pour la déplacer', rect: 'Clique-glisse pour tracer un rectangle', cercle: 'Clique au centre puis glisse le rayon', poly: 'Clique les sommets · double-clic ou clic sur le 1er point pour fermer' }[o];
-  dessinerEsquisse();
-}
-document.querySelectorAll('#ds-outils button').forEach((b) => (b.onclick = () => choisirOutilDessin(b.dataset.o)));
-$('#ds-grille').onchange = () => dessinerEsquisse();
-{
-  const svg = dsSvg();
-  svg.addEventListener('contextmenu', (e) => e.preventDefault());
-  svg.addEventListener('pointerdown', (e) => {
-    if (e.button === 2 || e.button === 1) { dsGlisse = { pan: true, cx: e.clientX, cy: e.clientY, x: dsVue.x, y: dsVue.y }; return; }
-    const p = dsAccroche(dsPoint(e));
-    if (dsOutil === 'select') {
-      const id = e.target.dataset?.id;
-      if (id) {
-        if (e.shiftKey) dsSel = dsSel.includes(id) ? dsSel.filter((x) => x !== id) : [...dsSel, id];
-        else if (!dsSel.includes(id)) dsSel = [id];
-        dsGlisse = { deplacer: true, depart: p, dernier: p };
-      } else dsSel = [];
-      dessinerEsquisse(); panneauDessin();
-    } else if (dsOutil === 'rect') { dsGlisse = { depart: p }; dsTemp = { type: 'rect', x: p[0], y: p[1], w: 0, h: 0 }; }
-    else if (dsOutil === 'cercle') { dsGlisse = { depart: p }; dsTemp = { type: 'cercle', cx: p[0], cy: p[1], r: 0 }; }
-    else if (dsOutil === 'poly') {
-      dsPoly ||= [];
-      if (dsPoly.length >= 3 && Math.hypot(p[0] - dsPoly[0][0], p[1] - dsPoly[0][1]) < 8 * mmParPx()) return fermerPoly();
-      dsPoly.push(p); dessinerEsquisse();
-    }
+migrerEsquisse();
+let cad = null;
+const BARRE_CAD = [
+  ['Tracer', ['ligne', 'polyligne', 'arc', 'arccentre', 'cercle', 'rectangle', 'courbe', 'courbecp']],
+  ['Modifier', ['deplacer', 'copier', 'rotation', 'miroir', 'echelle', 'reseau', 'reseaupolaire']],
+  ['Courbes', ['decaler', 'conge', 'chanfrein', 'joindre', 'eclater', 'epaissir']],
+  ['Booléens', ['union', 'difference', 'intersection']],
+  ['', ['annuler', 'supprimer']],
+];
+function initCAD() {
+  if (cad) return;
+  $('#cad-barre').innerHTML = BARRE_CAD.map(([t, cs]) => `<div class="cad-groupe">${t ? `<span class="titre">${t}</span>` : ''}${cs.map((c) => `<button data-cmd="${c}" title="${COMMANDES[c][0]} (${COMMANDES[c][1]})">${COMMANDES[c][0]}</button>`).join('')}</div>`).join('')
+    + '<div class="cad-groupe" style="margin-left:auto"><button id="cad-ze" title="Zoom étendu (tout voir)">⤢ Tout voir</button></div>';
+  cad = new EditeurCAD({
+    svg: $('#ds-svg'), invite: $('#cad-invite'), saisie: $('#cad-saisie'), etat: projet.esquisse, reglages: reglagesCAD,
+    onChange: (quoi) => { if (quoi === 'reglages') { sauverReglagesCAD(); barreOsnap(); } else sauver(); },
+    onSelection: () => panneauDessin(),
+    onCoord: (t) => ($('#ds-coord').textContent = t),
   });
-  window.addEventListener('pointermove', (e) => {
-    if (onglet !== 'dessin') return;
-    const brut = dsPoint(e), p = dsAccroche(brut);
-    $('#ds-coord').textContent = `X ${Math.round(p[0])}  Y ${Math.round(p[1])}`;
-    if (!dsGlisse) return;
-    if (dsGlisse.pan) {
-      const k = mmParPx();
-      dsVue.x = dsGlisse.x - (e.clientX - dsGlisse.cx) * k; dsVue.y = dsGlisse.y - (e.clientY - dsGlisse.cy) * k;
-      return dessinerEsquisse();
-    }
-    if (dsGlisse.deplacer) {
-      const dx = p[0] - dsGlisse.dernier[0], dy = p[1] - dsGlisse.dernier[1];
-      if (dx || dy) { for (const f of esq().formes) if (dsSel.includes(f.id)) deplacer(f, dx, dy); dsGlisse.dernier = p; dessinerEsquisse(); }
-      return;
-    }
-    const [x0, y0] = dsGlisse.depart;
-    if (dsTemp?.type === 'rect') Object.assign(dsTemp, { x: Math.min(x0, p[0]), y: Math.min(y0, p[1]), w: Math.abs(p[0] - x0), h: Math.abs(p[1] - y0) });
-    if (dsTemp?.type === 'cercle') dsTemp.r = Math.hypot(p[0] - x0, p[1] - y0);
-    dessinerEsquisse();
-  });
-  window.addEventListener('pointerup', () => {
-    if (onglet !== 'dessin' || !dsGlisse) return;
-    if (dsTemp && ((dsTemp.type === 'rect' && dsTemp.w > 0 && dsTemp.h > 0) || (dsTemp.type === 'cercle' && dsTemp.r > 0))) {
-      const f = { ...dsTemp, id: 'F' + ++esq().compteur };
-      esq().formes.push(f); dsSel = [f.id];
-    }
-    const etaitDeplacement = dsGlisse.deplacer;
-    dsTemp = null; dsGlisse = null;
-    if (etaitDeplacement) sauver();
-    majEsquisse();
-  });
-  svg.addEventListener('dblclick', () => { if (dsOutil === 'poly') fermerPoly(); });
-  svg.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    const [x, y] = dsPoint(e);
-    const f = e.deltaY < 0 ? 0.85 : 1 / 0.85;
-    dsVue.x = x - (x - dsVue.x) * f; dsVue.y = -y - (-y - dsVue.y) * f; dsVue.w *= f;
-    dessinerEsquisse();
-  }, { passive: false });
-}
-function fermerPoly() {
-  if (dsPoly && dsPoly.length >= 3) {
-    let c = dsPoly;
-    let a = 0; for (let i = 0; i < c.length; i++) { const p = c[i], q = c[(i + 1) % c.length]; a += p[0] * q[1] - q[0] * p[1]; }
-    if (a < 0) c = [...c].reverse();
-    const f = { id: 'F' + ++esq().compteur, type: 'poly', contours: [c] };
-    esq().formes.push(f); dsSel = [f.id];
-  }
-  dsPoly = null; majEsquisse();
+  document.querySelectorAll('#cad-barre [data-cmd]').forEach((b) => (b.onclick = () => { cad.derniereCommande = b.dataset.cmd; cad.lancer(b.dataset.cmd); }));
+  $('#cad-ze').onclick = () => cad.zoomEtendu();
+  barreOsnap();
 }
 document.addEventListener('keydown', (e) => {
-  if (onglet !== 'dessin' || e.target.matches('input, select, textarea')) return;
-  const t = { v: 'select', r: 'rect', c: 'cercle', p: 'poly' }[e.key.toLowerCase()];
-  if (t && !e.ctrlKey) choisirOutilDessin(t);
-  if ((e.key === 'Delete' || e.key === 'Backspace') && dsSel.length) operation('supprimer');
-  if (e.key === 'Escape') { dsPoly = null; dsTemp = null; dessinerEsquisse(); }
+  if (onglet !== 'dessin' || !cad) return;
+  if (e.key === 'F8') return cad.clavier(e);
+  if (e.target.matches('input, select, textarea') && e.target.id !== 'cad-saisie') return;
+  if (e.target.id === 'cad-saisie' && !(e.ctrlKey && (e.key === 'z' || e.key === 'Z'))) return;
+  cad.clavier(e);
 });
+function barreOsnap() {
+  $('#cad-osnap').innerHTML = ACCROCHAGES.map(([k, l]) => `<label class="${reglagesCAD.osnap[k] ? 'on' : ''}"><input type="checkbox" data-os="${k}" ${reglagesCAD.osnap[k] ? 'checked' : ''}>${l}</label>`).join('')
+    + `<span class="sep2"></span><label class="${reglagesCAD.ortho ? 'on' : ''}" title="F8, ou maintenir Maj"><input type="checkbox" data-ortho>Ortho</label>`
+    + `<label class="${reglagesCAD.reperes ? 'on' : ''}" title="Repères d'alignement horizontaux et verticaux"><input type="checkbox" data-reperes>Repères</label>`
+    + `<span class="sep2"></span><span class="note">Grille <select id="cad-grille" style="width:auto;padding:1px 4px">${[1, 5, 10, 50, 100].map((g) => `<option ${g === reglagesCAD.grille ? 'selected' : ''}>${g}</option>`).join('')}</select> mm</span>`;
+  document.querySelectorAll('[data-os]').forEach((i) => (i.onchange = () => { reglagesCAD.osnap[i.dataset.os] = i.checked; sauverReglagesCAD(); barreOsnap(); }));
+  $('[data-ortho]').onchange = (e) => { reglagesCAD.ortho = e.target.checked; sauverReglagesCAD(); barreOsnap(); };
+  $('[data-reperes]').onchange = (e) => { reglagesCAD.reperes = e.target.checked; sauverReglagesCAD(); barreOsnap(); };
+  $('#cad-grille').onchange = (e) => { reglagesCAD.grille = +e.target.value; sauverReglagesCAD(); };
+}
+function panneauDessin() {
+  if (!cad) return;
+  const sel = cad.selectionnees();
+  const e = sel.length === 1 ? sel[0] : null;
+  const num = (cle, label, v, pas = 1) => `<div><label>${label}</label><input type="number" step="${pas}" data-ep="${cle}" value="${Math.round(v * 100) / 100}"></div>`;
+  let props = '';
+  if (e?.type === 'ligne') {
+    const L = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]), A = (Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]) * 180) / Math.PI;
+    props = `<div class="trio" style="grid-template-columns:repeat(2,1fr)">${num('ax', 'Début X', e.a[0])}${num('ay', 'Début Y', e.a[1])}${num('long', 'Longueur', L)}${num('angle', 'Angle (°)', A, 0.5)}</div>`;
+  } else if (e?.type === 'rect') props = `<div class="trio" style="grid-template-columns:repeat(2,1fr)">${num('x', 'X', e.x)}${num('y', 'Y', e.y)}${num('w', 'Largeur', e.w)}${num('h', 'Hauteur', e.h)}${num('rayon', 'Rayon des angles', e.rayon || 0)}</div>`;
+  else if (e?.type === 'cercle') props = `<div class="trio">${num('cx', 'Centre X', e.cx)}${num('cy', 'Centre Y', e.cy)}${num('r', 'Rayon', e.r)}</div>`;
+  else if (e?.type === 'arc') props = `<div class="trio">${num('acx', 'Centre X', e.c[0])}${num('acy', 'Centre Y', e.c[1])}${num('ar', 'Rayon', e.r)}</div><div class="note">Ouverture ${Math.round((Math.atan2(Math.sin(e.a1 - e.a0), Math.cos(e.a1 - e.a0)) * 180) / Math.PI)}° · déplace ses 3 poignées pour la modifier</div>`;
+  else if (e) props = `<div class="note">${{ poly: `Polyligne de ${e.pts?.length} sommets${e.ferme ? ', fermée' : ''}`, courbe: `Courbe ${e.mode === 'ctrl' ? 'à points de contrôle' : 'interpolée'} (${e.pts?.length} points)`, chemin: `Courbe jointe${e.ferme ? ', fermée' : ', ouverte'}`, region: `Contour fermé${e.contours?.length > 1 ? ` (${e.contours.length} contours)` : ''}` }[e.type] || e.type}${e.meta?.cintre ? `<br><b>Panneau cintré</b> : épaisseur ${e.meta.ep} mm, développé ${e.meta.developpe} mm` : ''}</div>`;
+  const fermes = sel.filter((x) => contoursFermesCAD(x).length);
+  const matOpts = matsChoisissables().map(([k, v]) => `<option value="${k}">${v.nom}</option>`).join('');
+  $('#panneau-dessin').innerHTML = `
+    <div class="carte"><h2>Sélection (${sel.length})</h2>${props || '<div class="note">Clique un objet, ou trace une fenêtre (de gauche à droite : objets entièrement dedans ; de droite à gauche : objets touchés). Maj ou Ctrl pour ajouter.</div>'}</div>
+    <div class="carte"><h2>Extruder en panneau</h2>
+      <div class="champ"><label>Nom</label><input type="text" id="ex-nom" value="${sel.some((x) => x.meta?.cintre) ? 'Panneau cintré' : 'Panneau dessiné'}"></div>
+      <div class="champ"><label>Le dessin est vu</label><select id="ex-or"><option value="face">de face (panneau debout)</option><option value="vertical" ${sel.some((x) => x.meta?.cintre) ? 'selected' : ''}>de dessus (extrusion en hauteur)</option><option value="plat">de dessus (panneau à plat)</option><option value="cote">de côté</option></select></div>
+      <div class="champ"><label id="ex-ep-lab">Épaisseur / hauteur</label><div class="unite"><input type="number" id="ex-ep" value="${sel.some((x) => x.meta?.cintre) ? 1100 : 21}"><span>mm</span></div></div>
+      <div class="champ"><label>Matériau</label><select id="ex-mat">${matOpts}</select></div>
+      <button class="btn btn-plein" id="ex-go" ${fermes.length ? '' : 'disabled'}>Extruder la sélection</button>
+      <div class="note" style="margin-top:6px">Sélectionne des contours fermés (un contour dans un autre = un trou). Banque d’accueil : trace la courbe de façade vue de dessus, « Épaissir » de 19 mm, puis extrusion en hauteur ; la fiche de débit donne le développé du panneau cintré.</div>
+    </div>
+    <div class="carte"><h2>Saisie au clavier</h2><div class="note" style="line-height:1.6">
+      <b>x;y</b> point absolu · <b>@dx;dy</b> relatif · <b>@d&lt;a</b> distance + angle · <b>600</b> distance dans la direction du curseur · <b>&lt;45</b> bloque l’angle<br>
+      Raccourcis : L ligne · PL polyligne · A arc · C cercle · R rectangle · CI courbe · O décaler · F congé · M déplacer · RO rotation · Entrée répète la dernière commande · Échap annule · Ctrl+Z · F8 ortho</div></div>`;
+  document.querySelectorAll('[data-ep]').forEach((i) => (i.onchange = () => {
+    const v = parseFloat(i.value); if (isNaN(v)) return;
+    cad.memoriser();
+    const k = i.dataset.ep;
+    if (e.type === 'ligne') {
+      if (k === 'ax' || k === 'ay') { const d = [e.b[0] - e.a[0], e.b[1] - e.a[1]]; e.a = k === 'ax' ? [v, e.a[1]] : [e.a[0], v]; e.b = [e.a[0] + d[0], e.a[1] + d[1]]; }
+      else { const L = k === 'long' ? v : Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]); const A = k === 'angle' ? (v * Math.PI) / 180 : Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]); e.b = [e.a[0] + L * Math.cos(A), e.a[1] + L * Math.sin(A)]; }
+    } else if (e.type === 'arc') { if (k === 'acx') e.c = [v, e.c[1]]; if (k === 'acy') e.c = [e.c[0], v]; if (k === 'ar') e.r = Math.max(0.1, v); }
+    else if ((k === 'w' || k === 'h' || k === 'r') && v <= 0) return;
+    else e[k] = v;
+    cad.valider();
+  }));
+  const majLab = () => ($('#ex-ep-lab').textContent = $('#ex-or').value === 'vertical' ? 'Hauteur d’extrusion' : 'Épaisseur');
+  $('#ex-or').onchange = majLab; majLab();
+  $('#ex-go').onclick = () => {
+    const cs = contoursPourExtrusionCAD(fermes);
+    const pts = cs.flat();
+    const x0 = Math.min(...pts.map((p) => p[0])), y0 = Math.min(...pts.map((p) => p[1]));
+    const L = Math.round(Math.max(...pts.map((p) => p[0])) - x0), H = Math.round(Math.max(...pts.map((p) => p[1])) - y0);
+    const contours = cs.map((c) => c.map(([x, y]) => [Math.round((x - x0) * 10) / 10, Math.round((y - y0) * 10) / 10]));
+    const or = $('#ex-or').value, valeur = parseFloat($('#ex-ep').value) || 21;
+    const cintre = fermes.length === 1 && fermes[0].meta?.cintre ? { developpe: fermes[0].meta.developpe, ep: fermes[0].meta.ep } : null;
+    projet.compteur++;
+    const m = { id: 'M' + projet.compteur, typo: 'libre', surcharges: {}, position: [0, 0, 0],
+      params: { ...TYPOLOGIES.libre.defauts, nom: $('#ex-nom').value || 'Panneau dessiné', ep: valeur, materiau: $('#ex-mat').value, orientation: or === 'vertical' ? 'plat' : or, vertical: or === 'vertical', cintre, contours, L, H } };
+    const droite = projet.modules.length ? Math.max(...projet.modules.map((x) => x.position[0] + (x.params.largeur || 0) / 2)) : 0;
+    m.position = [droite + 100 + L / 2, 0, or === 'face' || or === 'cote' ? 300 : H / 2 + 50];
+    projet.modules.push(m);
+    recalculer(false);
+    $('#cad-invite').textContent = `${m.id} « ${m.params.nom} » créé : ouvre l’onglet Modèle 3D pour le voir et le placer.`;
+  };
+}
 
 // ---------- Storyboard de montage (onglet)
 let imagesMontage = [];
@@ -4750,7 +5736,7 @@ function changerOnglet(o) {
   if (o === 'montage') afficherMontage();
   $('#vue-dessin').hidden = o !== 'dessin';
   $('#panneau-dessin').hidden = o !== 'dessin';
-  if (o === 'dessin') { setTimeout(() => { dessinerEsquisse(); panneauDessin(); choisirOutilDessin(dsOutil); }, 0); }
+  if (o === 'dessin') { initCAD(); setTimeout(() => { cad.dessiner(); panneauDessin(); if (!cad.vuAuMoinsUneFois) { cad.zoomEtendu(); cad.vuAuMoinsUneFois = true; } $('#cad-saisie').focus(); }, 0); }
   $('#vue-chargement').hidden = o !== 'chargement';
   $('#panneau-chargement').hidden = o !== 'chargement';
   if (o === 'calepinage') { panneauCalepinage(); afficherCalepinage(); }
@@ -4827,21 +5813,29 @@ if (q.has('montage')) setTimeout(() => {
   afficherMontage();
 }, 600);
 if (q.has('demodessin')) {
-  // Esquisse de démonstration : panneau claire-voie (rectangle moins des lumières oblongues)
-  esq().formes = [{ id: 'F1', type: 'rect', x: 0, y: 0, w: 900, h: 600 }];
-  esq().compteur = 1;
-  for (let i = 0; i < 5; i++) esq().formes.push({ id: 'F' + ++esq().compteur, type: 'rect', x: 110 + i * 150, y: 100, w: 80, h: 400 });
-  esq().formes.push({ id: 'F' + ++esq().compteur, type: 'cercle', cx: 450, cy: 560, r: 30 });
-  dsSel = esq().formes.map((f) => f.id);
+  // Démonstration : banque d'accueil courbe (façade cintrée épaissie de 19 mm + tablette)
+  initCAD();
+  const e = projet.esquisse;
+  e.entites = []; e.compteur = 0;
+  const arc = cad.ajouter(arcTroisPointsCAD([0, 0], [1000, -320], [2000, 0]));
+  const facade = cad.ajouter(epaissirCAD(arc, 19, 1));
+  const tablette = cad.ajouter(epaissirCAD(arc, 350, 1));
+  tablette.meta = null;
+  cad.sel = [facade.id];
   if (q.get('demodessin') === '2') {
-    operation('difference').then(() => {
-      const f = esq().formes[0];
-      const ex = pourExtrusion([f]);
+    const creer = (ent, nom, or, valeur, y, mat) => {
+      const cs = contoursPourExtrusionCAD([ent]); const pts = cs.flat();
+      const x0 = Math.min(...pts.map((p) => p[0])), y0 = Math.min(...pts.map((p) => p[1]));
+      const L = Math.round(Math.max(...pts.map((p) => p[0])) - x0), H = Math.round(Math.max(...pts.map((p) => p[1])) - y0);
       projet.compteur++;
-      projet.modules.push({ id: 'M' + projet.compteur, typo: 'libre', params: { ...TYPOLOGIES.libre.defauts, nom: 'Claire-voie', materiau: 'plaque-chene', contours: ex.contours, L: ex.L, H: ex.H }, position: [1700 + ex.L / 2, 0, 300], surcharges: {} });
-      vue.cadre = false;
-      recalculer(true);
-    });
+      projet.modules.push({ id: 'M' + projet.compteur, typo: 'libre', surcharges: {}, position: [1500, y, 1500],
+        params: { ...TYPOLOGIES.libre.defauts, nom, ep: valeur, materiau: mat, orientation: 'plat', vertical: or === 'vertical', cintre: ent.meta?.cintre ? { developpe: ent.meta.developpe, ep: ent.meta.ep } : null,
+          contours: cs.map((c) => c.map(([x, yy]) => [x - x0, yy - y0])), L, H } });
+    };
+    creer(facade, 'Façade cintrée', 'vertical', 1080, 0, 'mdf-laque-blanc');
+    creer(tablette, 'Tablette', 'plat', 30, 1080, 'strat-chene');
+    vue.cadre = false;
+    recalculer(true);
   }
 }
 if (q.has('portee')) optionsPlan.portee = q.get('portee');
@@ -4852,6 +5846,8 @@ if (q.get('test') === 'excel') exporterExcel({ lignes, quinc, cartouche: projet.
   .then((b) => ($('#aide').textContent = 'EXCEL OK ' + b.size + ' octets'))
   .catch((e) => ($('#aide').textContent = 'EXCEL ERREUR ' + e.message));
 window.addEventListener('error', (e) => { if (q.has('debug')) $('#aide').textContent = 'ERREUR ' + e.message; });
+return {  };
+})();
 </script>
 </body>
 </html>

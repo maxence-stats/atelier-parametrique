@@ -71,7 +71,7 @@ export const SCHEMA_LIBRE = [
   { groupe: 'Panneau dessiné', champs: [
     { cle: 'ep', label: 'Épaisseur', type: 'nombre', min: 3, max: 80, pas: 1, unite: 'mm' },
     { cle: 'materiau', label: 'Matériau', type: 'materiau' },
-    { cle: 'orientation', label: 'Orientation', type: 'choix', options: [['face', 'Debout, de face'], ['plat', 'À plat'], ['cote', 'Debout, de côté']] },
+    { cle: 'orientation', label: 'Orientation', type: 'choix', options: [['face', 'Debout, de face'], ['plat', 'À plat / extrudé en hauteur'], ['cote', 'Debout, de côté']] },
     { cle: 'chant', label: 'Chant périphérique', type: 'choix', options: [['', 'Aucun'], ['ABS1', 'ABS 1 mm'], ['ABS2', 'ABS 2 mm']] },
   ]},
 ];
@@ -85,13 +85,16 @@ export function genererLibre(p, nomMeuble) {
   const centre = [0, taille[1] / 2, 0];
   const ch = p.chant;
   const peri = Math.round(perimetre(p.contours));
+  // Panneau cintré (bande épaissie extrudée en hauteur) : la fiche de débit donne le développé
+  const cintre = p.vertical && p.cintre;
   return {
     nomMeuble, panneaux: [{
-      id: 'piece', nom: p.nom || 'Panneau dessiné', categorie: 'corps', materiau: p.materiau, ep,
-      longueur: L, largeur: H, fil: false, chants: { L1: ch, L2: ch, l1: ch, l2: ch },
-      usinages: [`Contour dessiné : découpe CN (${p.contours.length} contour${p.contours.length > 1 ? 's' : ''}, périmètre ${peri} mm)`],
+      id: 'piece', nom: p.nom || 'Panneau dessiné', categorie: 'corps', materiau: p.materiau, ep: cintre ? p.cintre.ep : ep,
+      longueur: cintre ? p.cintre.developpe : L, largeur: cintre ? ep : H, fil: !!cintre, chants: { L1: ch, L2: ch, l1: ch, l2: ch },
+      usinages: cintre ? [`Panneau cintré : développé ${p.cintre.developpe} mm, hauteur ${ep} mm (encombrement ${L} × ${H})`]
+        : [`Contour dessiné : découpe CN (${p.contours.length} contour${p.contours.length > 1 ? 's' : ''}, périmètre ${peri} mm)`],
       taille, centre, axeFil: o === 'cote' ? 'z' : 'x', eclate: [0, 0, 1],
-      forme: { contours: p.contours, L, H, orientation: o },
+      forme: { contours: p.contours, L, H, orientation: o, profondeur: ep },
     }],
     quinc: [], objets3d: [], yEtageres: [],
     encombrement: { largeur: taille[0], hauteur: taille[1], profondeur: taille[2], y0: 0, zArriere: -taille[2] / 2, zAvant: taille[2] / 2 },
