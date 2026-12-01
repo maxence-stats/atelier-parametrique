@@ -1,5 +1,6 @@
 import { Visionneuse } from './render/visionneuse.js';
 import { schemaCaisson, TYPOLOGIES, SCHEMA_LIBRE } from './model/caisson.js';
+import { etapesPose, etapesAssemblage } from './model/montage.js';
 import { chargerClipper, contours, boiteForme, booleen, decaler, aligner, deplacer, pourExtrusion } from './model/dessin.js';
 import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
@@ -24,6 +25,7 @@ function preparerProjet() {
   projet.reglagesCal = { ...REGLAGES_DEFAUT, ...(projet.reglagesCal || {}) };
   projet.chargement = { ...REGLAGES_CHARGEMENT, ...(projet.chargement || {}) };
   projet.esquisse ||= { formes: [], compteur: 0 };
+  projet.montage ||= { mode: 'pose', moduleId: null, etapes: [] };
   projet.camions = JSON.parse(JSON.stringify({ ...CAMIONS_DEFAUT, ...(projet.camions || {}) }));
   appliquerBibliotheque(projet.biblio);
 }
@@ -919,6 +921,111 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { dsPoly = null; dsTemp = null; dessinerEsquisse(); }
 });
 
+// ---------- Storyboard de montage (onglet)
+let imagesMontage = [];
+function proposerEtapes() {
+  const mt = projet.montage;
+  if (mt.mode === 'pose') mt.etapes = etapesPose(plat);
+  else {
+    const mp = plat.modules.find(({ module }) => module.id === mt.moduleId) || plat.modules.find(({ module }) => module.typo !== 'libre');
+    if (!mp) { mt.etapes = []; return; }
+    mt.moduleId = mp.module.id;
+    mt.etapes = etapesAssemblage(mp.module, mp.gen);
+  }
+  imagesMontage = [];
+  sauver();
+}
+function imageEtape(i) {
+  const mt = projet.montage;
+  const etat = { mc: new Set(vue.modulesCaches), ma: new Set(vue.masques), sel: vue.sel, q: vue.visibles.quincaillerie, c: vue.visibles.cotes,
+    cam: vue.camera.position.clone(), cib: vue.controls.target.clone(), ecl: vue.eclate };
+  vue.visibles.cotes = false; vue.eclate = 0;
+  let cadre = boite;
+  if (mt.mode === 'pose') {
+    const montres = new Set(mt.etapes.slice(0, i + 1).flatMap((e) => e.modules || []));
+    vue.modulesCaches = new Set(projet.modules.map((m) => m.id).filter((id) => !montres.has(id)));
+    vue.masques = new Set();
+    vue.sel = { moduleId: (mt.etapes[i].modules || [])[0] || null, pieceId: null };
+  } else {
+    const mp = plat.modules.find(({ module }) => module.id === mt.moduleId);
+    vue.modulesCaches = new Set(projet.modules.map((m) => m.id).filter((id) => id !== mt.moduleId));
+    const montrees = new Set(mt.etapes.slice(0, i + 1).flatMap((e) => e.pieces || []));
+    const apercu = mt.etapes[i].apercu;
+    vue.masques = apercu ? new Set() : new Set(mp.gen.panneaux.filter((p) => !montrees.has(p.id)).map((p) => `${mt.moduleId}/${p.id}`));
+    vue.visibles.quincaillerie = apercu || mt.etapes.slice(0, i + 1).some((e) => e.quinc);
+    if (apercu) vue.eclate = 0.7;
+    vue.sel = { moduleId: mt.moduleId, pieceId: (mt.etapes[i].pieces || [])[0] || null };
+    cadre = boiteModule(mp.module, mp.gen);
+  }
+  vue.appliquer();
+  vue.selectionner(vue.sel);
+  vue.cadreSel.visible = mt.mode === 'pose' && !!vue.sel.moduleId;
+  vue.pointDeVue('troisquarts', cadre);
+  vue.controls.update();
+  const url = vue.capture(900, 600);
+  // restauration de la vue de travail
+  vue.modulesCaches = etat.mc; vue.masques = etat.ma; vue.visibles.quincaillerie = etat.q; vue.visibles.cotes = etat.c; vue.eclate = etat.ecl;
+  vue.camera.position.copy(etat.cam); vue.controls.target.copy(etat.cib);
+  vue.appliquer(); vue.selectionner(etat.sel);
+  return url;
+}
+function afficherMontage() {
+  const mt = projet.montage;
+  if (!mt.etapes.length) proposerEtapes();
+  const nomEt = (e) => (e.modules ? e.modules.join(', ') : (e.pieces || []).join(', '));
+  $('#montage-page').innerHTML = `
+    <div class="fiche-entete"><div><div class="note">${projet.cartouche.projet} · ${mt.etapes.length} étapes</div><h1>Storyboard de montage</h1></div>
+      <div class="fiche-filtres">
+        <div class="segment" id="mt-mode"><button data-v="pose" class="${mt.mode === 'pose' ? 'actif' : ''}">Pose du projet</button><button data-v="assemblage" class="${mt.mode === 'assemblage' ? 'actif' : ''}">Assemblage d’un meuble</button></div>
+        ${mt.mode === 'assemblage' ? `<select id="mt-mod">${projet.modules.filter((m) => m.typo !== 'libre').map((m) => `<option value="${m.id}" ${mt.moduleId === m.id ? 'selected' : ''}>${m.id} · ${nomTypo(m)}</option>`).join('')}</select>` : ''}
+        <button class="btn" id="mt-prop">Proposer les étapes</button>
+        <button class="btn" id="mt-img">Générer les images</button>
+        <button class="btn btn-plein" id="mt-pdf">Imprimer / PDF</button>
+      </div></div>
+    ${mt.etapes.map((e, i) => `<div class="etape">
+      <div class="img">${imagesMontage[i] ? `<img src="${imagesMontage[i]}" alt="Étape ${i + 1}">` : 'Image à générer'}</div>
+      <div><div class="num">ÉTAPE ${i + 1} / ${mt.etapes.length}</div>
+        <input type="text" data-t="${i}" value="${e.titre.replace(/"/g, '&quot;')}">
+        <textarea data-x="${i}">${e.texte}</textarea>
+        <div class="pastilles">${nomEt(e).split(', ').filter(Boolean).map((x) => `<span class="badge gris">${x}</span>`).join('')}</div></div>
+      <div class="outils"><button class="btn-mini" data-h="${i}" title="Monter">↑</button><button class="btn-mini" data-b="${i}" title="Descendre">↓</button><button class="btn-mini danger" data-s="${i}" title="Supprimer">✕</button></div>
+    </div>`).join('')}
+    <div class="ligne-btn"><button class="btn-mini" id="mt-ajout">+ Ajouter une étape (meuble sélectionné dans la 3D)</button></div>`;
+  document.querySelectorAll('#mt-mode button').forEach((b) => (b.onclick = () => { mt.mode = b.dataset.v; mt.etapes = []; afficherMontage(); }));
+  $('#mt-mod')?.addEventListener('change', (e) => { mt.moduleId = e.target.value; proposerEtapes(); afficherMontage(); });
+  $('#mt-prop').onclick = () => { proposerEtapes(); afficherMontage(); };
+  $('#mt-img').onclick = () => { imagesMontage = mt.etapes.map((_, i) => imageEtape(i)); afficherMontage(); };
+  $('#mt-pdf').onclick = () => imprimerMontage();
+  document.querySelectorAll('[data-t]').forEach((i) => (i.oninput = () => { mt.etapes[+i.dataset.t].titre = i.value; sauver(); }));
+  document.querySelectorAll('[data-x]').forEach((i) => (i.oninput = () => { mt.etapes[+i.dataset.x].texte = i.value; sauver(); }));
+  const echanger = (a, b) => { if (b < 0 || b >= mt.etapes.length) return; [mt.etapes[a], mt.etapes[b]] = [mt.etapes[b], mt.etapes[a]]; [imagesMontage[a], imagesMontage[b]] = [imagesMontage[b], imagesMontage[a]]; sauver(); afficherMontage(); };
+  document.querySelectorAll('[data-h]').forEach((b) => (b.onclick = () => echanger(+b.dataset.h, +b.dataset.h - 1)));
+  document.querySelectorAll('[data-b]').forEach((b) => (b.onclick = () => echanger(+b.dataset.b, +b.dataset.b + 1)));
+  document.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { mt.etapes.splice(+b.dataset.s, 1); imagesMontage.splice(+b.dataset.s, 1); sauver(); afficherMontage(); }));
+  $('#mt-ajout').onclick = () => {
+    mt.etapes.push(mt.mode === 'pose' ? { titre: 'Nouvelle étape', modules: sel.moduleId ? [sel.moduleId] : [], texte: '' } : { titre: 'Nouvelle étape', pieces: sel.pieceId ? [sel.pieceId] : [], texte: '' });
+    sauver(); afficherMontage();
+  };
+}
+function imprimerMontage() {
+  const mt = projet.montage;
+  if (imagesMontage.length !== mt.etapes.length || imagesMontage.some((x) => !x)) imagesMontage = mt.etapes.map((_, i) => imageEtape(i));
+  const titre = mt.mode === 'pose' ? 'Notice de pose' : `Notice d’assemblage — ${mt.moduleId}`;
+  const pages = [];
+  for (let i = 0; i < mt.etapes.length; i += 2) pages.push(mt.etapes.slice(i, i + 2).map((e, j) => [e, i + j]));
+  $('#style-page').textContent = '@page { size: A4 landscape; margin: 12mm }';
+  $('#impression').innerHTML = `<div style="font-family:Inter,Arial,sans-serif;color:#24221f">${pages.map((p, n) => `<div style="page-break-after:always;height:180mm;display:flex;flex-direction:column">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #24221f;padding-bottom:4px;margin-bottom:8px">
+      <div style="font-size:16pt;font-weight:700">${titre}</div><div style="font-size:9pt">${projet.cartouche.projet} · ${projet.cartouche.client || ''} · page ${n + 1}/${pages.length} · <span style="font-family:Caveat,cursive;font-size:13pt">${projet.cartouche.signature || ''}</span></div></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10mm;flex:1">${p.map(([e, i]) => `<div>
+      <img src="${imagesMontage[i]}" style="width:100%;border:1px solid #d8d4cd;border-radius:3mm">
+      <div style="font-size:10pt;color:#b5652d;font-weight:700;margin-top:3mm">ÉTAPE ${i + 1}</div>
+      <div style="font-size:13pt;font-weight:700;margin:1mm 0 2mm">${e.titre}</div>
+      <div style="font-size:10.5pt;line-height:1.45">${e.texte}</div></div>`).join('')}</div></div>`).join('')}</div>`;
+  afficherMontage();
+  setTimeout(() => window.print(), 150);
+}
+
 // ---------- Bibliothèque de matériaux (onglet)
 function afficherMateriaux() {
   const lignesMat = Object.entries(MATERIAUX);
@@ -981,6 +1088,8 @@ function changerOnglet(o) {
   $('#inspecteur').hidden = o !== '3d';
   $('#panneau-plans').hidden = o !== 'plans';
   $('#panneau-calepinage').hidden = o !== 'calepinage';
+  $('#vue-montage').hidden = o !== 'montage';
+  if (o === 'montage') afficherMontage();
   $('#vue-dessin').hidden = o !== 'dessin';
   $('#panneau-dessin').hidden = o !== 'dessin';
   if (o === 'dessin') { setTimeout(() => { dessinerEsquisse(); panneauDessin(); choisirOutilDessin(dsOutil); }, 0); }
@@ -989,7 +1098,7 @@ function changerOnglet(o) {
   if (o === 'calepinage') { panneauCalepinage(); afficherCalepinage(); }
   if (o === 'chargement') { panneauChargement(); afficherChargement(); }
   if (o === 'materiaux') afficherMateriaux();
-  $('#espace').classList.toggle('sans-panneau', o === 'fiche' || o === 'materiaux');
+  $('#espace').classList.toggle('sans-panneau', ['fiche', 'materiaux', 'montage'].includes(o));
   $('#btn-deplacer').disabled = $('#btn-hd').disabled = o !== '3d';
   if (o !== 'plans' && outil) choisirOutil(null);
   if (o === 'plans') {
@@ -1031,6 +1140,14 @@ if (q.has('mode')) document.querySelector(`#modes [data-mode="${q.get('mode')}"]
 if (q.has('hd')) $('#btn-hd').click();
 if (q.has('amb')) { $('#vue-amb').value = q.get('amb'); $('#vue-amb').onchange({ target: $('#vue-amb') }); }
 if (q.has('pdv')) vue.pointDeVue(q.get('pdv'), boite);
+if (q.has('montage')) setTimeout(() => {
+  changerOnglet('montage');
+  projet.montage.mode = q.get('montage') === 'assemblage' ? 'assemblage' : 'pose';
+  projet.montage.moduleId = 'M3';
+  proposerEtapes();
+  imagesMontage = projet.montage.etapes.map((_, i) => imageEtape(i));
+  afficherMontage();
+}, 600);
 if (q.has('demodessin')) {
   // Esquisse de démonstration : panneau claire-voie (rectangle moins des lumières oblongues)
   esq().formes = [{ id: 'F1', type: 'rect', x: 0, y: 0, w: 900, h: 600 }];

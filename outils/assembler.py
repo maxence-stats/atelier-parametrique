@@ -17,6 +17,7 @@ ORDRE = [
     "src/model/calepinage.js",
     "src/model/chargement.js",
     "src/model/dessin.js",
+    "src/model/montage.js",
     "src/export/excel.js",
     "src/plans/plans.js",
     "src/render/materiaux3d.js",
