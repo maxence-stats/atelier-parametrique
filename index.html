@@ -47,6 +47,8 @@
       <button class="onglet actif" data-onglet="3d">Modèle 3D</button>
       <button class="onglet" data-onglet="plans">Plans</button>
       <button class="onglet" data-onglet="fiche">Fiche de débit</button>
+      <button class="onglet" data-onglet="calepinage">Calepinage</button>
+      <button class="onglet" data-onglet="materiaux">Matériaux</button>
     </div>
     <div class="actions">
       <button id="btn-deplacer" class="btn" title="Déplacer le meuble sélectionné avec les flèches (aimantation aux voisins)">✥ Déplacer</button>
@@ -58,6 +60,7 @@
     <aside class="panneau-gauche" id="panneau">
       <div id="inspecteur"></div>
       <div id="panneau-plans" hidden></div>
+      <div id="panneau-calepinage" hidden></div>
     </aside>
     <button id="replier" class="replier" title="Replier le panneau">‹</button>
 
@@ -91,6 +94,12 @@
 
     <section class="vue vue-fiche" id="vue-fiche" hidden>
       <div id="fiche-page"></div>
+    </section>
+    <section class="vue vue-fiche" id="vue-calepinage" hidden>
+      <div id="calepinage-page" class="page-large"></div>
+    </section>
+    <section class="vue vue-fiche" id="vue-materiaux" hidden>
+      <div id="materiaux-page" class="page-large"></div>
     </section>
   </main>
   <input type="file" id="fichier" accept=".json" hidden>

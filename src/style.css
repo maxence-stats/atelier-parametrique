@@ -179,6 +179,19 @@ table.fiche td.n { font-family: var(--mono); text-align: right; white-space: now
 table.fiche th.n { text-align: right; }
 table.fiche .us { color: var(--texte-2); font-size: 11px; }
 
+.page-large { max-width: 1300px; margin: 0 auto; padding: 24px; }
+.feuille-cal { background: white; border: 1px solid var(--ligne); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; display: inline-block; margin-right: 12px; vertical-align: top; }
+.feuille-cal .tete { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; margin-bottom: 6px; }
+.feuille-cal .tete b { font-size: 13px; }
+.feuille-cal svg { display: block; max-width: 100%; height: auto; }
+.badge { display: inline-block; font-size: 10.5px; padding: 1px 6px; border-radius: 10px; background: var(--accent-doux); color: var(--accent); font-weight: 600; }
+.badge.gris { background: #ebe8e3; color: var(--texte-2); }
+table.edit input, table.edit select { padding: 4px 6px; font-size: 12px; }
+table.edit input[type=number] { width: 80px; }
+table.edit td { vertical-align: middle; }
+.ajout-mat { display: grid; grid-template-columns: 2fr 1.3fr 90px 90px 90px 90px auto auto; gap: 8px; align-items: end; padding: 12px 14px; }
+.ajout-mat label { font-size: 11px; color: var(--texte-2); display: block; }
+
 @media print {
   body { background: white; display: block; }
   .barre, .espace { display: none !important; }

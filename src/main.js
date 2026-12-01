@@ -4,7 +4,8 @@ import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
 import { exporterExcel } from './export/excel.js';
 import { genererFeuille, FORMATS } from './plans/plans.js';
-import { MATERIAUX, CHANTS, couleurApercu } from './data/materiaux.js';
+import { MATERIAUX, MATERIAUX_ORIGINE, CHANTS, couleurApercu, appliquerBibliotheque } from './data/materiaux.js';
+import { REGLAGES_DEFAUT, piecesACalepiner, calepiner, svgPanneau } from './model/calepinage.js';
 import { CATALOGUE } from './data/quincaillerie.js';
 
 const $ = (s) => document.querySelector(s);
@@ -14,7 +15,15 @@ const CLE = 'atelier-projet-v2';
 let projet;
 try { projet = JSON.parse(localStorage.getItem(CLE)); } catch { projet = null; }
 if (!projet || !projet.modules) { projet = nouveauProjet(); ajouterModule(projet, 'caisson-bas'); }
-projet.cotesManuelles ||= {};
+function preparerProjet() {
+  projet.cotesManuelles ||= {};
+  projet.biblio ||= {};
+  projet.stockChutes ||= [];
+  projet.reglagesCal = { ...REGLAGES_DEFAUT, ...(projet.reglagesCal || {}) };
+  appliquerBibliotheque(projet.biblio);
+}
+preparerProjet();
+const matsChoisissables = () => Object.entries(MATERIAUX).filter(([, v]) => !v.feuille);
 let sel = { moduleId: projet.modules[0]?.id || null, pieceId: null };
 let plat, lignes, quinc, boite, onglet = '3d';
 const optionsPlan = { portee: 'projet', format: 'A3', orientation: 'paysage', facades: true, echelle: 0, nomenclature: true };
@@ -44,6 +53,8 @@ function recalculer(inspecteur = true) {
   afficherResume();
   if (onglet === 'plans') dessinerPlan();
   if (onglet === 'fiche') afficherFiche();
+  if (onglet === 'calepinage') afficherCalepinage();
+  if (onglet === 'materiaux') afficherMateriaux();
   sauver();
 }
 
@@ -168,7 +179,7 @@ function champ(m, c) {
     input = `<div class="unite"><input type="number" min="${c.min}" max="${c.max}" step="${c.pas}" value="${p[c.cle]}"><span>${c.unite}</span></div>`;
   } else if (c.type === 'materiau') {
     const fams = {};
-    for (const [k, v] of Object.entries(MATERIAUX)) (fams[v.famille] ||= []).push([k, v.nom]);
+    for (const [k, v] of matsChoisissables()) (fams[v.famille] ||= []).push([k, v.nom]);
     input = `<select>${Object.entries(fams).map(([f, l]) => `<optgroup label="${f}">${l.map(([k, n]) => `<option value="${k}" ${p[c.cle] === k ? 'selected' : ''}>${n}</option>`).join('')}</optgroup>`).join('')}</select>`;
   } else {
     input = `<select>${c.options.map(([v, t]) => `<option value="${v}" ${p[c.cle] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
@@ -192,7 +203,7 @@ function cartePiece(m, pan) {
   const d = document.createElement('div');
   d.className = 'carte piece';
   const fams = {};
-  for (const [k, v] of Object.entries(MATERIAUX)) (fams[v.famille] ||= []).push(k);
+  for (const [k, v] of matsChoisissables()) (fams[v.famille] ||= []).push(k);
   d.innerHTML = `
     <div class="carte-titre"><b>${pan.nom}</b><span class="note">${m.id}</span></div>
     <div class="note">${pan.longueur} × ${pan.largeur} × ${pan.ep} mm · fil ${pan.fil ? 'imposé (sens longueur)' : 'libre'}<br>${MATERIAUX[pan.materiau].nom}</div>
@@ -297,7 +308,7 @@ const ACTIONS = {
   ouvrir: () => $('#fichier').click(),
   nouveau: () => {
     if (!confirm('Nouveau projet ? Le projet actuel sera remplacé (pense à l’enregistrer).')) return;
-    projet = nouveauProjet(); projet.cotesManuelles = {}; ajouterModule(projet, 'caisson-bas');
+    projet = nouveauProjet(); preparerProjet(); ajouterModule(projet, 'caisson-bas');
     vue.cadre = false;
     choisir({ moduleId: projet.modules[0].id, pieceId: null });
   },
@@ -309,7 +320,7 @@ $('#fichier').onchange = async (e) => {
   try {
     const p = JSON.parse(await f.text());
     if (!p.modules) throw new Error('Fichier de projet invalide');
-    projet = p; projet.cotesManuelles ||= {}; vue.cadre = false;
+    projet = p; preparerProjet(); vue.cadre = false;
     choisir({ moduleId: projet.modules[0]?.id || null, pieceId: null });
   } catch (err) { alert(err.message); }
   e.target.value = '';
@@ -560,15 +571,137 @@ function afficherFiche() {
   $('#ff-csv').onclick = () => { const { ls: a, qs: b } = filtrer(filtreFiche); telecharger(exportCSV(a, b), `fiche-debit-${nomBase()}.csv`, 'text/csv;charset=utf-8'); };
 }
 
+// ---------- Calepinage (onglet)
+function panneauCalepinage() {
+  const r = projet.reglagesCal;
+  const num = (k, l, u = 'mm') => `<div class="champ"><label>${l}</label><div class="unite"><input type="number" data-r="${k}" value="${r[k]}" min="0"><span>${u}</span></div></div>`;
+  const stock = projet.stockChutes;
+  $('#panneau-calepinage').innerHTML = `
+    <div class="carte"><h2>Réglages de découpe</h2>
+      ${num('trait', 'Trait de scie')}${num('delignage', 'Délignage (par rive)')}
+      ${num('chuteMinL', 'Chute gardée : long. mini')}${num('chuteMinl', 'Chute gardée : larg. mini')}
+      ${num('surcoteHPL', 'Surcote feuilles HPL')}
+      <label class="champ-case"><input type="checkbox" data-c="respecterFil" ${r.respecterFil ? 'checked' : ''}> Respecter le sens du fil</label>
+      <label class="champ-case"><input type="checkbox" data-c="utiliserStock" ${r.utiliserStock ? 'checked' : ''}> Utiliser d’abord le stock de chutes</label>
+      <div class="note">Coupes guillotine (scie à panneaux / sectionneuse). Les pièces sont débitées à la cote de débit (cote finie moins les chants).</div>
+    </div>
+    <div class="carte"><h2>Stock de chutes (${stock.reduce((s, c) => s + c.qte, 0)})</h2>
+      ${stock.length ? `<table class="fiche"><tbody>${stock.map((c, i) => `<tr><td>${MATERIAUX[c.materiauId]?.nom || c.materiauId} ${c.ep}</td><td class="n">${c.L}×${c.l}</td><td class="n"><input type="number" min="0" value="${c.qte}" data-sq="${i}" style="width:52px"></td><td><button class="btn-mini danger" data-sd="${i}">✕</button></td></tr>`).join('')}</tbody></table>` : '<div class="note">Vide. Après un calepinage, « Ranger les chutes au stock » les ajoute ici.</div>'}
+      <div class="ligne-btn">${stock.length ? '<button class="btn-mini" id="st-vider">Vider le stock</button>' : ''}</div>
+    </div>`;
+  document.querySelectorAll('[data-r]').forEach((i) => (i.onchange = () => { r[i.dataset.r] = Math.max(0, parseFloat(i.value) || 0); sauver(); afficherCalepinage(); }));
+  document.querySelectorAll('[data-c]').forEach((i) => (i.onchange = () => { r[i.dataset.c] = i.checked; sauver(); afficherCalepinage(); }));
+  document.querySelectorAll('[data-sq]').forEach((i) => (i.onchange = () => { stock[+i.dataset.sq].qte = Math.max(0, parseInt(i.value) || 0); projet.stockChutes = stock.filter((c) => c.qte > 0); sauver(); panneauCalepinage(); afficherCalepinage(); }));
+  document.querySelectorAll('[data-sd]').forEach((b) => (b.onclick = () => { stock.splice(+b.dataset.sd, 1); sauver(); panneauCalepinage(); afficherCalepinage(); }));
+  $('#st-vider')?.addEventListener('click', () => { if (confirm('Vider tout le stock de chutes ?')) { projet.stockChutes = []; sauver(); panneauCalepinage(); afficherCalepinage(); } });
+}
+let resultatsCal = [];
+function afficherCalepinage() {
+  const r = projet.reglagesCal;
+  const { ls } = filtrer(filtreFiche);
+  resultatsCal = piecesACalepiner(ls, r).map((g) => calepiner(g, r, projet.stockChutes));
+  const neufs = resultatsCal.reduce((s, g) => s + g.nbPanneaux, 0);
+  const rendGlobal = (() => { const b = resultatsCal.flatMap((g) => g.bacs); const t = b.reduce((s, x) => s + x.surface, 0); return t ? b.reduce((s, x) => s + x.surfacePieces, 0) / t : 0; })();
+  const chutes = resultatsCal.reduce((s, g) => s + g.chutesReutilisables.length, 0);
+  $('#calepinage-page').innerHTML = `
+    <div class="fiche-entete">
+      <div><div class="note">${projet.cartouche.projet} · trait ${r.trait} mm · délignage ${r.delignage} mm</div><h1>Calepinage</h1></div>
+      <div class="fiche-filtres">
+        <select id="cal-mod"><option value="">Tous les meubles</option>${projet.modules.map((m) => `<option value="${m.id}" ${filtreFiche.module === m.id ? 'selected' : ''}>${m.id} · ${nomTypo(m)}</option>`).join('')}</select>
+        <button class="btn" id="cal-stock" ${chutes ? '' : 'disabled'}>Ranger les ${chutes} chutes au stock</button>
+        <button class="btn btn-plein" id="cal-imprimer">Imprimer les plans de découpe</button>
+      </div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><span>Panneaux / feuilles neufs</span><b>${neufs}</b></div>
+      <div class="kpi"><span>Rendement matière</span><b>${Math.round(rendGlobal * 100)} %</b></div>
+      <div class="kpi"><span>Chutes réutilisées</span><b>${resultatsCal.reduce((s, g) => s + g.nbChutesUtilisees, 0)}</b></div>
+      <div class="kpi"><span>Chutes à garder</span><b>${chutes}</b></div>
+    </div>
+    ${resultatsCal.map((g) => `<div class="groupe-mat"><h3><span>${g.nom} — ${g.ep} mm ${g.type === 'feuille' ? '<span class="badge">feuilles HPL</span>' : ''} ${g.fil ? '<span class="badge gris">fil</span>' : ''}</span>
+      <small>${g.nbPanneaux} × ${g.format[0]}×${g.format[1]}${g.nbChutesUtilisees ? ` + ${g.nbChutesUtilisees} chute(s)` : ''} · rendement ${Math.round(g.rendement * 100)} % · ${g.pieces.length} pièces</small></h3>
+      <div style="padding:12px">${g.horsFormat.length ? `<div class="note" style="color:#b33">Hors format : ${g.horsFormat.map((p) => `${p.rep} ${p.L}×${p.l}`).join(', ')}</div>` : ''}
+      ${g.bacs.map((b, i) => `<div class="feuille-cal"><div class="tete"><b>${b.chute ? 'Chute du stock' : `Panneau ${i + 1 - g.nbChutesUtilisees}`} · ${b.L}×${b.l}</b><span>${Math.round((b.surfacePieces / b.surface) * 100)} % · ${b.pieces.length} pièces</span></div>${svgPanneau(b, r, Math.min(560, 0.2 * b.L + 120))}</div>`).join('')}</div></div>`).join('') || '<div class="note">Aucune pièce.</div>'}`;
+  $('#cal-mod').onchange = (e) => { filtreFiche.module = e.target.value; afficherCalepinage(); };
+  $('#cal-stock').onclick = () => {
+    for (const g of resultatsCal) for (const c of g.chutesReutilisables) {
+      const ex = projet.stockChutes.find((s) => s.materiauId === g.materiauId && s.ep === g.ep && s.L === c.L && s.l === c.l);
+      if (ex) ex.qte++; else projet.stockChutes.push({ id: Date.now() + Math.random(), materiauId: g.materiauId, ep: g.ep, L: c.L, l: c.l, qte: 1 });
+    }
+    sauver(); panneauCalepinage(); afficherCalepinage();
+  };
+  $('#cal-imprimer').onclick = () => {
+    $('#style-page').textContent = '@page { size: A4 landscape; margin: 10mm }';
+    $('#impression').innerHTML = `<div style="font-family:Arial">${resultatsCal.map((g) => g.bacs.map((b, i) => `<div style="page-break-after:always"><h3 style="margin:0 0 6px">${projet.cartouche.projet} — ${g.nom} ${g.ep} mm — ${b.chute ? 'chute' : 'panneau ' + (i + 1 - g.nbChutesUtilisees)} (${b.L}×${b.l}) · trait ${r.trait} mm</h3>${svgPanneau(b, r, 1000)}</div>`).join('')).join('')}</div>`;
+    setTimeout(() => window.print(), 100);
+  };
+}
+
+// ---------- Bibliothèque de matériaux (onglet)
+function afficherMateriaux() {
+  const lignesMat = Object.entries(MATERIAUX);
+  $('#materiaux-page').innerHTML = `
+    <div class="fiche-entete"><div><div class="note">Les valeurs sont enregistrées avec le projet et servent au poids, à la fiche de débit et au calepinage.</div><h1>Bibliothèque de matériaux</h1></div>
+      <div class="fiche-filtres"><button class="btn" id="mat-reset">Revenir aux valeurs par défaut</button></div></div>
+    <div class="groupe-mat"><h3><span>Matériaux</span><small>${lignesMat.length}</small></h3>
+    <table class="fiche edit"><thead><tr><th></th><th>Nom</th><th>Famille</th><th class="n">Masse vol. kg/m³</th><th class="n">Format brut L × l (mm)</th><th>Fil</th><th>Double calepinage</th></tr></thead><tbody>
+    ${lignesMat.map(([k, m]) => `<tr><td><span class="pastille-mat" style="display:inline-block;width:16px;height:16px;border-radius:3px;background:${couleurApercu(k)};box-shadow:0 0 0 1px var(--ligne)"></span></td>
+      <td>${m.nom}${projet.biblio[k] ? ' <span class="badge">modifié</span>' : ''}</td><td>${m.famille}</td>
+      <td class="n"><input type="number" data-k="${k}" data-champ="densite" value="${m.densite}" step="10"></td>
+      <td class="n"><input type="number" data-k="${k}" data-champ="f0" value="${m.format[0]}" step="10"> × <input type="number" data-k="${k}" data-champ="f1" value="${m.format[1]}" step="10"></td>
+      <td><input type="checkbox" data-k="${k}" data-champ="fil" ${m.fil ? 'checked' : ''}></td>
+      <td class="us">${m.parement ? `+ ${m.parement.faces} feuille(s) ${MATERIAUX[m.parement.feuille]?.nom || ''}` : m.feuille ? 'feuille de parement' : ''}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="groupe-mat"><h3><span>Ajouter un matériau</span></h3>
+      <div class="ajout-mat">
+        <div><label>Nom</label><input type="text" id="nm-nom" placeholder="ex. Mélaminé lin"></div>
+        <div><label>Famille</label><select id="nm-fam">${[...new Set(Object.values(MATERIAUX).map((m) => m.famille))].map((f) => `<option>${f}</option>`).join('')}</select></div>
+        <div><label>Couleur</label><input type="color" id="nm-coul" value="#d9d2c5" style="width:100%;height:32px"></div>
+        <div><label>kg/m³</label><input type="number" id="nm-dens" value="650"></div>
+        <div><label>Format L</label><input type="number" id="nm-L" value="2800"></div>
+        <div><label>Format l</label><input type="number" id="nm-l" value="2070"></div>
+        <label class="champ-case" style="margin:0 0 6px"><input type="checkbox" id="nm-fil"> fil</label>
+        <button class="btn btn-plein" id="nm-ajout">Ajouter</button>
+      </div></div>
+    <div class="note">Valeurs par défaut indicatives, à confirmer avec la fiche technique de ton fournisseur. Sources : voir docs/materiaux.md.</div>`;
+  document.querySelectorAll('[data-k]').forEach((i) => (i.onchange = () => {
+    const k = i.dataset.k, c = i.dataset.champ, m = MATERIAUX[k];
+    const b = (projet.biblio[k] ||= {});
+    if (c === 'densite') b.densite = parseFloat(i.value) || m.densite;
+    if (c === 'f0' || c === 'f1') { b.format = [...(b.format || m.format)]; b.format[c === 'f0' ? 0 : 1] = parseFloat(i.value) || m.format[c === 'f0' ? 0 : 1]; }
+    if (c === 'fil') b.fil = i.checked;
+    appliquerBibliotheque(projet.biblio);
+    recalculer(true);
+  }));
+  $('#mat-reset').onclick = () => {
+    if (!confirm('Revenir aux valeurs par défaut ? Les matériaux ajoutés seront supprimés.')) return;
+    projet.biblio = {}; appliquerBibliotheque({}); recalculer(true);
+  };
+  $('#nm-ajout').onclick = () => {
+    const nom = $('#nm-nom').value.trim();
+    if (!nom) return alert('Donne un nom au matériau.');
+    const id = 'perso-' + nom.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + Date.now().toString(36);
+    projet.biblio[id] = { famille: $('#nm-fam').value, nom, densite: parseFloat($('#nm-dens').value) || 650, aspect: 'melamine', couleur: $('#nm-coul').value,
+      format: [parseFloat($('#nm-L').value) || 2800, parseFloat($('#nm-l').value) || 2070], fil: $('#nm-fil').checked, perso: true };
+    appliquerBibliotheque(projet.biblio);
+    recalculer(true);
+  };
+}
+
 function changerOnglet(o) {
   onglet = o;
   document.querySelectorAll('.onglet').forEach((b) => b.classList.toggle('actif', b.dataset.onglet === o));
   $('#vue-3d').hidden = o !== '3d';
   $('#vue-plans').hidden = o !== 'plans';
   $('#vue-fiche').hidden = o !== 'fiche';
+  $('#vue-calepinage').hidden = o !== 'calepinage';
+  $('#vue-materiaux').hidden = o !== 'materiaux';
   $('#inspecteur').hidden = o !== '3d';
   $('#panneau-plans').hidden = o !== 'plans';
-  $('#espace').classList.toggle('sans-panneau', o === 'fiche');
+  $('#panneau-calepinage').hidden = o !== 'calepinage';
+  if (o === 'calepinage') { panneauCalepinage(); afficherCalepinage(); }
+  if (o === 'materiaux') afficherMateriaux();
+  $('#espace').classList.toggle('sans-panneau', o === 'fiche' || o === 'materiaux');
   $('#btn-deplacer').disabled = $('#btn-hd').disabled = o !== '3d';
   if (o !== 'plans' && outil) choisirOutil(null);
   if (o === 'plans') {
@@ -586,7 +719,7 @@ recalculer(true);
 // ?demo=cuisine · ?piece=M3/cote-droite · ?eclate=0.6 · ?onglet=plans|fiche · ?portee=M2 · ?format=A4&orient=portrait · ?mode=filaire · ?hd=1
 const q = new URLSearchParams(location.search);
 if (q.get('demo') === 'cuisine') {
-  projet = nouveauProjet(); projet.cotesManuelles = {};
+  projet = nouveauProjet(); preparerProjet();
   ajouterModule(projet, 'colonne');
   const ev = ajouterModule(projet, 'caisson-evier');
   ajouterModule(projet, 'caisson-bas');
@@ -599,6 +732,7 @@ if (q.get('demo') === 'cuisine') {
   projet.modules[2].params.pieds = true;
   projet.modules[2].params.hauteur = 720;
   projet.cartouche.client = 'Démo';
+  if (q.has('hpl')) projet.modules[2].params.matCorps = 'agglo-hpl-chene';
   vue.cadre = false;
   sel = { moduleId: null, pieceId: null };
   recalculer(true);
