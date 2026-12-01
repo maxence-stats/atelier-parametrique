@@ -2,7 +2,7 @@ import { Visionneuse } from './render/visionneuse.js';
 import { schemaCaisson, TYPOLOGIES, SCHEMA_LIBRE, SCHEMAS, CONSTRUCTION } from './model/caisson.js';
 import { etapesPose, etapesAssemblage } from './model/montage.js';
 import { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } from './render/modeles3d.js';
-import { EditeurCAD, ACCROCHAGES, COMMANDES } from './cad/editeur.js';
+import { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES } from './cad/editeur.js';
 import { contoursFermes as contoursFermesCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD } from './cad/geometrie.js';
 import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
@@ -969,24 +969,20 @@ function migrerEsquisse() {
 }
 migrerEsquisse();
 let cad = null;
-const BARRE_CAD = [
-  ['Tracer', ['ligne', 'polyligne', 'arc', 'arccentre', 'cercle', 'rectangle', 'courbe', 'courbecp']],
-  ['Modifier', ['deplacer', 'copier', 'rotation', 'miroir', 'echelle', 'reseau', 'reseaupolaire']],
-  ['Courbes', ['decaler', 'conge', 'chanfrein', 'joindre', 'eclater', 'epaissir']],
-  ['Booléens', ['union', 'difference', 'intersection']],
-  ['', ['annuler', 'supprimer']],
-];
 function initCAD() {
   if (cad) return;
-  $('#cad-barre').innerHTML = BARRE_CAD.map(([t, cs]) => `<div class="cad-groupe">${t ? `<span class="titre">${t}</span>` : ''}${cs.map((c) => `<button data-cmd="${c}" title="${COMMANDES[c][0]} (${COMMANDES[c][1]})">${COMMANDES[c][0]}</button>`).join('')}</div>`).join('')
-    + '<div class="cad-groupe" style="margin-left:auto"><button id="cad-ze" title="Zoom étendu (tout voir)">⤢ Tout voir</button></div>';
+  // barre d'icônes groupées (comme Fusion 360) ; survol = nom + raccourci clavier
+  const bouton = (c) => `<button data-cmd="${c}" title="${COMMANDES[c][0]}  ·  tape « ${COMMANDES[c][1]} »">${ICONES[c] || COMMANDES[c][0]}<span>${COMMANDES[c][0]}</span></button>`;
+  $('#cad-barre').innerHTML = BARRE.map(([t, cs]) => `<div class="cad-groupe"><div class="icones">${cs.map(bouton).join('')}</div>${t ? `<span class="titre">${t}</span>` : ''}</div>`).join('')
+    + '<div class="cad-groupe" style="margin-left:auto"><div class="icones"><button id="cad-ze" title="Zoom étendu (tout voir)"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg><span>Tout voir</span></button></div><span class="titre">Vue</span></div>';
   cad = new EditeurCAD({
     svg: $('#ds-svg'), invite: $('#cad-invite'), saisie: $('#cad-saisie'), etat: projet.esquisse, reglages: reglagesCAD,
     onChange: (quoi) => { if (quoi === 'reglages') { sauverReglagesCAD(); barreOsnap(); } else sauver(); },
     onSelection: () => panneauDessin(),
     onCoord: (t) => ($('#ds-coord').textContent = t),
+    onCommande: (c) => document.querySelectorAll('#cad-barre [data-cmd]').forEach((b) => b.classList.toggle('actif', b.dataset.cmd === c)),
   });
-  document.querySelectorAll('#cad-barre [data-cmd]').forEach((b) => (b.onclick = () => { cad.derniereCommande = b.dataset.cmd; cad.lancer(b.dataset.cmd); }));
+  document.querySelectorAll('#cad-barre [data-cmd]').forEach((b) => (b.onclick = () => { b.blur(); cad.derniereCommande = b.dataset.cmd; cad.lancer(b.dataset.cmd); }));
   $('#cad-ze').onclick = () => cad.zoomEtendu();
   barreOsnap();
 }
@@ -1578,6 +1574,95 @@ if (q.has('demodessin')) {
     recalculer(true);
   }
 }
+if (q.has('testcad')) setTimeout(async () => {
+  // Test des gestes à la souris et au clavier dans l'onglet Dessin (événements simulés comme un vrai utilisateur)
+  changerOnglet('dessin');
+  await new Promise((r) => setTimeout(r, 100));
+  const svg = $('#ds-svg'), inp = $('#cad-saisie');
+  projet.esquisse.entites = []; projet.esquisse.compteur = 0; cad.sel = []; cad.historique = [];
+  reglagesCAD.ortho = false;
+  cad.vue = { x: -400, y: -1400, w: 3200, h: 1600 }; cad.dessiner();
+  const att = () => new Promise((r) => setTimeout(r, 25));
+  const ecran = (x, y) => { const p = svg.createSVGPoint(); p.x = x; p.y = -y; const s = p.matrixTransform(svg.getScreenCTM()); return [s.x, s.y]; };
+  const ev = (type, x, y, o = {}) => { const [cx, cy] = ecran(x, y); svg.dispatchEvent(new PointerEvent(type, { clientX: cx + (o.px || 0), clientY: cy + (o.py || 0), button: 0, bubbles: true, ctrlKey: !!o.ctrl })); };
+  const bouger = async (x, y, o) => { ev('pointermove', x, y, o); await att(); };
+  const clic = async (x, y, o) => { await bouger(x, y, o); ev('pointerdown', x, y, o); ev('pointerup', x, y, o); await att(); };
+  const outil = async (c) => { $(`#cad-barre [data-cmd="${c}"]`).click(); await att(); };
+  const taper = async (txt) => {
+    document.activeElement?.blur?.();
+    // 1er caractère tapé hors du champ (souris sur le dessin) : il doit arriver dans la ligne de commande
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: txt[0], bubbles: true, cancelable: true }));
+    inp.value += txt.slice(1);
+    inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await att();
+  };
+  const entree = async () => { inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await att(); };
+  const echap = async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await att(); };
+  const res = [];
+  const ok = (nom, cond, det) => { res.push(`${cond ? 'OK ' : 'ECHEC '}${nom}${det ? ' (' + det + ')' : ''}`); };
+  const E = () => projet.esquisse.entites;
+  const r1 = (v) => Math.round(v * 10) / 10;
+  try {
+    // 1. ligne : longueur tapée, puis fermeture en cliquant sur le point de départ
+    await outil('ligne');
+    await clic(0, 0);
+    await bouger(500, 0); await taper('800');
+    await bouger(800, 300); await taper('600');
+    await clic(300, 600);
+    await bouger(0, 0, { px: 4, py: -3 });
+    ok('accroche « Départ » visible près du point de départ', cad.accroche?.type === 'depart', cad.accroche?.type);
+    await clic(0, 0, { px: 4, py: -3 });
+    const f = E()[0];
+    ok('ligne : 800 puis 600 tapés, forme fermée auto', f && f.type === 'poly' && f.ferme && f.pts.length === 4 && r1(f.pts[1][0]) === 800 && r1(f.pts[1][1]) === 0 && r1(f.pts[2][1]) === 600, f && JSON.stringify(f.pts.map((p) => p.map(r1))));
+    // 2. rectangle 600,400 tapé
+    await echap(); await outil('rectangle');
+    await clic(1200, 0);
+    await bouger(1500, 200); await taper('600,400');
+    const R = E()[1];
+    ok('rectangle 600,400 tapé', R && R.type === 'rect' && r1(R.w) === 600 && r1(R.h) === 400 && r1(R.x) === 1200 && r1(R.y) === 0, R && `${R.x},${R.y} ${R.w}×${R.h}`);
+    // 3. clic dans la forme pour la sélectionner, Copier, clic ailleurs = copie posée
+    await echap(); await echap();
+    await clic(1500, 200);
+    ok('clic à l’intérieur sélectionne le rectangle', cad.sel.length === 1 && cad.sel[0] === R.id);
+    await outil('copier');
+    await clic(1500, 800);
+    await entree();
+    const C = E()[2];
+    ok('copier par clic', E().length === 3 && C?.type === 'rect' && r1(C.y) === 600 && r1(C.x) === 1200, C && `${C.x},${C.y}`);
+    // 4. déplacer : sélection par clic puis clic de destination
+    await echap(); await echap();
+    await clic(1500, 200);
+    await outil('deplacer');
+    await clic(1500, -400);
+    ok('déplacer par clic', r1(R.y) === -600 && E().length === 3, `${R.x},${R.y}`);
+    // 5. glisser une forme sélectionnée (déplacement direct à la souris)
+    await echap(); await echap();
+    await clic(1500, 800);
+    ev('pointerdown', 1500, 800); await att(); await bouger(1800, 800); ev('pointerup', 1800, 800); await att();
+    const C2 = E().find((e) => e.id === C.id);
+    ok('glisser-déposer déplace la forme', r1(C2.x) === 1500 && r1(C2.y) === 600, `${C2.x},${C2.y}`);
+    // 6. congé sur UN seul angle de la forme fermée
+    await echap(); await echap();
+    await outil('conge'); inp.value = '50'; await entree();
+    await clic(790, 590);
+    await echap();
+    const F = E().find((e) => e.id === f.id);
+    const xs = F.pts.filter((p) => r1(p[0]) === 800 && r1(p[1]) === 0).length + F.pts.filter((p) => r1(p[0]) === 300 && r1(p[1]) === 600).length + F.pts.filter((p) => r1(p[0]) === 0 && r1(p[1]) === 0).length;
+    ok('congé R50 sur un seul angle', F.pts.length > 6 && xs === 3 && !F.pts.some((p) => r1(p[0]) === 800 && r1(p[1]) === 600), `${F.pts.length} points, 3 autres angles intacts : ${xs === 3}`);
+    // 7. chanfrein sur un seul angle du rectangle déplacé
+    await outil('chanfrein'); inp.value = '30'; await entree();
+    await clic(1205, -595);
+    await echap();
+    const R2 = E().find((e) => e.id === R.id);
+    ok('chanfrein 30 sur un seul angle', R2.type === 'poly' && R2.pts.length === 5, `${R2.type} ${R2.pts?.length} pts`);
+    // 8. annuler
+    const n = JSON.stringify(E());
+    cad.annuler(); await att();
+    ok('Ctrl+Z annule le chanfrein', JSON.stringify(E()) !== n && E().find((e) => e.id === R.id).type === 'rect');
+  } catch (err) { res.push('ERREUR ' + err.message + ' ' + err.stack); }
+  cad.sel = []; cad.zoomEtendu();
+  console.log('TESTCAD ' + res.join(' | '));
+  $('#cad-invite').textContent = res.filter((r) => r.startsWith('OK')).length + '/' + res.length + ' tests OK';
+}, 500);
 if (q.has('portee')) optionsPlan.portee = q.get('portee');
 if (q.has('format')) optionsPlan.format = q.get('format');
 if (q.has('orient')) optionsPlan.orientation = q.get('orient');

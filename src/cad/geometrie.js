@@ -235,6 +235,47 @@ export function chanfrein(l1, clic1, l2, clic2, d1, d2 = d1) {
   });
 }
 
+// ---------- Congé / chanfrein sur UN sommet d'une polyligne (l'angle cliqué seulement)
+export function sommetsDe(e) {
+  if (e.type === 'rect') return { pts: [[e.x, e.y], [e.x + e.w, e.y], [e.x + e.w, e.y + e.h], [e.x, e.y + e.h]], ferme: true };
+  if (e.type === 'poly' || e.type === 'chemin') return { pts: e.pts.map((p) => p.slice()), ferme: !!e.ferme };
+  if (e.type === 'region' && e.contours.length === 1) return { pts: e.contours[0].map((p) => p.slice()), ferme: true };
+  return null;
+}
+function coin(pts, i, ferme) {
+  const n = pts.length;
+  if (!ferme && (i === 0 || i === n - 1)) return null;
+  const P = pts[i], A = pts[(i - 1 + n) % n], B = pts[(i + 1) % n];
+  const la = dist(P, A), lb = dist(P, B);
+  if (la < 1e-9 || lb < 1e-9) return null;
+  const u1 = [(A[0] - P[0]) / la, (A[1] - P[1]) / la], u2 = [(B[0] - P[0]) / lb, (B[1] - P[1]) / lb];
+  const th = Math.acos(Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1])));
+  if (th < 1e-3 || Math.PI - th < 1e-3) return null;
+  return { P, u1, u2, th, la, lb };
+}
+export function arrondirSommet(pts, i, r, ferme) {
+  const c = coin(pts, i, ferme);
+  if (!c) return null;
+  const { P, u1, u2, th } = c;
+  const t = Math.min(r / Math.tan(th / 2), c.la * 0.999, c.lb * 0.999);
+  const rr = t * Math.tan(th / 2);
+  const T1 = [P[0] + u1[0] * t, P[1] + u1[1] * t], T2 = [P[0] + u2[0] * t, P[1] + u2[1] * t];
+  const bis = [u1[0] + u2[0], u1[1] + u2[1]], lb = Math.hypot(...bis);
+  const C = [P[0] + (bis[0] / lb) * (rr / Math.sin(th / 2)), P[1] + (bis[1] / lb) * (rr / Math.sin(th / 2))];
+  let a0 = Math.atan2(T1[1] - C[1], T1[0] - C[0]), a1 = Math.atan2(T2[1] - C[1], T2[0] - C[0]);
+  let d = a1 - a0; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU;
+  const n = Math.max(6, Math.ceil(Math.abs(d) / (Math.PI / 24)));
+  const arc = Array.from({ length: n + 1 }, (_, k) => [C[0] + rr * Math.cos(a0 + (d * k) / n), C[1] + rr * Math.sin(a0 + (d * k) / n)]);
+  return [...pts.slice(0, i), ...arc, ...pts.slice(i + 1)];
+}
+export function chanfreinSommet(pts, i, d, ferme) {
+  const c = coin(pts, i, ferme);
+  if (!c) return null;
+  const { P, u1, u2 } = c;
+  const t1 = Math.min(d, c.la * 0.999), t2 = Math.min(d, c.lb * 0.999);
+  return [...pts.slice(0, i), [P[0] + u1[0] * t1, P[1] + u1[1] * t1], [P[0] + u2[0] * t2, P[1] + u2[1] * t2], ...pts.slice(i + 1)];
+}
+
 // ---------- Décalage d'une courbe ouverte (normale par sommet), côté choisi par le signe
 export function decalerOuvert(pts, d) {
   const n = pts.length, out = [];

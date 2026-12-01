@@ -205,12 +205,19 @@ table.fiche .us { color: var(--texte-2); font-size: 11px; }
 .etape .outils { display: flex; flex-direction: column; gap: 4px; }
 /* ---------- Dessin (CAO) */
 .vue-cad { display: flex; flex-direction: column; background: #fbfaf8; }
-.cad-barre { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 6px 10px; background: var(--surface); border-bottom: 1px solid var(--ligne); align-items: center; }
-.cad-groupe { display: flex; gap: 2px; align-items: center; }
-.cad-groupe .titre { font-size: 10px; text-transform: uppercase; letter-spacing: .6px; color: var(--texte-2); margin-right: 4px; }
-.cad-barre button { border: 1px solid transparent; background: none; border-radius: 5px; padding: 3px 7px; cursor: pointer; font-size: 12px; color: var(--texte); white-space: nowrap; }
+.cad-barre { display: flex; flex-wrap: wrap; gap: 0; padding: 4px 6px 2px; background: var(--surface); border-bottom: 1px solid var(--ligne); align-items: stretch; }
+.cad-groupe { display: flex; flex-direction: column; align-items: center; padding: 0 8px; border-right: 1px solid #eeeae4; }
+.cad-groupe:last-child { border-right: none; }
+.cad-groupe .icones { display: flex; gap: 1px; }
+.cad-groupe .titre { font-size: 9.5px; text-transform: uppercase; letter-spacing: .7px; color: var(--texte-2); margin-top: 1px; }
+.cad-barre button { position: relative; width: 32px; height: 30px; display: grid; place-items: center; border: 1px solid transparent; background: none; border-radius: 6px; cursor: pointer; color: var(--texte); padding: 0; }
+.cad-barre button svg { width: 20px; height: 20px; pointer-events: none; }
+.cad-barre button span { display: none; }
 .cad-barre button:hover { background: var(--accent-doux); border-color: #e6c9b2; }
 .cad-barre button.actif { background: var(--texte); color: white; }
+.cad-cmd-haut { background: #24221f; border-bottom: 1px solid #000; }
+.cad-cmd-haut .cad-invite { color: #f3efe8; }
+.cad-cmd-haut input { background: #fbfaf8; }
 .cad-zone { flex: 1; position: relative; min-height: 0; cursor: crosshair; }
 .cad-zone svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .cad-bas { background: var(--surface); border-top: 1px solid var(--ligne); }
