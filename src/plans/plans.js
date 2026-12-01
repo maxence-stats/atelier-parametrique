@@ -45,28 +45,30 @@ const DEFS = `<defs>
   <pattern id="h-mur" patternUnits="userSpaceOnUse" width="2.4" height="2.4" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="2.4" class="hl"/><line x1="0.6" y1="0" x2="0.6" y2="2.4" class="hl"/></pattern>
   <marker id="fleche" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#1d1d1f"/></marker>
 </defs>`;
-const STYLE = `<style>
-  .vu{fill:#fff;stroke:#1d1d1f;stroke-width:.35;stroke-linejoin:round}
+// Épaisseurs de traits et style de cotation : modifiables dans ⚙ Réglages (enregistrés dans les setups)
+export const TRAITS = { vu: 0.35, coupe: 0.5, cote: 0.13, hachure: 0.08, axe: 0.13, cadre: 0.5, texte: 2.5, extremite: 'oblique' };
+const styleFeuille = (T = TRAITS) => `<style>
+  .vu{fill:#fff;stroke:#1d1d1f;stroke-width:${T.vu};stroke-linejoin:round}
   .vu.fac{fill:#fdfbf7}
   .vu.q{fill:#ececee;stroke-width:.18}
-  .coupe{stroke:#1d1d1f;stroke-width:.5;stroke-linejoin:round}
-  .hl{stroke:#1d1d1f;stroke-width:.08}
+  .coupe{stroke:#1d1d1f;stroke-width:${T.coupe};stroke-linejoin:round}
+  .hl{stroke:#1d1d1f;stroke-width:${T.hachure}}
   .hp{fill:#1d1d1f}
-  .att{stroke:#55565a;stroke-width:.13}
-  .cl{stroke:#55565a;stroke-width:.13}
+  .att{stroke:#55565a;stroke-width:${T.cote}}
+  .cl{stroke:#55565a;stroke-width:${T.cote}}
   .tick{stroke:#1d1d1f;stroke-width:.25}
-  .tc{font-size:2.5px;fill:#1d1d1f}
+  .tc{font-size:${T.texte}px;fill:#1d1d1f}
   .tc.man{fill:#b5652d}
   .cl.man,.att.man{stroke:#b5652d}
   .titre{font-size:3.5px;font-weight:bold;fill:#1d1d1f}
   .soust{font-size:2.5px;fill:#55565a}
-  .sol{stroke:#1d1d1f;stroke-width:.5}
-  .axe{stroke:#1d1d1f;stroke-width:.13;stroke-dasharray:6 1.2 .6 1.2;fill:none}
+  .sol{stroke:#1d1d1f;stroke-width:${T.coupe}}
+  .axe{stroke:#1d1d1f;stroke-width:${T.axe};stroke-dasharray:6 1.2 .6 1.2;fill:none}
   .axef{stroke:#1d1d1f;stroke-width:.5}
   .lettre{font-size:3.5px;font-weight:bold;fill:#1d1d1f}
   .bulle{fill:#fff;stroke:#1d1d1f;stroke-width:.18}
   .tb{font-size:2.2px;fill:#1d1d1f;font-weight:bold}
-  .cadre{fill:none;stroke:#1d1d1f;stroke-width:.5}
+  .cadre{fill:none;stroke:#1d1d1f;stroke-width:${T.cadre}}
   .mince{fill:none;stroke:#1d1d1f;stroke-width:.18}
   .case{fill:#fff;stroke:#1d1d1f;stroke-width:.18}
   .lab{font-size:1.8px;fill:#6d685f}
@@ -116,6 +118,16 @@ const AXES = {
 function intervalle(b, [i, s]) {
   const a = b.c[i] - b.t[i] / 2, z = b.c[i] + b.t[i] / 2;
   return s > 0 ? [a, z] : [-z, -a];
+}
+
+// Extrémité de cote : trait oblique (bâtiment, agencement) ou flèche (mécanique)
+function extremite(x, y, dx, dy, T) {
+  if (TRAITS.extremite === 'fleche') {
+    const L = 2.2, l = 0.55;
+    return `<path d="M${r2(x)} ${r2(y)} L${r2(x + dx * L - dy * l)} ${r2(y + dy * L + dx * l)} L${r2(x + dx * L + dy * l)} ${r2(y + dy * L - dx * l)} Z" fill="#1d1d1f"/>`;
+  }
+  if (TRAITS.extremite === 'point') return `<circle cx="${r2(x)}" cy="${r2(y)}" r=".45" fill="#1d1d1f"/>`;
+  return `<line x1="${r2(x - T)}" y1="${r2(y + T)}" x2="${r2(x + T)}" y2="${r2(y - T)}" class="tick"/>`;
 }
 
 class Vue {
@@ -200,7 +212,7 @@ class Vue {
         s += `<line x1="${r2(x)}" y1="${r2(yp + sg * 0.8)}" x2="${r2(x)}" y2="${r2(y + sg * 1.5)}" class="att${man}"/>`;
       }
       s += `<line x1="${r2(Math.min(xa, xb) - 1.5)}" y1="${r2(y)}" x2="${r2(Math.max(xa, xb) + 1.5)}" y2="${r2(y)}" class="cl${man}"/>`;
-      for (const x of [xa, xb]) s += `<line x1="${r2(x - T)}" y1="${r2(y + T)}" x2="${r2(x + T)}" y2="${r2(y - T)}" class="tick"/>`;
+      for (const [x, o] of [[xa, xb], [xb, xa]]) s += extremite(x, y, Math.sign(o - x), 0, T);
       const court = Math.abs(xb - xa) < 7;
       const xt = court ? Math.max(xa, xb) + 4 : (xa + xb) / 2;
       s += `<text x="${r2(xt)}" y="${r2(y - 0.9)}" class="tc${man}" text-anchor="middle">${val}</text>`;
@@ -211,7 +223,7 @@ class Vue {
         s += `<line x1="${r2(xp + sg * 0.8)}" y1="${r2(y)}" x2="${r2(x + sg * 1.5)}" y2="${r2(y)}" class="att${man}"/>`;
       }
       s += `<line x1="${r2(x)}" y1="${r2(Math.min(ya, yb) - 1.5)}" x2="${r2(x)}" y2="${r2(Math.max(ya, yb) + 1.5)}" class="cl${man}"/>`;
-      for (const y of [ya, yb]) s += `<line x1="${r2(x - T)}" y1="${r2(y + T)}" x2="${r2(x + T)}" y2="${r2(y - T)}" class="tick"/>`;
+      for (const [y, o] of [[ya, yb], [yb, ya]]) s += extremite(x, y, 0, Math.sign(o - y), T);
       const court = Math.abs(yb - ya) < 7;
       const yt = court ? Math.min(ya, yb) - 3 : (ya + yb) / 2;
       s += `<text x="${r2(x - 0.9)}" y="${r2(yt)}" class="tc${man}" text-anchor="middle" transform="rotate(-90 ${r2(x - 0.9)} ${r2(yt)})">${val}</text>`;
@@ -404,7 +416,7 @@ export function genererFeuille({ plat, lignes, cartouche: ca, options }) {
   const caF = type === 'fabrication' ? { ...ca, designation: `${modPlat.gen.nomMeuble.replace(' · ', ' — ')} · fabrication` } : ca;
   const cartF = cartouche(null, caF, zone.x1, zone.y1, `1:${den}`, format, options.feuille || '1/1');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L} ${H}" width="${L}mm" height="${H}mm" font-family="Arial, Helvetica, sans-serif">
-${STYLE}${DEFS}${sCadre}${corps}${leg.s}${nom.s}${cartF.s}</svg>`;
+${styleFeuille()}${DEFS}${sCadre}${corps}${leg.s}${nom.s}${cartF.s}</svg>`;
   return { svg, vues: meta, L, H, echelle: den };
 }
 

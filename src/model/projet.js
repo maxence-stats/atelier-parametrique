@@ -95,8 +95,13 @@ export function aplatir(projet) {
     const g = genererModule(m);
     const [ox, oy, oz] = m.position;
     modules.push({ module: m, gen: g });
-    for (const p of g.panneaux) panneaux.push({ ...p, moduleId: m.id, meuble: g.nomMeuble, monde: [p.centre[0] + ox, p.centre[1] + oy, p.centre[2] + oz] });
-    for (const o of g.objets3d) objets.push({ ...o, moduleId: m.id, monde: [o.position[0] + ox, o.position[1] + oy, o.position[2] + oz] });
+    // rotation du meuble autour de la verticale (degrés, sens trigonométrique vu de dessus)
+    const a = ((m.rotation || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+    const tourne = ([x, y, z]) => [x * ca + z * sa + ox, y + oy, -x * sa + z * ca + oz];
+    const quart = Math.abs(Math.round((m.rotation || 0) / 90)) % 2 === 1;
+    const taille = (t) => (quart ? [t[2], t[1], t[0]] : t);
+    for (const p of g.panneaux) panneaux.push({ ...p, moduleId: m.id, meuble: g.nomMeuble, monde: tourne(p.centre), taille: taille(p.taille), tailleLocale: p.taille });
+    for (const o of g.objets3d) objets.push({ ...o, moduleId: m.id, monde: tourne(o.position) });
     for (const q of g.quinc) quinc.push({ ...q, moduleId: m.id });
   }
   return { panneaux, objets, quinc, modules };
@@ -106,7 +111,10 @@ export function aplatir(projet) {
 export function boiteModule(m, gen) {
   const e = gen.encombrement;
   const [ox, oy, oz] = m.position;
-  return { x0: ox - e.largeur / 2, x1: ox + e.largeur / 2, y0: oy, y1: oy + e.hauteur, z0: oz + e.zArriere, z1: oz + e.zAvant };
+  const a = ((m.rotation || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+  const coins = [[-e.largeur / 2, e.zArriere], [e.largeur / 2, e.zArriere], [e.largeur / 2, e.zAvant], [-e.largeur / 2, e.zAvant]]
+    .map(([x, z]) => [x * ca + z * sa + ox, -x * sa + z * ca + oz]);
+  return { x0: Math.min(...coins.map((c) => c[0])), x1: Math.max(...coins.map((c) => c[0])), y0: oy, y1: oy + e.hauteur, z0: Math.min(...coins.map((c) => c[1])), z1: Math.max(...coins.map((c) => c[1])) };
 }
 
 // Aimantation : colle le module aux voisins (côte à côte, dessus, alignement du dos) si proche.

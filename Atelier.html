@@ -55,6 +55,10 @@ button { font: inherit; }
 .menu .liste small { color: var(--texte-2); margin-left: auto; font-size: 11px; }
 .menu .liste input { accent-color: var(--accent); }
 .menu summary { white-space: nowrap; }
+.barre .actions .btn { white-space: nowrap; padding: 6px 9px; font-size: 12.5px; }
+.barre .onglets { overflow-x: auto; max-width: 100%; }
+.barre .onglet { font-size: 12.5px; padding: 6px 9px; }
+.barre .marque .version { display: none; }
 .onglets { display: flex; background: #e6e2dc; border-radius: 8px; padding: 3px; justify-self: center; }
 .onglet { white-space: nowrap; border: 0; background: none; padding: 6px 11px; border-radius: 6px; cursor: pointer; font-weight: 500; color: var(--texte-2); }
 .onglet.actif { background: white; color: var(--texte); box-shadow: 0 1px 3px rgba(0,0,0,.1); }
@@ -261,7 +265,7 @@ table.edit td { vertical-align: middle; }
 <body>
   <header class="barre">
     <div class="gauche">
-      <div class="marque"><span class="logo">▣</span> Atelier Paramétrique <span class="version">V3</span></div>
+      <div class="marque"><span class="logo">▣</span> Atelier <span class="version">V5</span></div>
       <nav class="menus">
         <details class="menu">
           <summary>Ajouter</summary>
@@ -294,11 +298,13 @@ table.edit td { vertical-align: middle; }
       <button class="onglet" data-onglet="chargement">Chargement</button>
       <button class="onglet" data-onglet="montage">Montage</button>
       <button class="onglet" data-onglet="materiaux">Matériaux</button>
-      <button class="onglet" data-onglet="standards">Standards</button>
+      <button class="onglet" data-onglet="standards">⚙ Réglages</button>
     </div>
     <div class="actions">
-      <button id="btn-deplacer" class="btn" title="Déplacer le meuble sélectionné avec les flèches (aimantation aux voisins)">✥ Déplacer</button>
-      <button id="btn-hd" class="btn">Rendu HD</button>
+      <button id="btn-deplacer" class="btn" title="Gumball : déplacer le meuble sélectionné (aimantation aux voisins) — touche G">✥ Déplacer</button>
+      <button id="btn-tourner" class="btn" title="Gumball : tourner le meuble sélectionné autour de la verticale (pas de 15°, ou tape l'angle) — touche T">⟳ Tourner</button>
+      
+      <button id="btn-hd" class="btn" title="Rendu HD (ombres de contact)">✦ HD</button>
     </div>
   </header>
 
@@ -889,8 +895,13 @@ function aplatir(projet) {
     const g = genererModule(m);
     const [ox, oy, oz] = m.position;
     modules.push({ module: m, gen: g });
-    for (const p of g.panneaux) panneaux.push({ ...p, moduleId: m.id, meuble: g.nomMeuble, monde: [p.centre[0] + ox, p.centre[1] + oy, p.centre[2] + oz] });
-    for (const o of g.objets3d) objets.push({ ...o, moduleId: m.id, monde: [o.position[0] + ox, o.position[1] + oy, o.position[2] + oz] });
+    // rotation du meuble autour de la verticale (degrés, sens trigonométrique vu de dessus)
+    const a = ((m.rotation || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+    const tourne = ([x, y, z]) => [x * ca + z * sa + ox, y + oy, -x * sa + z * ca + oz];
+    const quart = Math.abs(Math.round((m.rotation || 0) / 90)) % 2 === 1;
+    const taille = (t) => (quart ? [t[2], t[1], t[0]] : t);
+    for (const p of g.panneaux) panneaux.push({ ...p, moduleId: m.id, meuble: g.nomMeuble, monde: tourne(p.centre), taille: taille(p.taille), tailleLocale: p.taille });
+    for (const o of g.objets3d) objets.push({ ...o, moduleId: m.id, monde: tourne(o.position) });
     for (const q of g.quinc) quinc.push({ ...q, moduleId: m.id });
   }
   return { panneaux, objets, quinc, modules };
@@ -900,7 +911,10 @@ function aplatir(projet) {
 function boiteModule(m, gen) {
   const e = gen.encombrement;
   const [ox, oy, oz] = m.position;
-  return { x0: ox - e.largeur / 2, x1: ox + e.largeur / 2, y0: oy, y1: oy + e.hauteur, z0: oz + e.zArriere, z1: oz + e.zAvant };
+  const a = ((m.rotation || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+  const coins = [[-e.largeur / 2, e.zArriere], [e.largeur / 2, e.zArriere], [e.largeur / 2, e.zAvant], [-e.largeur / 2, e.zAvant]]
+    .map(([x, z]) => [x * ca + z * sa + ox, -x * sa + z * ca + oz]);
+  return { x0: Math.min(...coins.map((c) => c[0])), x1: Math.max(...coins.map((c) => c[0])), y0: oy, y1: oy + e.hauteur, z0: Math.min(...coins.map((c) => c[1])), z1: Math.max(...coins.map((c) => c[1])) };
 }
 
 // Aimantation : colle le module aux voisins (côte à côte, dessus, alignement du dos) si proche.
@@ -2074,28 +2088,30 @@ const DEFS = `<defs>
   <pattern id="h-mur" patternUnits="userSpaceOnUse" width="2.4" height="2.4" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="2.4" class="hl"/><line x1="0.6" y1="0" x2="0.6" y2="2.4" class="hl"/></pattern>
   <marker id="fleche" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#1d1d1f"/></marker>
 </defs>`;
-const STYLE = `<style>
-  .vu{fill:#fff;stroke:#1d1d1f;stroke-width:.35;stroke-linejoin:round}
+// Épaisseurs de traits et style de cotation : modifiables dans ⚙ Réglages (enregistrés dans les setups)
+const TRAITS = { vu: 0.35, coupe: 0.5, cote: 0.13, hachure: 0.08, axe: 0.13, cadre: 0.5, texte: 2.5, extremite: 'oblique' };
+const styleFeuille = (T = TRAITS) => `<style>
+  .vu{fill:#fff;stroke:#1d1d1f;stroke-width:${T.vu};stroke-linejoin:round}
   .vu.fac{fill:#fdfbf7}
   .vu.q{fill:#ececee;stroke-width:.18}
-  .coupe{stroke:#1d1d1f;stroke-width:.5;stroke-linejoin:round}
-  .hl{stroke:#1d1d1f;stroke-width:.08}
+  .coupe{stroke:#1d1d1f;stroke-width:${T.coupe};stroke-linejoin:round}
+  .hl{stroke:#1d1d1f;stroke-width:${T.hachure}}
   .hp{fill:#1d1d1f}
-  .att{stroke:#55565a;stroke-width:.13}
-  .cl{stroke:#55565a;stroke-width:.13}
+  .att{stroke:#55565a;stroke-width:${T.cote}}
+  .cl{stroke:#55565a;stroke-width:${T.cote}}
   .tick{stroke:#1d1d1f;stroke-width:.25}
-  .tc{font-size:2.5px;fill:#1d1d1f}
+  .tc{font-size:${T.texte}px;fill:#1d1d1f}
   .tc.man{fill:#b5652d}
   .cl.man,.att.man{stroke:#b5652d}
   .titre{font-size:3.5px;font-weight:bold;fill:#1d1d1f}
   .soust{font-size:2.5px;fill:#55565a}
-  .sol{stroke:#1d1d1f;stroke-width:.5}
-  .axe{stroke:#1d1d1f;stroke-width:.13;stroke-dasharray:6 1.2 .6 1.2;fill:none}
+  .sol{stroke:#1d1d1f;stroke-width:${T.coupe}}
+  .axe{stroke:#1d1d1f;stroke-width:${T.axe};stroke-dasharray:6 1.2 .6 1.2;fill:none}
   .axef{stroke:#1d1d1f;stroke-width:.5}
   .lettre{font-size:3.5px;font-weight:bold;fill:#1d1d1f}
   .bulle{fill:#fff;stroke:#1d1d1f;stroke-width:.18}
   .tb{font-size:2.2px;fill:#1d1d1f;font-weight:bold}
-  .cadre{fill:none;stroke:#1d1d1f;stroke-width:.5}
+  .cadre{fill:none;stroke:#1d1d1f;stroke-width:${T.cadre}}
   .mince{fill:none;stroke:#1d1d1f;stroke-width:.18}
   .case{fill:#fff;stroke:#1d1d1f;stroke-width:.18}
   .lab{font-size:1.8px;fill:#6d685f}
@@ -2145,6 +2161,16 @@ const AXES = {
 function intervalle(b, [i, s]) {
   const a = b.c[i] - b.t[i] / 2, z = b.c[i] + b.t[i] / 2;
   return s > 0 ? [a, z] : [-z, -a];
+}
+
+// Extrémité de cote : trait oblique (bâtiment, agencement) ou flèche (mécanique)
+function extremite(x, y, dx, dy, T) {
+  if (TRAITS.extremite === 'fleche') {
+    const L = 2.2, l = 0.55;
+    return `<path d="M${r2(x)} ${r2(y)} L${r2(x + dx * L - dy * l)} ${r2(y + dy * L + dx * l)} L${r2(x + dx * L + dy * l)} ${r2(y + dy * L - dx * l)} Z" fill="#1d1d1f"/>`;
+  }
+  if (TRAITS.extremite === 'point') return `<circle cx="${r2(x)}" cy="${r2(y)}" r=".45" fill="#1d1d1f"/>`;
+  return `<line x1="${r2(x - T)}" y1="${r2(y + T)}" x2="${r2(x + T)}" y2="${r2(y - T)}" class="tick"/>`;
 }
 
 class Vue {
@@ -2229,7 +2255,7 @@ class Vue {
         s += `<line x1="${r2(x)}" y1="${r2(yp + sg * 0.8)}" x2="${r2(x)}" y2="${r2(y + sg * 1.5)}" class="att${man}"/>`;
       }
       s += `<line x1="${r2(Math.min(xa, xb) - 1.5)}" y1="${r2(y)}" x2="${r2(Math.max(xa, xb) + 1.5)}" y2="${r2(y)}" class="cl${man}"/>`;
-      for (const x of [xa, xb]) s += `<line x1="${r2(x - T)}" y1="${r2(y + T)}" x2="${r2(x + T)}" y2="${r2(y - T)}" class="tick"/>`;
+      for (const [x, o] of [[xa, xb], [xb, xa]]) s += extremite(x, y, Math.sign(o - x), 0, T);
       const court = Math.abs(xb - xa) < 7;
       const xt = court ? Math.max(xa, xb) + 4 : (xa + xb) / 2;
       s += `<text x="${r2(xt)}" y="${r2(y - 0.9)}" class="tc${man}" text-anchor="middle">${val}</text>`;
@@ -2240,7 +2266,7 @@ class Vue {
         s += `<line x1="${r2(xp + sg * 0.8)}" y1="${r2(y)}" x2="${r2(x + sg * 1.5)}" y2="${r2(y)}" class="att${man}"/>`;
       }
       s += `<line x1="${r2(x)}" y1="${r2(Math.min(ya, yb) - 1.5)}" x2="${r2(x)}" y2="${r2(Math.max(ya, yb) + 1.5)}" class="cl${man}"/>`;
-      for (const y of [ya, yb]) s += `<line x1="${r2(x - T)}" y1="${r2(y + T)}" x2="${r2(x + T)}" y2="${r2(y - T)}" class="tick"/>`;
+      for (const [y, o] of [[ya, yb], [yb, ya]]) s += extremite(x, y, 0, Math.sign(o - y), T);
       const court = Math.abs(yb - ya) < 7;
       const yt = court ? Math.min(ya, yb) - 3 : (ya + yb) / 2;
       s += `<text x="${r2(x - 0.9)}" y="${r2(yt)}" class="tc${man}" text-anchor="middle" transform="rotate(-90 ${r2(x - 0.9)} ${r2(yt)})">${val}</text>`;
@@ -2433,7 +2459,7 @@ function genererFeuille({ plat, lignes, cartouche: ca, options }) {
   const caF = type === 'fabrication' ? { ...ca, designation: `${modPlat.gen.nomMeuble.replace(' · ', ' — ')} · fabrication` } : ca;
   const cartF = cartouche(null, caF, zone.x1, zone.y1, `1:${den}`, format, options.feuille || '1/1');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L} ${H}" width="${L}mm" height="${H}mm" font-family="Arial, Helvetica, sans-serif">
-${STYLE}${DEFS}${sCadre}${corps}${leg.s}${nom.s}${cartF.s}</svg>`;
+${styleFeuille()}${DEFS}${sCadre}${corps}${leg.s}${nom.s}${cartF.s}</svg>`;
   return { svg, vues: meta, L, H, echelle: den };
 }
 
@@ -2628,7 +2654,7 @@ function vuesFabrication(plat, mp, filtre, options) {
   }
   return vues;
 }
-return { FORMATS, hachureDe, genererFeuille };
+return { FORMATS, hachureDe, TRAITS, genererFeuille };
 })();
 
 const __m_render_materiaux3d = (() => {
@@ -3188,11 +3214,15 @@ class Visionneuse {
     this.gizmo.addEventListener('dragging-changed', (e) => {
       for (const v of this.vues) v.controls.enabled = !e.value;
       this.enDeplacement = e.value;
-      if (!e.value && this.gizmo.object) this.onDeplacement(this.gizmo.object.userData.moduleId, this.gizmo.object.position.toArray(), true);
+      if (!e.value && this.gizmo.object) {
+        if (this.gizmo.mode === 'rotate') this.onTourner(this.gizmo.object.userData.moduleId, Math.round((this.gizmo.object.rotation.y * 180) / Math.PI), true);
+        else this.onDeplacement(this.gizmo.object.userData.moduleId, this.gizmo.object.position.toArray(), true);
+      }
     });
     this.gizmo.addEventListener('objectChange', () => {
       const o = this.gizmo.object;
       if (!o) return;
+      if (this.gizmo.mode === 'rotate') { this.onTourner(o.userData.moduleId, Math.round((o.rotation.y * 180) / Math.PI), false); this.majCadre(); return; }
       const p = this.onDeplacement(o.userData.moduleId, o.position.toArray(), false);
       if (p) o.position.set(...p);
       this.majCadre();
@@ -3213,6 +3243,8 @@ class Visionneuse {
     this.raycaster = new THREE.Raycaster();
     this.onPousser = () => {};
     this.onVue = () => {};
+    this.onTourner = () => {};
+    this.setNavigation('rhino');
 
     new ResizeObserver(() => this.redimensionner()).observe(conteneur);
     this.redimensionner();
@@ -3357,6 +3389,7 @@ class Visionneuse {
     for (const { module: m, gen } of plat.modules) {
       const g = new THREE.Group();
       g.position.set(...m.position);
+      g.rotation.y = ((m.rotation || 0) * Math.PI) / 180;
       g.userData = { moduleId: m.id };
       this.meuble.add(g);
       this.groupes[m.id] = g;
@@ -3606,6 +3639,22 @@ class Visionneuse {
   }
 
   setDeplacement(v) { this.modeDeplacement = v; this.selectionner(this.sel); }
+  setModeGizmo(mode) {
+    this.gizmo.setMode(mode);
+    const r = mode === 'rotate';
+    this.gizmo.showX = !r; this.gizmo.showZ = !r; this.gizmo.showY = true;
+    this.gizmo.setRotationSnap(((this.pasRotation || 15) * Math.PI) / 180);
+    this.gizmo.setSize(r ? 1.1 : 0.8);
+  }
+  // Navigation : « rhino » = clic droit pour tourner (Maj + clic droit : panoramique), clic gauche réservé à la sélection
+  setNavigation(style) {
+    this.navigation = style;
+    for (const v of this.vues) {
+      if (v.type === 'perspective') v.controls.mouseButtons = style === 'rhino'
+        ? { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
+        : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    }
+  }
 
   majCadre() {
     const g = this.sel.moduleId && this.groupes?.[this.sel.moduleId];
@@ -4451,7 +4500,7 @@ const { contoursFermes: contoursFermesCAD, contoursPourExtrusion: contoursPourEx
 const { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, boiteModule, aimanter, genererModule } = __m_model_projet;
 const { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } = __m_model_debit;
 const { exporterExcel } = __m_export_excel;
-const { genererFeuille, FORMATS } = __m_plans_plans;
+const { genererFeuille, FORMATS, TRAITS } = __m_plans_plans;
 const { MATERIAUX, MATERIAUX_ORIGINE, CHANTS, couleurApercu, appliquerBibliotheque } = __m_data_materiaux;
 const { REGLAGES_DEFAUT, piecesACalepiner, calepiner, svgPanneau } = __m_model_calepinage;
 const { CAMIONS_DEFAUT, REGLAGES_CHARGEMENT, colisDuProjet, charger, svgCamion } = __m_model_chargement;
@@ -4596,7 +4645,7 @@ function carteModule(m) {
       <button class="btn-mini danger" data-a="del">✕ Supprimer</button>
     </div>
     <div style="margin-top:10px"><h2>Position (mm)</h2>
-      <div class="trio">${['X', 'Y (hauteur)', 'Z'].map((l, i) => `<div><label>${l}</label><input type="number" step="10" data-pos="${i}" value="${m.position[i]}"></div>`).join('')}</div>
+      <div class="trio" style="grid-template-columns:repeat(4,1fr)">${['X', 'Y (haut.)', 'Z'].map((l, i) => `<div><label>${l}</label><input type="number" step="10" data-pos="${i}" value="${m.position[i]}"></div>`).join('')}<div><label>Rotation °</label><input type="number" step="15" id="rot-mod" value="${m.rotation || 0}"></div></div>
     </div>
     <div class="note" style="margin-top:8px">Déplacer : bouton ✥ ou tape une distance au clavier (flèches = axe). Aligner : menu « Aligner… » en bas, puis clique le meuble de référence.${autres.length ? '' : ''}</div>`;
   cm.querySelector('[data-a=dup]').onclick = () => { const n = dupliquer(projet, m.id); choisir({ moduleId: n.id, pieceId: null }); };
@@ -4607,6 +4656,7 @@ function carteModule(m) {
     choisir({ moduleId: projet.modules[0]?.id || null, pieceId: null });
   };
   cm.querySelectorAll('[data-pos]').forEach((inp) => (inp.onchange = () => { m.position[+inp.dataset.pos] = parseFloat(inp.value) || 0; recalculer(false); }));
+  cm.querySelector('#rot-mod').onchange = (e) => { m.rotation = ((parseFloat(e.target.value) || 0) % 360 + 360) % 360; recalculer(false); };
 
   (m.typo === 'libre' ? SCHEMA_LIBRE : SCHEMA).forEach((g, gi) => {
     const det = document.createElement('details');
@@ -4767,7 +4817,7 @@ vue.onPousser = (mid, axe, signe, mm, fin) => {
 };
 
 // ---------- Saisie de distance au clavier (comme la boîte de mesure de SketchUp)
-const AXES_VCB = { x: ['X', '#c0392b'], y: ['Y (hauteur)', '#2f6fb3'], z: ['Z (profondeur)', '#3c8c4a'] };
+const AXES_VCB = { x: ['X', '#c0392b'], y: ['Y (hauteur)', '#2f6fb3'], z: ['Z (profondeur)', '#3c8c4a'], r: ['Rotation (°)', '#7a4fa0'] };
 let axeVcb = 'x';
 function majVcb() {
   $('#vcb').hidden = !(onglet === '3d' && sel.moduleId);
@@ -4784,7 +4834,8 @@ $('#vcb-val').addEventListener('keydown', (e) => {
     if (isNaN(d) || !sel.moduleId) return;
     let m = moduleSel();
     if (e.ctrlKey) { m = dupliquer(projet, m.id); m.position = [...moduleSel().position]; sel.moduleId = m.id; }
-    m.position[{ x: 0, y: 1, z: 2 }[axeVcb]] += d;
+    if (axeVcb === 'r') m.rotation = ((((m.rotation || 0) + d) % 360) + 360) % 360;
+    else m.position[{ x: 0, y: 1, z: 2 }[axeVcb]] += d;
     if (m.position[1] < 0) m.position[1] = 0;
     e.target.value = ''; e.target.blur();
     choisir({ moduleId: m.id, pieceId: null });
@@ -4914,10 +4965,23 @@ $('#btn-hd').onclick = async () => {
   const on = await vue.basculerHD();
   $('#btn-hd').classList.toggle('actif', on);
 };
-$('#btn-deplacer').onclick = () => {
-  const on = !vue.modeDeplacement;
-  vue.setDeplacement(on);
-  $('#btn-deplacer').classList.toggle('actif', on);
+function modeGumball(mode) {
+  const actif = vue.modeDeplacement && vue.gizmo.mode === (mode === 'tourner' ? 'rotate' : 'translate');
+  vue.setModeGizmo(mode === 'tourner' ? 'rotate' : 'translate');
+  vue.setDeplacement(!actif);
+  $('#btn-deplacer').classList.toggle('actif', !actif && mode === 'deplacer');
+  $('#btn-tourner').classList.toggle('actif', !actif && mode === 'tourner');
+  axeVcb = mode === 'tourner' ? 'r' : axeVcb === 'r' ? 'x' : axeVcb;
+  majVcb();
+}
+$('#btn-deplacer').onclick = () => modeGumball('deplacer');
+$('#btn-tourner').onclick = () => modeGumball('tourner');
+vue.onTourner = (id, deg, fin) => {
+  const m = projet.modules.find((x) => x.id === id);
+  if (!m) return;
+  m.rotation = ((deg % 360) + 360) % 360;
+  $('#aide').textContent = `${id} · rotation ${m.rotation}°`;
+  if (fin) recalculer(true);
 };
 $('#replier').onclick = () => {
   $('#espace').classList.toggle('replie');
@@ -4934,6 +4998,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.key.toLowerCase() === 'd' && e.ctrlKey && sel.moduleId) { e.preventDefault(); const n = dupliquer(projet, sel.moduleId); choisir({ moduleId: n.id, pieceId: null }); }
   if (e.key.toLowerCase() === 'g' && !e.ctrlKey && onglet === '3d') $('#btn-deplacer').click();
+  if (e.key.toLowerCase() === 't' && !e.ctrlKey && onglet === '3d') $('#btn-tourner').click();
 });
 
 // ---------- Plans
@@ -4978,8 +5043,15 @@ function panneauPlans() {
 }
 
 function feuillePour(portee, numero) {
+  // la feuille de fabrication d'un meuble se dessine dans son propre repère (rotation ignorée)
+  let platF = plat;
+  const mod = projet.modules.find((m) => m.id === portee);
+  if (mod?.rotation) {
+    const copie = { ...projet, modules: projet.modules.map((m) => (m.id === portee ? { ...m, rotation: 0 } : m)) };
+    platF = aplatir(copie); platF.lignesFiche = lignes;
+  }
   return genererFeuille({
-    plat, lignes, cartouche: projet.cartouche,
+    plat: platF, lignes, cartouche: projet.cartouche,
     options: {
       ...optionsPlan, moduleId: portee === 'projet' ? null : portee, image: portee === 'projet' ? imagePlan : null,
       cotesManuelles: projet.cotesManuelles[portee] || [], masques: [...vue.masques], feuille: numero || '1/1',
@@ -5603,6 +5675,99 @@ function brancherQuincaillerie() {
   document.querySelectorAll('[data-msup]').forEach((b) => (b.onclick = async () => { await supprimerModele(b.dataset.msup); await chargerModeles(); afficherMateriaux(); }));
 }
 
+// ---------- Réglages du poste (comme les Options de Rhino) + setups enregistrables
+const CLE_TRAITS = 'atelier-traits', CLE_3D = 'atelier-reglages-3d', CLE_SETUPS = 'atelier-setups';
+const TRAITS_ORIGINE = { ...TRAITS };
+const reglages3D = { navigation: 'rhino', pasRotation: 15, pasDeplacement: 10 };
+try { Object.assign(TRAITS, JSON.parse(localStorage.getItem(CLE_TRAITS) || '{}')); } catch {}
+try { Object.assign(reglages3D, JSON.parse(localStorage.getItem(CLE_3D) || '{}')); } catch {}
+function appliquerReglages3D() {
+  vue.setNavigation(reglages3D.navigation);
+  vue.pasRotation = reglages3D.pasRotation;
+  vue.gizmo.setTranslationSnap(reglages3D.pasDeplacement || null);
+  vue.gizmo.setRotationSnap(((reglages3D.pasRotation || 15) * Math.PI) / 180);
+}
+appliquerReglages3D();
+const sauverTout = () => {
+  try { localStorage.setItem(CLE_TRAITS, JSON.stringify(TRAITS)); localStorage.setItem(CLE_3D, JSON.stringify(reglages3D)); } catch {}
+  sauverStandards(); sauverReglagesCAD();
+};
+const lireSetups = () => { try { return JSON.parse(localStorage.getItem(CLE_SETUPS) || '{}'); } catch { return {}; } };
+const instantane = () => JSON.parse(JSON.stringify({ standards, reglagesCAD, traits: TRAITS, vue3d: reglages3D, biblio: projet.biblio, cartouche: { signature: projet.cartouche.signature, societe: projet.cartouche.societe, dessine: projet.cartouche.dessine } }));
+function chargerSetup(s) {
+  standards = { defauts: {}, construction: {}, ...(s.standards || {}) };
+  Object.assign(reglagesCAD, s.reglagesCAD || {});
+  Object.assign(TRAITS, TRAITS_ORIGINE, s.traits || {});
+  Object.assign(reglages3D, s.vue3d || {});
+  if (s.biblio) { projet.biblio = s.biblio; appliquerBibliotheque(projet.biblio); }
+  if (s.cartouche) Object.assign(projet.cartouche, s.cartouche);
+  appliquerStandards(); appliquerReglages3D(); sauverTout(); recalculer(true);
+}
+function afficherReglages() {
+  const setups = lireSetups();
+  const actif = localStorage.getItem('atelier-setup-actif') || '';
+  const n = (k, l, v, pas, u) => `<div class="champ"><label>${l}</label><div class="unite"><input type="number" step="${pas}" data-tr="${k}" value="${v}"><span>${u}</span></div></div>`;
+  $('#standards-page').innerHTML = `
+    <div class="fiche-entete"><div><div class="note">Comme les Options de Rhino : tout le poste se règle ici, et chaque configuration s’enregistre sous un nom.</div><h1>⚙ Réglages</h1></div></div>
+    <div class="carte"><h2>Setups enregistrés</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <select id="su-liste" style="width:auto;min-width:220px">${Object.keys(setups).length ? Object.keys(setups).map((k) => `<option ${k === actif ? 'selected' : ''}>${k}</option>`).join('') : '<option value="">(aucun setup enregistré)</option>'}</select>
+        <button class="btn" id="su-charger" ${Object.keys(setups).length ? '' : 'disabled'}>Charger</button>
+        <button class="btn" id="su-suppr" ${Object.keys(setups).length ? '' : 'disabled'}>Supprimer</button>
+        <span class="sep"></span>
+        <input type="text" id="su-nom" placeholder="Nom du setup (ex. Atelier, Chantier, Client X)" style="width:280px">
+        <button class="btn btn-plein" id="su-enreg">Enregistrer le réglage actuel</button>
+        <button class="btn" id="su-exp">Exporter</button><button class="btn" id="su-imp">Importer</button>
+        <input type="file" id="su-fichier" accept=".json" hidden>
+      </div>
+      <div class="note" style="margin-top:6px">Un setup contient : traits des plans, accrochages et grille du dessin, navigation 3D, standards d’entreprise, bibliothèque de matériaux et signature du cartouche.</div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px">
+      <div class="carte"><h2>Plans : traits et cotes</h2>
+        ${n('vu', 'Contour vu', TRAITS.vu, 0.05, 'mm')}${n('coupe', 'Contour coupé, sol', TRAITS.coupe, 0.05, 'mm')}${n('cote', 'Lignes de cote et d’attache', TRAITS.cote, 0.01, 'mm')}
+        ${n('hachure', 'Hachures', TRAITS.hachure, 0.01, 'mm')}${n('axe', 'Axes et plans de coupe', TRAITS.axe, 0.01, 'mm')}${n('cadre', 'Cadre de la feuille', TRAITS.cadre, 0.05, 'mm')}
+        ${n('texte', 'Hauteur du texte des cotes', TRAITS.texte, 0.1, 'mm')}
+        <div class="champ"><label>Extrémités de cote</label><select data-tr="extremite">${[['oblique', 'Traits obliques (agencement)'], ['fleche', 'Flèches (mécanique)'], ['point', 'Points']].map(([v, l]) => `<option value="${v}" ${TRAITS.extremite === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="ligne-btn"><button class="btn-mini" id="tr-reset">Valeurs ISO par défaut</button></div></div>
+      <div class="carte"><h2>Dessin (accrochages)</h2>
+        ${ACCROCHAGES.map(([k, l]) => `<label class="champ-case"><input type="checkbox" data-osr="${k}" ${reglagesCAD.osnap[k] ? 'checked' : ''}> ${l} actif au démarrage</label>`).join('')}
+        <div class="champ"><label>Pas de grille</label><div class="unite"><input type="number" id="rg-grille" value="${reglagesCAD.grille}"><span>mm</span></div></div>
+        <div class="champ"><label>Angle du mode Ortho</label><div class="unite"><input type="number" id="rg-ortho" value="${reglagesCAD.angleOrtho}"><span>°</span></div></div></div>
+      <div class="carte"><h2>3D : navigation et Gumball</h2>
+        <div class="champ"><label>Souris</label><select id="rg-nav"><option value="rhino" ${reglages3D.navigation === 'rhino' ? 'selected' : ''}>Comme Rhino (clic droit = tourner, Maj+clic droit = panoramique)</option><option value="classique" ${reglages3D.navigation === 'classique' ? 'selected' : ''}>Classique (clic gauche = tourner)</option></select></div>
+        <div class="champ"><label>Pas de déplacement</label><div class="unite"><input type="number" id="rg-pasd" value="${reglages3D.pasDeplacement}"><span>mm</span></div></div>
+        <div class="champ"><label>Pas de rotation</label><div class="unite"><input type="number" id="rg-pasr" value="${reglages3D.pasRotation}"><span>°</span></div></div>
+        <div class="note">Molette : zoom · vues orthogonales : clic droit = panoramique · double-clic sur le titre d’une vue : agrandir.</div></div>
+    </div>
+    <div id="std-zone"></div>`;
+  const maj = () => { sauverTout(); afficherReglages(); };
+  document.querySelectorAll('[data-tr]').forEach((i) => (i.onchange = () => { TRAITS[i.dataset.tr] = i.tagName === 'SELECT' ? i.value : parseFloat(i.value) || TRAITS[i.dataset.tr]; maj(); }));
+  $('#tr-reset').onclick = () => { Object.assign(TRAITS, TRAITS_ORIGINE); maj(); };
+  document.querySelectorAll('[data-osr]').forEach((i) => (i.onchange = () => { reglagesCAD.osnap[i.dataset.osr] = i.checked; if (cad) barreOsnap(); maj(); }));
+  $('#rg-grille').onchange = (e) => { reglagesCAD.grille = parseFloat(e.target.value) || 5; maj(); };
+  $('#rg-ortho').onchange = (e) => { reglagesCAD.angleOrtho = parseFloat(e.target.value) || 90; maj(); };
+  $('#rg-nav').onchange = (e) => { reglages3D.navigation = e.target.value; appliquerReglages3D(); maj(); };
+  $('#rg-pasd').onchange = (e) => { reglages3D.pasDeplacement = parseFloat(e.target.value) || 0; appliquerReglages3D(); maj(); };
+  $('#rg-pasr').onchange = (e) => { reglages3D.pasRotation = parseFloat(e.target.value) || 15; appliquerReglages3D(); maj(); };
+  $('#su-enreg').onclick = () => {
+    const nom = $('#su-nom').value.trim() || actif;
+    if (!nom) return alert('Donne un nom au setup.');
+    const s = lireSetups(); s[nom] = instantane();
+    try { localStorage.setItem(CLE_SETUPS, JSON.stringify(s)); localStorage.setItem('atelier-setup-actif', nom); } catch {}
+    afficherReglages();
+  };
+  $('#su-charger').onclick = () => { const nom = $('#su-liste').value; const s = lireSetups()[nom]; if (s) { chargerSetup(s); try { localStorage.setItem('atelier-setup-actif', nom); } catch {} afficherReglages(); } };
+  $('#su-suppr').onclick = () => { const nom = $('#su-liste').value; if (!confirm(`Supprimer le setup « ${nom} » ?`)) return; const s = lireSetups(); delete s[nom]; try { localStorage.setItem(CLE_SETUPS, JSON.stringify(s)); } catch {} afficherReglages(); };
+  $('#su-exp').onclick = () => telecharger(JSON.stringify({ [$('#su-nom').value.trim() || actif || 'mon-setup']: instantane() }, null, 2), 'setup-atelier.json', 'application/json');
+  $('#su-imp').onclick = () => $('#su-fichier').click();
+  $('#su-fichier').onchange = async (e) => {
+    try { const s = JSON.parse(await e.target.files[0].text()); const tous = { ...lireSetups(), ...s }; localStorage.setItem(CLE_SETUPS, JSON.stringify(tous)); afficherReglages(); }
+    catch { alert('Fichier de setup invalide'); }
+  };
+  afficherStandards();
+}
+
+
 // ---------- Standards d'entreprise (onglet)
 const CHAMPS_CONSTRUCTION = [
   ['rainureRetrait', 'Rainure de fond : distance au dos'], ['rainureProf', 'Rainure de fond : profondeur'], ['epFond', 'Épaisseur du fond'],
@@ -5625,7 +5790,7 @@ function afficherStandards() {
     }
     return `<div class="champ"><label>${c.label}${modifie(c) ? ' <span class="badge">modifié</span>' : ''}</label>${input}</div>`;
   };
-  $('#standards-page').innerHTML = `
+  $('#std-zone').innerHTML = `
     <div class="fiche-entete"><div><div class="note">Règles de ton entreprise, appliquées à chaque nouveau meuble (dans tous tes projets sur ce navigateur).</div><h1>Standards d’entreprise</h1></div>
       <div class="fiche-filtres">
         <button class="btn" id="std-exp">Exporter</button><button class="btn" id="std-imp">Importer</button>
@@ -5731,7 +5896,7 @@ function changerOnglet(o) {
   $('#panneau-plans').hidden = o !== 'plans';
   $('#panneau-calepinage').hidden = o !== 'calepinage';
   $('#vue-standards').hidden = o !== 'standards';
-  if (o === 'standards') afficherStandards();
+  if (o === 'standards') afficherReglages();
   $('#vue-montage').hidden = o !== 'montage';
   if (o === 'montage') afficherMontage();
   $('#vue-dessin').hidden = o !== 'dessin';
@@ -5792,6 +5957,7 @@ if (q.has('teststd')) {
   $('#aide').textContent = `TEST ${m.id} corps=${m.params.matCorps} porte=${m.params.epPorte} retrait=${CONSTRUCTION.retraitEtagere} haut.poignee=${TYPOLOGIES['caisson-haut'].defauts.poignee}`;
   recalculer(true);
 }
+if (q.has('testrot')) { projet.modules[3].rotation = 30; projet.modules[2].rotation = 90; recalculer(true); }
 if (q.has('testalign')) { aligner3D(projet.modules[3], projet.modules[0], 'haut'); recalculer(true); }
 if (q.has('testtirer')) { vue.onPousser('M3', 'x', 1, 150, false); vue.onPousser('M3', 'x', 1, 150, true); }
 if (q.has('testvcb')) { sel = { moduleId: 'M4', pieceId: null }; recalculer(true); axeVcb = 'y'; $('#vcb-val').value = '-200'; $('#vcb-val').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); }

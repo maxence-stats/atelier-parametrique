@@ -167,11 +167,15 @@ export class Visionneuse {
     this.gizmo.addEventListener('dragging-changed', (e) => {
       for (const v of this.vues) v.controls.enabled = !e.value;
       this.enDeplacement = e.value;
-      if (!e.value && this.gizmo.object) this.onDeplacement(this.gizmo.object.userData.moduleId, this.gizmo.object.position.toArray(), true);
+      if (!e.value && this.gizmo.object) {
+        if (this.gizmo.mode === 'rotate') this.onTourner(this.gizmo.object.userData.moduleId, Math.round((this.gizmo.object.rotation.y * 180) / Math.PI), true);
+        else this.onDeplacement(this.gizmo.object.userData.moduleId, this.gizmo.object.position.toArray(), true);
+      }
     });
     this.gizmo.addEventListener('objectChange', () => {
       const o = this.gizmo.object;
       if (!o) return;
+      if (this.gizmo.mode === 'rotate') { this.onTourner(o.userData.moduleId, Math.round((o.rotation.y * 180) / Math.PI), false); this.majCadre(); return; }
       const p = this.onDeplacement(o.userData.moduleId, o.position.toArray(), false);
       if (p) o.position.set(...p);
       this.majCadre();
@@ -192,6 +196,8 @@ export class Visionneuse {
     this.raycaster = new THREE.Raycaster();
     this.onPousser = () => {};
     this.onVue = () => {};
+    this.onTourner = () => {};
+    this.setNavigation('rhino');
 
     new ResizeObserver(() => this.redimensionner()).observe(conteneur);
     this.redimensionner();
@@ -336,6 +342,7 @@ export class Visionneuse {
     for (const { module: m, gen } of plat.modules) {
       const g = new THREE.Group();
       g.position.set(...m.position);
+      g.rotation.y = ((m.rotation || 0) * Math.PI) / 180;
       g.userData = { moduleId: m.id };
       this.meuble.add(g);
       this.groupes[m.id] = g;
@@ -585,6 +592,22 @@ export class Visionneuse {
   }
 
   setDeplacement(v) { this.modeDeplacement = v; this.selectionner(this.sel); }
+  setModeGizmo(mode) {
+    this.gizmo.setMode(mode);
+    const r = mode === 'rotate';
+    this.gizmo.showX = !r; this.gizmo.showZ = !r; this.gizmo.showY = true;
+    this.gizmo.setRotationSnap(((this.pasRotation || 15) * Math.PI) / 180);
+    this.gizmo.setSize(r ? 1.1 : 0.8);
+  }
+  // Navigation : « rhino » = clic droit pour tourner (Maj + clic droit : panoramique), clic gauche réservé à la sélection
+  setNavigation(style) {
+    this.navigation = style;
+    for (const v of this.vues) {
+      if (v.type === 'perspective') v.controls.mouseButtons = style === 'rhino'
+        ? { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
+        : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    }
+  }
 
   majCadre() {
     const g = this.sel.moduleId && this.groupes?.[this.sel.moduleId];

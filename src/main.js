@@ -7,7 +7,7 @@ import { contoursFermes as contoursFermesCAD, contoursPourExtrusion as contoursP
 import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
 import { exporterExcel } from './export/excel.js';
-import { genererFeuille, FORMATS } from './plans/plans.js';
+import { genererFeuille, FORMATS, TRAITS } from './plans/plans.js';
 import { MATERIAUX, MATERIAUX_ORIGINE, CHANTS, couleurApercu, appliquerBibliotheque } from './data/materiaux.js';
 import { REGLAGES_DEFAUT, piecesACalepiner, calepiner, svgPanneau } from './model/calepinage.js';
 import { CAMIONS_DEFAUT, REGLAGES_CHARGEMENT, colisDuProjet, charger, svgCamion } from './model/chargement.js';
@@ -152,7 +152,7 @@ function carteModule(m) {
       <button class="btn-mini danger" data-a="del">✕ Supprimer</button>
     </div>
     <div style="margin-top:10px"><h2>Position (mm)</h2>
-      <div class="trio">${['X', 'Y (hauteur)', 'Z'].map((l, i) => `<div><label>${l}</label><input type="number" step="10" data-pos="${i}" value="${m.position[i]}"></div>`).join('')}</div>
+      <div class="trio" style="grid-template-columns:repeat(4,1fr)">${['X', 'Y (haut.)', 'Z'].map((l, i) => `<div><label>${l}</label><input type="number" step="10" data-pos="${i}" value="${m.position[i]}"></div>`).join('')}<div><label>Rotation °</label><input type="number" step="15" id="rot-mod" value="${m.rotation || 0}"></div></div>
     </div>
     <div class="note" style="margin-top:8px">Déplacer : bouton ✥ ou tape une distance au clavier (flèches = axe). Aligner : menu « Aligner… » en bas, puis clique le meuble de référence.${autres.length ? '' : ''}</div>`;
   cm.querySelector('[data-a=dup]').onclick = () => { const n = dupliquer(projet, m.id); choisir({ moduleId: n.id, pieceId: null }); };
@@ -163,6 +163,7 @@ function carteModule(m) {
     choisir({ moduleId: projet.modules[0]?.id || null, pieceId: null });
   };
   cm.querySelectorAll('[data-pos]').forEach((inp) => (inp.onchange = () => { m.position[+inp.dataset.pos] = parseFloat(inp.value) || 0; recalculer(false); }));
+  cm.querySelector('#rot-mod').onchange = (e) => { m.rotation = ((parseFloat(e.target.value) || 0) % 360 + 360) % 360; recalculer(false); };
 
   (m.typo === 'libre' ? SCHEMA_LIBRE : SCHEMA).forEach((g, gi) => {
     const det = document.createElement('details');
@@ -323,7 +324,7 @@ vue.onPousser = (mid, axe, signe, mm, fin) => {
 };
 
 // ---------- Saisie de distance au clavier (comme la boîte de mesure de SketchUp)
-const AXES_VCB = { x: ['X', '#c0392b'], y: ['Y (hauteur)', '#2f6fb3'], z: ['Z (profondeur)', '#3c8c4a'] };
+const AXES_VCB = { x: ['X', '#c0392b'], y: ['Y (hauteur)', '#2f6fb3'], z: ['Z (profondeur)', '#3c8c4a'], r: ['Rotation (°)', '#7a4fa0'] };
 let axeVcb = 'x';
 function majVcb() {
   $('#vcb').hidden = !(onglet === '3d' && sel.moduleId);
@@ -340,7 +341,8 @@ $('#vcb-val').addEventListener('keydown', (e) => {
     if (isNaN(d) || !sel.moduleId) return;
     let m = moduleSel();
     if (e.ctrlKey) { m = dupliquer(projet, m.id); m.position = [...moduleSel().position]; sel.moduleId = m.id; }
-    m.position[{ x: 0, y: 1, z: 2 }[axeVcb]] += d;
+    if (axeVcb === 'r') m.rotation = ((((m.rotation || 0) + d) % 360) + 360) % 360;
+    else m.position[{ x: 0, y: 1, z: 2 }[axeVcb]] += d;
     if (m.position[1] < 0) m.position[1] = 0;
     e.target.value = ''; e.target.blur();
     choisir({ moduleId: m.id, pieceId: null });
@@ -470,10 +472,23 @@ $('#btn-hd').onclick = async () => {
   const on = await vue.basculerHD();
   $('#btn-hd').classList.toggle('actif', on);
 };
-$('#btn-deplacer').onclick = () => {
-  const on = !vue.modeDeplacement;
-  vue.setDeplacement(on);
-  $('#btn-deplacer').classList.toggle('actif', on);
+function modeGumball(mode) {
+  const actif = vue.modeDeplacement && vue.gizmo.mode === (mode === 'tourner' ? 'rotate' : 'translate');
+  vue.setModeGizmo(mode === 'tourner' ? 'rotate' : 'translate');
+  vue.setDeplacement(!actif);
+  $('#btn-deplacer').classList.toggle('actif', !actif && mode === 'deplacer');
+  $('#btn-tourner').classList.toggle('actif', !actif && mode === 'tourner');
+  axeVcb = mode === 'tourner' ? 'r' : axeVcb === 'r' ? 'x' : axeVcb;
+  majVcb();
+}
+$('#btn-deplacer').onclick = () => modeGumball('deplacer');
+$('#btn-tourner').onclick = () => modeGumball('tourner');
+vue.onTourner = (id, deg, fin) => {
+  const m = projet.modules.find((x) => x.id === id);
+  if (!m) return;
+  m.rotation = ((deg % 360) + 360) % 360;
+  $('#aide').textContent = `${id} · rotation ${m.rotation}°`;
+  if (fin) recalculer(true);
 };
 $('#replier').onclick = () => {
   $('#espace').classList.toggle('replie');
@@ -490,6 +505,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.key.toLowerCase() === 'd' && e.ctrlKey && sel.moduleId) { e.preventDefault(); const n = dupliquer(projet, sel.moduleId); choisir({ moduleId: n.id, pieceId: null }); }
   if (e.key.toLowerCase() === 'g' && !e.ctrlKey && onglet === '3d') $('#btn-deplacer').click();
+  if (e.key.toLowerCase() === 't' && !e.ctrlKey && onglet === '3d') $('#btn-tourner').click();
 });
 
 // ---------- Plans
@@ -534,8 +550,15 @@ function panneauPlans() {
 }
 
 function feuillePour(portee, numero) {
+  // la feuille de fabrication d'un meuble se dessine dans son propre repère (rotation ignorée)
+  let platF = plat;
+  const mod = projet.modules.find((m) => m.id === portee);
+  if (mod?.rotation) {
+    const copie = { ...projet, modules: projet.modules.map((m) => (m.id === portee ? { ...m, rotation: 0 } : m)) };
+    platF = aplatir(copie); platF.lignesFiche = lignes;
+  }
   return genererFeuille({
-    plat, lignes, cartouche: projet.cartouche,
+    plat: platF, lignes, cartouche: projet.cartouche,
     options: {
       ...optionsPlan, moduleId: portee === 'projet' ? null : portee, image: portee === 'projet' ? imagePlan : null,
       cotesManuelles: projet.cotesManuelles[portee] || [], masques: [...vue.masques], feuille: numero || '1/1',
@@ -1159,6 +1182,99 @@ function brancherQuincaillerie() {
   document.querySelectorAll('[data-msup]').forEach((b) => (b.onclick = async () => { await supprimerModele(b.dataset.msup); await chargerModeles(); afficherMateriaux(); }));
 }
 
+// ---------- Réglages du poste (comme les Options de Rhino) + setups enregistrables
+const CLE_TRAITS = 'atelier-traits', CLE_3D = 'atelier-reglages-3d', CLE_SETUPS = 'atelier-setups';
+const TRAITS_ORIGINE = { ...TRAITS };
+const reglages3D = { navigation: 'rhino', pasRotation: 15, pasDeplacement: 10 };
+try { Object.assign(TRAITS, JSON.parse(localStorage.getItem(CLE_TRAITS) || '{}')); } catch {}
+try { Object.assign(reglages3D, JSON.parse(localStorage.getItem(CLE_3D) || '{}')); } catch {}
+function appliquerReglages3D() {
+  vue.setNavigation(reglages3D.navigation);
+  vue.pasRotation = reglages3D.pasRotation;
+  vue.gizmo.setTranslationSnap(reglages3D.pasDeplacement || null);
+  vue.gizmo.setRotationSnap(((reglages3D.pasRotation || 15) * Math.PI) / 180);
+}
+appliquerReglages3D();
+const sauverTout = () => {
+  try { localStorage.setItem(CLE_TRAITS, JSON.stringify(TRAITS)); localStorage.setItem(CLE_3D, JSON.stringify(reglages3D)); } catch {}
+  sauverStandards(); sauverReglagesCAD();
+};
+const lireSetups = () => { try { return JSON.parse(localStorage.getItem(CLE_SETUPS) || '{}'); } catch { return {}; } };
+const instantane = () => JSON.parse(JSON.stringify({ standards, reglagesCAD, traits: TRAITS, vue3d: reglages3D, biblio: projet.biblio, cartouche: { signature: projet.cartouche.signature, societe: projet.cartouche.societe, dessine: projet.cartouche.dessine } }));
+function chargerSetup(s) {
+  standards = { defauts: {}, construction: {}, ...(s.standards || {}) };
+  Object.assign(reglagesCAD, s.reglagesCAD || {});
+  Object.assign(TRAITS, TRAITS_ORIGINE, s.traits || {});
+  Object.assign(reglages3D, s.vue3d || {});
+  if (s.biblio) { projet.biblio = s.biblio; appliquerBibliotheque(projet.biblio); }
+  if (s.cartouche) Object.assign(projet.cartouche, s.cartouche);
+  appliquerStandards(); appliquerReglages3D(); sauverTout(); recalculer(true);
+}
+function afficherReglages() {
+  const setups = lireSetups();
+  const actif = localStorage.getItem('atelier-setup-actif') || '';
+  const n = (k, l, v, pas, u) => `<div class="champ"><label>${l}</label><div class="unite"><input type="number" step="${pas}" data-tr="${k}" value="${v}"><span>${u}</span></div></div>`;
+  $('#standards-page').innerHTML = `
+    <div class="fiche-entete"><div><div class="note">Comme les Options de Rhino : tout le poste se règle ici, et chaque configuration s’enregistre sous un nom.</div><h1>⚙ Réglages</h1></div></div>
+    <div class="carte"><h2>Setups enregistrés</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <select id="su-liste" style="width:auto;min-width:220px">${Object.keys(setups).length ? Object.keys(setups).map((k) => `<option ${k === actif ? 'selected' : ''}>${k}</option>`).join('') : '<option value="">(aucun setup enregistré)</option>'}</select>
+        <button class="btn" id="su-charger" ${Object.keys(setups).length ? '' : 'disabled'}>Charger</button>
+        <button class="btn" id="su-suppr" ${Object.keys(setups).length ? '' : 'disabled'}>Supprimer</button>
+        <span class="sep"></span>
+        <input type="text" id="su-nom" placeholder="Nom du setup (ex. Atelier, Chantier, Client X)" style="width:280px">
+        <button class="btn btn-plein" id="su-enreg">Enregistrer le réglage actuel</button>
+        <button class="btn" id="su-exp">Exporter</button><button class="btn" id="su-imp">Importer</button>
+        <input type="file" id="su-fichier" accept=".json" hidden>
+      </div>
+      <div class="note" style="margin-top:6px">Un setup contient : traits des plans, accrochages et grille du dessin, navigation 3D, standards d’entreprise, bibliothèque de matériaux et signature du cartouche.</div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px">
+      <div class="carte"><h2>Plans : traits et cotes</h2>
+        ${n('vu', 'Contour vu', TRAITS.vu, 0.05, 'mm')}${n('coupe', 'Contour coupé, sol', TRAITS.coupe, 0.05, 'mm')}${n('cote', 'Lignes de cote et d’attache', TRAITS.cote, 0.01, 'mm')}
+        ${n('hachure', 'Hachures', TRAITS.hachure, 0.01, 'mm')}${n('axe', 'Axes et plans de coupe', TRAITS.axe, 0.01, 'mm')}${n('cadre', 'Cadre de la feuille', TRAITS.cadre, 0.05, 'mm')}
+        ${n('texte', 'Hauteur du texte des cotes', TRAITS.texte, 0.1, 'mm')}
+        <div class="champ"><label>Extrémités de cote</label><select data-tr="extremite">${[['oblique', 'Traits obliques (agencement)'], ['fleche', 'Flèches (mécanique)'], ['point', 'Points']].map(([v, l]) => `<option value="${v}" ${TRAITS.extremite === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="ligne-btn"><button class="btn-mini" id="tr-reset">Valeurs ISO par défaut</button></div></div>
+      <div class="carte"><h2>Dessin (accrochages)</h2>
+        ${ACCROCHAGES.map(([k, l]) => `<label class="champ-case"><input type="checkbox" data-osr="${k}" ${reglagesCAD.osnap[k] ? 'checked' : ''}> ${l} actif au démarrage</label>`).join('')}
+        <div class="champ"><label>Pas de grille</label><div class="unite"><input type="number" id="rg-grille" value="${reglagesCAD.grille}"><span>mm</span></div></div>
+        <div class="champ"><label>Angle du mode Ortho</label><div class="unite"><input type="number" id="rg-ortho" value="${reglagesCAD.angleOrtho}"><span>°</span></div></div></div>
+      <div class="carte"><h2>3D : navigation et Gumball</h2>
+        <div class="champ"><label>Souris</label><select id="rg-nav"><option value="rhino" ${reglages3D.navigation === 'rhino' ? 'selected' : ''}>Comme Rhino (clic droit = tourner, Maj+clic droit = panoramique)</option><option value="classique" ${reglages3D.navigation === 'classique' ? 'selected' : ''}>Classique (clic gauche = tourner)</option></select></div>
+        <div class="champ"><label>Pas de déplacement</label><div class="unite"><input type="number" id="rg-pasd" value="${reglages3D.pasDeplacement}"><span>mm</span></div></div>
+        <div class="champ"><label>Pas de rotation</label><div class="unite"><input type="number" id="rg-pasr" value="${reglages3D.pasRotation}"><span>°</span></div></div>
+        <div class="note">Molette : zoom · vues orthogonales : clic droit = panoramique · double-clic sur le titre d’une vue : agrandir.</div></div>
+    </div>
+    <div id="std-zone"></div>`;
+  const maj = () => { sauverTout(); afficherReglages(); };
+  document.querySelectorAll('[data-tr]').forEach((i) => (i.onchange = () => { TRAITS[i.dataset.tr] = i.tagName === 'SELECT' ? i.value : parseFloat(i.value) || TRAITS[i.dataset.tr]; maj(); }));
+  $('#tr-reset').onclick = () => { Object.assign(TRAITS, TRAITS_ORIGINE); maj(); };
+  document.querySelectorAll('[data-osr]').forEach((i) => (i.onchange = () => { reglagesCAD.osnap[i.dataset.osr] = i.checked; if (cad) barreOsnap(); maj(); }));
+  $('#rg-grille').onchange = (e) => { reglagesCAD.grille = parseFloat(e.target.value) || 5; maj(); };
+  $('#rg-ortho').onchange = (e) => { reglagesCAD.angleOrtho = parseFloat(e.target.value) || 90; maj(); };
+  $('#rg-nav').onchange = (e) => { reglages3D.navigation = e.target.value; appliquerReglages3D(); maj(); };
+  $('#rg-pasd').onchange = (e) => { reglages3D.pasDeplacement = parseFloat(e.target.value) || 0; appliquerReglages3D(); maj(); };
+  $('#rg-pasr').onchange = (e) => { reglages3D.pasRotation = parseFloat(e.target.value) || 15; appliquerReglages3D(); maj(); };
+  $('#su-enreg').onclick = () => {
+    const nom = $('#su-nom').value.trim() || actif;
+    if (!nom) return alert('Donne un nom au setup.');
+    const s = lireSetups(); s[nom] = instantane();
+    try { localStorage.setItem(CLE_SETUPS, JSON.stringify(s)); localStorage.setItem('atelier-setup-actif', nom); } catch {}
+    afficherReglages();
+  };
+  $('#su-charger').onclick = () => { const nom = $('#su-liste').value; const s = lireSetups()[nom]; if (s) { chargerSetup(s); try { localStorage.setItem('atelier-setup-actif', nom); } catch {} afficherReglages(); } };
+  $('#su-suppr').onclick = () => { const nom = $('#su-liste').value; if (!confirm(`Supprimer le setup « ${nom} » ?`)) return; const s = lireSetups(); delete s[nom]; try { localStorage.setItem(CLE_SETUPS, JSON.stringify(s)); } catch {} afficherReglages(); };
+  $('#su-exp').onclick = () => telecharger(JSON.stringify({ [$('#su-nom').value.trim() || actif || 'mon-setup']: instantane() }, null, 2), 'setup-atelier.json', 'application/json');
+  $('#su-imp').onclick = () => $('#su-fichier').click();
+  $('#su-fichier').onchange = async (e) => {
+    try { const s = JSON.parse(await e.target.files[0].text()); const tous = { ...lireSetups(), ...s }; localStorage.setItem(CLE_SETUPS, JSON.stringify(tous)); afficherReglages(); }
+    catch { alert('Fichier de setup invalide'); }
+  };
+  afficherStandards();
+}
+
+
 // ---------- Standards d'entreprise (onglet)
 const CHAMPS_CONSTRUCTION = [
   ['rainureRetrait', 'Rainure de fond : distance au dos'], ['rainureProf', 'Rainure de fond : profondeur'], ['epFond', 'Épaisseur du fond'],
@@ -1181,7 +1297,7 @@ function afficherStandards() {
     }
     return `<div class="champ"><label>${c.label}${modifie(c) ? ' <span class="badge">modifié</span>' : ''}</label>${input}</div>`;
   };
-  $('#standards-page').innerHTML = `
+  $('#std-zone').innerHTML = `
     <div class="fiche-entete"><div><div class="note">Règles de ton entreprise, appliquées à chaque nouveau meuble (dans tous tes projets sur ce navigateur).</div><h1>Standards d’entreprise</h1></div>
       <div class="fiche-filtres">
         <button class="btn" id="std-exp">Exporter</button><button class="btn" id="std-imp">Importer</button>
@@ -1287,7 +1403,7 @@ function changerOnglet(o) {
   $('#panneau-plans').hidden = o !== 'plans';
   $('#panneau-calepinage').hidden = o !== 'calepinage';
   $('#vue-standards').hidden = o !== 'standards';
-  if (o === 'standards') afficherStandards();
+  if (o === 'standards') afficherReglages();
   $('#vue-montage').hidden = o !== 'montage';
   if (o === 'montage') afficherMontage();
   $('#vue-dessin').hidden = o !== 'dessin';
@@ -1348,6 +1464,7 @@ if (q.has('teststd')) {
   $('#aide').textContent = `TEST ${m.id} corps=${m.params.matCorps} porte=${m.params.epPorte} retrait=${CONSTRUCTION.retraitEtagere} haut.poignee=${TYPOLOGIES['caisson-haut'].defauts.poignee}`;
   recalculer(true);
 }
+if (q.has('testrot')) { projet.modules[3].rotation = 30; projet.modules[2].rotation = 90; recalculer(true); }
 if (q.has('testalign')) { aligner3D(projet.modules[3], projet.modules[0], 'haut'); recalculer(true); }
 if (q.has('testtirer')) { vue.onPousser('M3', 'x', 1, 150, false); vue.onPousser('M3', 'x', 1, 150, true); }
 if (q.has('testvcb')) { sel = { moduleId: 'M4', pieceId: null }; recalculer(true); axeVcb = 'y'; $('#vcb-val').value = '-200'; $('#vcb-val').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); }
