@@ -4871,6 +4871,7 @@ vue.onSelection = (s) => {
 
 // ---------- Poussé-tiré (comme SketchUp) : la face tirée change la cote, la face opposée reste en place
 let baseTirer = null;
+let poussee = null; // dernière face tirée : la prochaine valeur tapée devient la cote exacte
 let attenteTirer = false;
 $('#btn-pousser').onclick = () => {
   vue.outilPousser = !vue.outilPousser;
@@ -4885,15 +4886,39 @@ vue.onPousser = (mid, axe, signe, mm, fin) => {
   const dim = { x: 'largeur', y: 'hauteur', z: 'profondeur' }[axe];
   const champ = (SCHEMAS[m.typo] || SCHEMA).flatMap((g) => g.champs).find((c) => c.cle === dim);
   if (!champ) return;
-  const v = Math.max(champ.min, Math.min(champ.max, b.params[dim] + mm));
+  const i = { x: 0, y: 1, z: 2 }[axe];
+  // accroche de la face tirée sur les faces des autres meubles (20 mm), sauf si une cote exacte a été tapée
+  let delta = mm;
+  if (!fin || !poussee?.exacte) {
+    const faceBase = axe === 'y' ? (signe > 0 ? b.position[1] + genererModule({ ...m, params: b.params }).encombrement.hauteur : b.position[1]) : b.position[i] + (signe * b.params[dim]) / 2;
+    let meilleur = null;
+    for (const o of plat.modules) {
+      if (o.module.id === mid) continue;
+      const bo = boiteModule(o.module, o.gen);
+      for (const f of axe === 'x' ? [bo.x0, bo.x1] : axe === 'z' ? [bo.z0, bo.z1] : [bo.y0, bo.y1]) {
+        const d = signe * (f - faceBase);
+        if (Math.abs(d - mm) < 20 && (meilleur === null || Math.abs(d - mm) < Math.abs(meilleur - mm))) meilleur = Math.round(d);
+      }
+    }
+    if (meilleur !== null) delta = meilleur;
+  }
+  const v = Math.max(champ.min, Math.min(champ.max, b.params[dim] + delta));
   const reel = v - b.params[dim];
   m.params[dim] = v;
-  const i = { x: 0, y: 1, z: 2 }[axe];
   m.position = [...b.position];
   if (axe === 'y') { if (signe < 0) m.position[1] = Math.max(0, b.position[1] - reel); }
   else m.position[i] = b.position[i] + (signe * reel) / 2;
-  $('#aide').textContent = `${m.id} · ${champ.label} : ${v} mm (${reel >= 0 ? '+' : ''}${reel})`;
-  if (fin) { baseTirer = null; recalculer(true); return; }
+  $('#aide').textContent = `${m.id} · ${champ.label} : ${v} mm (${reel >= 0 ? '+' : ''}${reel})${delta !== mm ? ' · accroché à un meuble voisin' : ''}`;
+  if (fin) {
+    baseTirer = null;
+    poussee = { mid, axe, signe, dim, label: champ.label, exacte: false };
+    recalculer(true);
+    // cote exacte au clavier, comme dans SketchUp
+    $('#vcb').hidden = false;
+    $('#vcb-axe').textContent = `${mid} · ${champ.label}`; $('#vcb-axe').style.background = '#b5652d';
+    $('#vcb-val').value = ''; $('#vcb-val').placeholder = `${v} mm`; $('#vcb-val').focus();
+    return;
+  }
   if (!attenteTirer) { attenteTirer = true; requestAnimationFrame(() => { attenteTirer = false; recalculer(false); }); }
 };
 
@@ -4901,11 +4926,23 @@ vue.onPousser = (mid, axe, signe, mm, fin) => {
 const AXES_VCB = { x: ['X', '#c0392b'], y: ['Y (hauteur)', '#2f6fb3'], z: ['Z (profondeur)', '#3c8c4a'], r: ['Rotation (°)', '#7a4fa0'] };
 let axeVcb = 'x';
 function majVcb() {
+  if (poussee && vue.outilPousser) { $('#vcb').hidden = onglet !== '3d'; return; }
   $('#vcb').hidden = !(onglet === '3d' && sel.moduleId);
   $('#vcb-axe').textContent = AXES_VCB[axeVcb][0];
   $('#vcb-axe').style.background = AXES_VCB[axeVcb][1];
 }
 $('#vcb-val').addEventListener('keydown', (e) => {
+  if (poussee && e.key === 'Enter') {
+    const v = parseFloat(e.target.value.replace(',', '.'));
+    const m = projet.modules.find((x) => x.id === poussee.mid);
+    e.target.value = '';
+    if (isNaN(v) || !m) return;
+    poussee.exacte = true;
+    baseTirer = null;
+    vue.onPousser(poussee.mid, poussee.axe, poussee.signe, v - m.params[poussee.dim], true);
+    return;
+  }
+  if (poussee && (e.key === 'Escape' || e.key.startsWith('Arrow'))) { poussee = null; $('#vcb-val').placeholder = 'distance mm'; }
   if (e.key === 'ArrowRight') { axeVcb = 'x'; majVcb(); e.preventDefault(); }
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { axeVcb = 'y'; majVcb(); e.preventDefault(); }
   if (e.key === 'ArrowLeft') { axeVcb = 'z'; majVcb(); e.preventDefault(); }
@@ -5655,12 +5692,18 @@ function imageEtape(i) {
 function afficherMontage() {
   const mt = projet.montage;
   if (!mt.etapes.length) proposerEtapes();
-  const nomEt = (e) => (e.modules ? e.modules.join(', ') : (e.pieces || []).join(', '));
+  // éléments que l'on peut affecter aux étapes : meubles (pose) ou pièces du meuble (assemblage)
+  function elementsMontage() {
+    if (mt.mode === 'pose') return projet.modules.map((m) => [m.id, `${m.id} ${nomTypo(m)}`]);
+    const mp = plat.modules.find(({ module }) => module.id === mt.moduleId);
+    return mp ? mp.gen.panneaux.map((p) => [p.id, p.nom]) : [];
+  }
   $('#montage-page').innerHTML = `
     <div class="fiche-entete"><div><div class="note">${projet.cartouche.projet} · ${mt.etapes.length} étapes</div><h1>Storyboard de montage</h1></div>
       <div class="fiche-filtres">
         <div class="segment" id="mt-mode"><button data-v="pose" class="${mt.mode === 'pose' ? 'actif' : ''}">Pose du projet</button><button data-v="assemblage" class="${mt.mode === 'assemblage' ? 'actif' : ''}">Assemblage d’un meuble</button></div>
         ${mt.mode === 'assemblage' ? `<select id="mt-mod">${projet.modules.filter((m) => m.typo !== 'libre').map((m) => `<option value="${m.id}" ${mt.moduleId === m.id ? 'selected' : ''}>${m.id} · ${nomTypo(m)}</option>`).join('')}</select>` : ''}
+        <button class="btn" id="mt-vide" title="Construire la notice soi-même, étape par étape">Notice vide</button>
         <button class="btn" id="mt-prop">Proposer les étapes</button>
         <button class="btn" id="mt-img">Générer les images</button>
         <button class="btn btn-plein" id="mt-pdf">Imprimer / PDF</button>
@@ -5670,13 +5713,24 @@ function afficherMontage() {
       <div><div class="num">ÉTAPE ${i + 1} / ${mt.etapes.length}</div>
         <input type="text" data-t="${i}" value="${e.titre.replace(/"/g, '&quot;')}">
         <textarea data-x="${i}">${e.texte}</textarea>
-        <div class="pastilles">${nomEt(e).split(', ').filter(Boolean).map((x) => `<span class="badge gris">${x}</span>`).join('')}</div></div>
+        <div class="pastilles">${elementsMontage().map(([id, nom]) => `<label class="calque" style="padding:1px 6px;border:1px solid var(--ligne);border-radius:12px;font-size:11.5px;cursor:pointer;${(e.modules || e.pieces || []).includes(id) ? 'background:var(--accent-doux);border-color:#e6c9b2' : ''}"><input type="checkbox" data-el="${i}" value="${id}" ${(e.modules || e.pieces || []).includes(id) ? 'checked' : ''} style="accent-color:var(--accent)"> ${nom}</label>`).join('')}</div>
+        <div class="note" style="margin-top:4px">Coche ce qui est posé à cette étape : l’image se met à jour.</div></div>
       <div class="outils"><button class="btn-mini" data-h="${i}" title="Monter">↑</button><button class="btn-mini" data-b="${i}" title="Descendre">↓</button><button class="btn-mini danger" data-s="${i}" title="Supprimer">✕</button></div>
     </div>`).join('')}
     <div class="ligne-btn"><button class="btn-mini" id="mt-ajout">+ Ajouter une étape (meuble sélectionné dans la 3D)</button></div>`;
   document.querySelectorAll('#mt-mode button').forEach((b) => (b.onclick = () => { mt.mode = b.dataset.v; mt.etapes = []; afficherMontage(); }));
   $('#mt-mod')?.addEventListener('change', (e) => { mt.moduleId = e.target.value; proposerEtapes(); afficherMontage(); });
   $('#mt-prop').onclick = () => { proposerEtapes(); afficherMontage(); };
+  $('#mt-vide').onclick = () => { if (!confirm('Repartir d’une notice vide ?')) return; mt.etapes = [{ titre: 'Étape 1', [mt.mode === 'pose' ? 'modules' : 'pieces']: [], texte: '' }]; imagesMontage = []; sauver(); afficherMontage(); };
+  document.querySelectorAll('[data-el]').forEach((c) => (c.onchange = () => {
+    const i = +c.dataset.el, e = mt.etapes[i], cle = mt.mode === 'pose' ? 'modules' : 'pieces';
+    const l = new Set(e[cle] || []);
+    if (c.checked) l.add(c.value); else l.delete(c.value);
+    e[cle] = elementsMontage().map(([id]) => id).filter((id) => l.has(id));
+    sauver();
+    imagesMontage[i] = imageEtape(i);
+    afficherMontage();
+  }));
   $('#mt-img').onclick = () => { imagesMontage = mt.etapes.map((_, i) => imageEtape(i)); afficherMontage(); };
   $('#mt-pdf').onclick = () => imprimerMontage();
   document.querySelectorAll('[data-t]').forEach((i) => (i.oninput = () => { mt.etapes[+i.dataset.t].titre = i.value; sauver(); }));
@@ -6046,7 +6100,13 @@ if (q.has('testparam')) {
 }
 if (q.has('testrot')) { projet.modules[3].rotation = 30; projet.modules[2].rotation = 90; recalculer(true); }
 if (q.has('testalign')) { aligner3D(projet.modules[3], projet.modules[0], 'haut'); recalculer(true); }
-if (q.has('testtirer')) { vue.onPousser('M3', 'x', 1, 150, false); vue.onPousser('M3', 'x', 1, 150, true); }
+if (q.has('testtirer')) {
+  vue.outilPousser = true;
+  vue.onPousser('M3', 'x', 1, 150, false); vue.onPousser('M3', 'x', 1, 150, true);
+  $('#vcb-val').value = '720';
+  $('#vcb-val').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+  $('#aide').textContent += ` · TEST largeur M3 = ${projet.modules[2].params.largeur}`;
+}
 if (q.has('testvcb')) { sel = { moduleId: 'M4', pieceId: null }; recalculer(true); axeVcb = 'y'; $('#vcb-val').value = '-200'; $('#vcb-val').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); }
 if (q.has('testmodele')) {
   // STL de test (cube 40 mm) affecté à la charnière Blum, pour vérifier la chaîne d'import
