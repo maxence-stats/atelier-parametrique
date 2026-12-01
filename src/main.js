@@ -6,6 +6,7 @@ import { exporterExcel } from './export/excel.js';
 import { genererFeuille, FORMATS } from './plans/plans.js';
 import { MATERIAUX, MATERIAUX_ORIGINE, CHANTS, couleurApercu, appliquerBibliotheque } from './data/materiaux.js';
 import { REGLAGES_DEFAUT, piecesACalepiner, calepiner, svgPanneau } from './model/calepinage.js';
+import { CAMIONS_DEFAUT, REGLAGES_CHARGEMENT, colisDuProjet, charger, svgCamion } from './model/chargement.js';
 import { CATALOGUE } from './data/quincaillerie.js';
 
 const $ = (s) => document.querySelector(s);
@@ -20,6 +21,8 @@ function preparerProjet() {
   projet.biblio ||= {};
   projet.stockChutes ||= [];
   projet.reglagesCal = { ...REGLAGES_DEFAUT, ...(projet.reglagesCal || {}) };
+  projet.chargement = { ...REGLAGES_CHARGEMENT, ...(projet.chargement || {}) };
+  projet.camions = JSON.parse(JSON.stringify({ ...CAMIONS_DEFAUT, ...(projet.camions || {}) }));
   appliquerBibliotheque(projet.biblio);
 }
 preparerProjet();
@@ -55,6 +58,7 @@ function recalculer(inspecteur = true) {
   if (onglet === 'fiche') afficherFiche();
   if (onglet === 'calepinage') afficherCalepinage();
   if (onglet === 'materiaux') afficherMateriaux();
+  if (onglet === 'chargement') afficherChargement();
   sauver();
 }
 
@@ -637,6 +641,66 @@ function afficherCalepinage() {
   };
 }
 
+// ---------- Chargement camion (onglet)
+function panneauChargement() {
+  const r = projet.chargement;
+  const c = projet.camions[r.camion];
+  const num = (k, l, v) => `<div class="champ"><label>${l}</label><div class="unite"><input type="number" data-cam="${k}" value="${v}"><span>${k === 'cu' ? 'kg' : 'mm'}</span></div></div>`;
+  $('#panneau-chargement').innerHTML = `
+    <div class="carte"><h2>Véhicule</h2>
+      <div class="champ"><label>Type</label><div class="segment" id="ch-cam">${Object.entries(projet.camions).map(([k, v]) => `<button data-v="${k}" class="${r.camion === k ? 'actif' : ''}">${v.nom.replace('Fourgon ', '')}</button>`).join('')}</div></div>
+      <div class="champ"><label>Conditionnement</label><div class="segment" id="ch-mode"><button data-v="sangle" class="${r.mode === 'sangle' ? 'actif' : ''}">Sanglage</button><button data-v="palette" class="${r.mode === 'palette' ? 'actif' : ''}">Palettes Europe</button></div></div>
+      <label class="champ-case"><input type="checkbox" id="ch-emp" ${r.empiler ? 'checked' : ''}> Empiler sur 2 niveaux quand c’est stable</label>
+      <div class="champ"><label>Jeu entre meubles</label><div class="unite"><input type="number" id="ch-jeu" value="${r.jeu}"><span>mm</span></div></div>
+    </div>
+    <div class="carte"><h2>Dimensions utiles · ${c.nom}</h2>
+      ${num('L', 'Longueur', c.L)}${num('l', 'Largeur', c.l)}${num('H', 'Hauteur', c.H)}${num('cu', 'Charge utile', c.cu)}
+      ${num('entre', 'Entre passages de roues', c.roues.entre)}${num('x0', 'Passage de roue : début', c.roues.x0)}${num('x1', 'Passage de roue : fin', c.roues.x1)}
+      <div class="note">Valeurs indicatives de loueurs (12 m³ ≈ 3,55 × 1,80 × 1,82 m ; 20 m³ ≈ 4,15 × 2,05 × 2,20 m). Remplace-les par celles du véhicule Supervan réservé.</div>
+    </div>`;
+  document.querySelectorAll('#ch-cam button').forEach((b) => (b.onclick = () => { r.camion = b.dataset.v; sauver(); panneauChargement(); afficherChargement(); }));
+  document.querySelectorAll('#ch-mode button').forEach((b) => (b.onclick = () => { r.mode = b.dataset.v; sauver(); panneauChargement(); afficherChargement(); }));
+  $('#ch-emp').onchange = (e) => { r.empiler = e.target.checked; sauver(); afficherChargement(); };
+  $('#ch-jeu').onchange = (e) => { r.jeu = Math.max(0, parseFloat(e.target.value) || 0); sauver(); afficherChargement(); };
+  document.querySelectorAll('[data-cam]').forEach((i) => (i.onchange = () => {
+    const k = i.dataset.cam, v = parseFloat(i.value) || 0;
+    if (['entre', 'x0', 'x1'].includes(k)) c.roues[k] = v; else c[k] = v;
+    sauver(); afficherChargement();
+  }));
+}
+function afficherChargement() {
+  const r = projet.chargement;
+  const cam = projet.camions[r.camion];
+  const colis = colisDuProjet(plat, lignes, r);
+  const res = charger(colis, cam, r);
+  const autres = Object.entries(projet.camions).filter(([k]) => k !== r.camion).map(([, c]) => {
+    const x = charger(colis, c, r);
+    return `${x.camions.length} × ${c.nom.replace('Fourgon ', '')}${x.horsGabarit.length ? ` (${x.horsGabarit.map((h) => h.id).join(', ')} hors gabarit)` : ''}`;
+  });
+  const poidsTot = colis.reduce((s, c) => s + c.poids, 0);
+  const alerte = (ch) => [ch.poids > cam.cu ? 'surcharge' : '', ch.cgPct > 0.6 ? 'charge trop à l’arrière' : ''].filter(Boolean);
+  $('#chargement-page').innerHTML = `
+    <div class="fiche-entete"><div><div class="note">${projet.cartouche.projet} · ${colis.length} colis · ${r.mode === 'palette' ? 'palettes Europe 1200 × 800' : 'sanglage direct'}</div><h1>Chargement</h1></div>
+      <div class="fiche-filtres"><button class="btn btn-plein" id="ch-imprimer">Imprimer le plan de chargement</button></div></div>
+    <div class="kpis">
+      <div class="kpi"><span>${cam.nom}</span><b>${res.camions.length} véhicule${res.camions.length > 1 ? 's' : ''}</b></div>
+      <div class="kpi"><span>Poids à transporter</span><b>${f2(poidsTot, 0)} kg</b></div>
+      <div class="kpi"><span>Remplissage moyen</span><b>${res.camions.length ? Math.round(res.camions.reduce((s, c) => s + c.remplissage, 0) / res.camions.length * 100) : 0} %</b></div>
+      <div class="kpi"><span>Autre option</span><b style="font-size:15px">${autres.join(' · ') || '—'}</b></div>
+    </div>
+    ${res.horsGabarit.length ? `<div class="groupe-mat"><h3 style="background:#f5d5d0"><span>Hors gabarit pour ce véhicule</span><small>${res.horsGabarit.map((c) => `${c.id} (${c.w}×${c.p}×${c.h}, ${f2(c.poids, 0)} kg)`).join(' · ')}</small></h3></div>` : ''}
+    ${res.camions.map((ch, i) => `<div class="groupe-mat"><h3><span>Véhicule ${i + 1} — ${cam.nom}</span><small>${f2(ch.poids, 0)} / ${cam.cu} kg · remplissage ${Math.round(ch.remplissage * 100)} % · centre de gravité à ${Math.round(ch.cgPct * 100)} % · ${ch.sangles} sangle(s) conseillée(s) ${alerte(ch).map((a) => `<span class="badge">${a}</span>`).join(' ')}</small></h3>
+      <div style="padding:12px;display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start">${svgCamion(ch, cam, 640)}
+      <table class="fiche" style="width:auto;min-width:340px"><thead><tr><th>Ordre</th><th>Colis</th><th class="n">L×P×H</th><th class="n">kg</th><th>Niveau</th></tr></thead><tbody>
+      ${ch.places.map((p, j) => `<tr><td class="n">${j + 1}</td><td><b>${p.c.id}</b> <span class="us">${p.c.nom}</span></td><td class="n">${p.c.w}×${p.c.p}×${p.c.h}</td><td class="n">${f2(p.c.poids, 0)}</td><td>${p.niveau === 2 ? 'sur ' + p.sur.c.id : 'plancher'}</td></tr>`).join('')}</tbody></table></div></div>`).join('')}
+    <div class="note">Ordre de chargement : du premier (contre la cabine) au dernier (côté portes). Meubles toujours debout ; un meuble n’est posé sur un autre que s’il est plus petit et plus léger, sauf sur un évier. Vérifie l’arrimage avant chaque départ.</div>`;
+  $('#ch-imprimer').onclick = () => {
+    $('#style-page').textContent = '@page { size: A4 landscape; margin: 10mm }';
+    $('#impression').innerHTML = `<div style="font-family:Arial">${res.camions.map((ch, i) => `<div style="page-break-after:always"><h3>${projet.cartouche.projet} — véhicule ${i + 1} : ${cam.nom} · ${f2(ch.poids, 0)} kg · CG ${Math.round(ch.cgPct * 100)} %</h3>${svgCamion(ch, cam, 950)}<p>${ch.places.map((p, j) => `${j + 1}. ${p.c.id} ${p.niveau === 2 ? '(sur ' + p.sur.c.id + ')' : ''}`).join(' · ')}</p></div>`).join('')}</div>`;
+    setTimeout(() => window.print(), 100);
+  };
+}
+
 // ---------- Bibliothèque de matériaux (onglet)
 function afficherMateriaux() {
   const lignesMat = Object.entries(MATERIAUX);
@@ -699,7 +763,10 @@ function changerOnglet(o) {
   $('#inspecteur').hidden = o !== '3d';
   $('#panneau-plans').hidden = o !== 'plans';
   $('#panneau-calepinage').hidden = o !== 'calepinage';
+  $('#vue-chargement').hidden = o !== 'chargement';
+  $('#panneau-chargement').hidden = o !== 'chargement';
   if (o === 'calepinage') { panneauCalepinage(); afficherCalepinage(); }
+  if (o === 'chargement') { panneauChargement(); afficherChargement(); }
   if (o === 'materiaux') afficherMateriaux();
   $('#espace').classList.toggle('sans-panneau', o === 'fiche' || o === 'materiaux');
   $('#btn-deplacer').disabled = $('#btn-hd').disabled = o !== '3d';
