@@ -273,6 +273,7 @@ table.edit td { vertical-align: middle; }
       <button class="onglet" data-onglet="chargement">Chargement</button>
       <button class="onglet" data-onglet="montage">Montage</button>
       <button class="onglet" data-onglet="materiaux">Matériaux</button>
+      <button class="onglet" data-onglet="standards">Standards</button>
     </div>
     <div class="actions">
       <button id="btn-deplacer" class="btn" title="Déplacer le meuble sélectionné avec les flèches (aimantation aux voisins)">✥ Déplacer</button>
@@ -355,6 +356,9 @@ table.edit td { vertical-align: middle; }
     </section>
     <section class="vue vue-fiche" id="vue-chargement" hidden>
       <div id="chargement-page" class="page-large"></div>
+    </section>
+    <section class="vue vue-fiche" id="vue-standards" hidden>
+      <div id="standards-page" class="page-large"></div>
     </section>
     <section class="vue vue-fiche" id="vue-materiaux" hidden>
       <div id="materiaux-page" class="page-large"></div>
@@ -3378,6 +3382,26 @@ const $ = (s) => document.querySelector(s);
 const SCHEMA = schemaCaisson(CATALOGUE);
 const CLE = 'atelier-projet-v2';
 
+// ---------- Standards d'entreprise (communs à tous les projets de ce navigateur)
+const CLE_STD = 'atelier-standards';
+const CLES_STD = ['ep', 'matCorps', 'matFacade', 'chant', 'fond', 'dessus', 'assemblage', 'hPieds', 'pied', 'epPorte', 'jeu', 'charniere', 'poignee', 'epPlan', 'matPlan', 'debord'];
+const CONSTRUCTION_ORIGINE = { ...CONSTRUCTION };
+const DEFAUTS_ORIGINE = Object.fromEntries(Object.entries(TYPOLOGIES).map(([k, t]) => [k, { ...t.defauts }]));
+let standards = { defauts: {}, construction: {} };
+try { standards = { defauts: {}, construction: {}, ...JSON.parse(localStorage.getItem(CLE_STD) || '{}') }; } catch {}
+function appliquerStandards() {
+  Object.assign(CONSTRUCTION, CONSTRUCTION_ORIGINE, standards.construction);
+  const base = DEFAUTS_ORIGINE['caisson-bas'];
+  for (const [k, t] of Object.entries(TYPOLOGIES)) {
+    if (k === 'libre') continue;
+    t.defauts = { ...DEFAUTS_ORIGINE[k] };
+    // une valeur propre à la typologie (ex. poignée TIP-ON du caisson haut) est conservée
+    for (const [cle, v] of Object.entries(standards.defauts)) if (DEFAUTS_ORIGINE[k][cle] === base[cle]) t.defauts[cle] = v;
+  }
+}
+appliquerStandards();
+const sauverStandards = () => { try { localStorage.setItem(CLE_STD, JSON.stringify(standards)); } catch {} };
+
 let projet;
 try { projet = JSON.parse(localStorage.getItem(CLE)); } catch { projet = null; }
 if (!projet || !projet.modules) { projet = nouveauProjet(); ajouterModule(projet, 'caisson-bas'); }
@@ -4593,6 +4617,69 @@ function brancherQuincaillerie() {
   document.querySelectorAll('[data-msup]').forEach((b) => (b.onclick = async () => { await supprimerModele(b.dataset.msup); await chargerModeles(); afficherMateriaux(); }));
 }
 
+// ---------- Standards d'entreprise (onglet)
+const CHAMPS_CONSTRUCTION = [
+  ['rainureRetrait', 'Rainure de fond : distance au dos'], ['rainureProf', 'Rainure de fond : profondeur'], ['epFond', 'Épaisseur du fond'],
+  ['retraitEtagere', 'Retrait des étagères (avant)'], ['jeuPorteCorps', 'Jeu entre porte et corps'], ['margeCharniere', 'Charnières : distance aux chants haut et bas'],
+  ['embase', 'Embase : distance au chant avant'],
+];
+function afficherStandards() {
+  const base = TYPOLOGIES['caisson-bas'].defauts;
+  const champsStd = SCHEMA.flatMap((g) => g.champs.map((c) => ({ ...c, groupe: g.groupe }))).filter((c) => CLES_STD.includes(c.cle));
+  const groupes = {};
+  for (const c of champsStd) (groupes[c.groupe] ||= []).push(c);
+  const modifie = (c) => standards.defauts[c.cle] !== undefined && standards.defauts[c.cle] !== DEFAUTS_ORIGINE['caisson-bas'][c.cle];
+  const champHtml = (c) => {
+    const v = base[c.cle];
+    let input;
+    if (c.type === 'nombre') input = `<div class="unite"><input type="number" data-std="${c.cle}" min="${c.min}" max="${c.max}" step="${c.pas}" value="${v}"><span>${c.unite}</span></div>`;
+    else {
+      const opts = c.type === 'materiau' ? matsChoisissables().map(([k, m]) => [k, m.nom]) : c.options;
+      input = `<select data-std="${c.cle}">${opts.map(([k, t]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+    }
+    return `<div class="champ"><label>${c.label}${modifie(c) ? ' <span class="badge">modifié</span>' : ''}</label>${input}</div>`;
+  };
+  $('#standards-page').innerHTML = `
+    <div class="fiche-entete"><div><div class="note">Règles de ton entreprise, appliquées à chaque nouveau meuble (dans tous tes projets sur ce navigateur).</div><h1>Standards d’entreprise</h1></div>
+      <div class="fiche-filtres">
+        <button class="btn" id="std-exp">Exporter</button><button class="btn" id="std-imp">Importer</button>
+        <button class="btn" id="std-reset">Valeurs d’origine</button>
+        <button class="btn btn-plein" id="std-appl">Appliquer aux meubles du projet</button>
+      </div></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px">
+      <div class="carte"><h2>Cotes de construction (mm)</h2>
+        ${CHAMPS_CONSTRUCTION.map(([k, l]) => `<div class="champ"><label>${l}${CONSTRUCTION[k] !== CONSTRUCTION_ORIGINE[k] ? ' <span class="badge">modifié</span>' : ''}</label><div class="unite"><input type="number" data-cons="${k}" value="${CONSTRUCTION[k]}" min="0" step="0.5"><span>mm</span></div></div>`).join('')}
+        <div class="note">Ces cotes s’appliquent tout de suite à tous les meubles (3D, plans, fiche de débit).</div></div>
+      ${Object.entries(groupes).map(([g, cs]) => `<div class="carte"><h2>${g === 'Dimensions' ? 'Épaisseurs' : g}</h2>${cs.map(champHtml).join('')}</div>`).join('')}
+    </div>
+    <input type="file" id="std-fichier" accept=".json" hidden>`;
+  document.querySelectorAll('[data-std]').forEach((i) => (i.onchange = () => {
+    const c = champsStd.find((x) => x.cle === i.dataset.std);
+    standards.defauts[c.cle] = c.type === 'nombre' ? parseFloat(i.value) : i.value;
+    sauverStandards(); appliquerStandards(); afficherStandards();
+  }));
+  document.querySelectorAll('[data-cons]').forEach((i) => (i.onchange = () => {
+    standards.construction[i.dataset.cons] = parseFloat(i.value) || 0;
+    sauverStandards(); appliquerStandards(); recalculer(false); afficherStandards();
+  }));
+  $('#std-appl').onclick = () => {
+    const n = projet.modules.filter((m) => m.typo !== 'libre').length;
+    if (!confirm(`Appliquer les standards (matériaux, chants, construction, façades, quincaillerie) aux ${n} meubles du projet ? Les dimensions et positions ne changent pas.`)) return;
+    for (const m of projet.modules) {
+      if (m.typo === 'libre') continue;
+      for (const cle of CLES_STD) m.params[cle] = TYPOLOGIES[m.typo].defauts[cle];
+    }
+    recalculer(true); afficherStandards();
+  };
+  $('#std-reset').onclick = () => { if (!confirm('Revenir aux valeurs d’origine ?')) return; standards = { defauts: {}, construction: {} }; sauverStandards(); appliquerStandards(); recalculer(false); afficherStandards(); };
+  $('#std-exp').onclick = () => telecharger(JSON.stringify(standards, null, 2), 'standards-atelier.json', 'application/json');
+  $('#std-imp').onclick = () => $('#std-fichier').click();
+  $('#std-fichier').onchange = async (e) => {
+    try { const s = JSON.parse(await e.target.files[0].text()); standards = { defauts: s.defauts || {}, construction: s.construction || {} }; sauverStandards(); appliquerStandards(); recalculer(false); afficherStandards(); }
+    catch { alert('Fichier de standards invalide'); }
+  };
+}
+
 // ---------- Bibliothèque de matériaux (onglet)
 function afficherMateriaux() {
   const lignesMat = Object.entries(MATERIAUX);
@@ -4657,6 +4744,8 @@ function changerOnglet(o) {
   $('#inspecteur').hidden = o !== '3d';
   $('#panneau-plans').hidden = o !== 'plans';
   $('#panneau-calepinage').hidden = o !== 'calepinage';
+  $('#vue-standards').hidden = o !== 'standards';
+  if (o === 'standards') afficherStandards();
   $('#vue-montage').hidden = o !== 'montage';
   if (o === 'montage') afficherMontage();
   $('#vue-dessin').hidden = o !== 'dessin';
@@ -4667,7 +4756,7 @@ function changerOnglet(o) {
   if (o === 'calepinage') { panneauCalepinage(); afficherCalepinage(); }
   if (o === 'chargement') { panneauChargement(); afficherChargement(); }
   if (o === 'materiaux') afficherMateriaux();
-  $('#espace').classList.toggle('sans-panneau', ['fiche', 'materiaux', 'montage'].includes(o));
+  $('#espace').classList.toggle('sans-panneau', ['fiche', 'materiaux', 'montage', 'standards'].includes(o));
   $('#btn-deplacer').disabled = $('#btn-hd').disabled = o !== '3d';
   if (o !== 'plans' && outil) choisirOutil(null);
   if (o === 'plans') {
@@ -4710,6 +4799,13 @@ if (q.has('mode')) document.querySelector(`#modes [data-mode="${q.get('mode')}"]
 if (q.has('hd')) $('#btn-hd').click();
 if (q.has('amb')) { $('#vue-amb').value = q.get('amb'); $('#vue-amb').onchange({ target: $('#vue-amb') }); }
 if (q.has('pdv')) vue.pointDeVue(q.get('pdv'), boite);
+if (q.has('teststd')) {
+  standards = { defauts: { matCorps: 'agglo-gris', epPorte: 19 }, construction: { retraitEtagere: 40 } };
+  appliquerStandards();
+  const m = ajouterModule(projet, 'caisson-bas');
+  $('#aide').textContent = `TEST ${m.id} corps=${m.params.matCorps} porte=${m.params.epPorte} retrait=${CONSTRUCTION.retraitEtagere} haut.poignee=${TYPOLOGIES['caisson-haut'].defauts.poignee}`;
+  recalculer(true);
+}
 if (q.has('testalign')) { aligner3D(projet.modules[3], projet.modules[0], 'haut'); recalculer(true); }
 if (q.has('testtirer')) { vue.onPousser('M3', 'x', 1, 150, false); vue.onPousser('M3', 'x', 1, 150, true); }
 if (q.has('testvcb')) { sel = { moduleId: 'M4', pieceId: null }; recalculer(true); axeVcb = 'y'; $('#vcb-val').value = '-200'; $('#vcb-val').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); }
