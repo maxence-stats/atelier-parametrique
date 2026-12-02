@@ -259,3 +259,7 @@ table.edit td { vertical-align: middle; }
   #impression { display: block; }
   #impression svg { display: block; page-break-after: always; break-after: page; }
 }
+
+.carte.meuble-courbe { border-color: var(--accent); }
+.meuble-courbe img { width: 100%; max-height: 210px; object-fit: contain; background: white; border-radius: 6px; margin: 6px 0; }
+.note.alerte-courbe { color: #b3261e; }

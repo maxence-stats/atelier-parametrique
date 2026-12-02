@@ -40,7 +40,18 @@ ci-dessous viennent de leurs aperçus publics et de supports de cours ; les poin
 ## Projection
 - Projection européenne (1er dièdre) : vue de dessus sous la vue de face, vue de gauche à droite de la face.
 
+## Échelles — ISO 5455
+- Réductions retenues en automatique : 1:2, 1:5, 1:10, 1:20, 1:50, 1:100, 1:200. 1:15 et 1:25 ne sont pas normalisées :
+  elles restent disponibles à la main. Une vue à une autre échelle porte son échelle à côté de son titre.
+
+## Banque d'accueil accessible (ERP)
+- Arrêté du 20 avril 2017 (ERP neufs) : pour lire, écrire ou utiliser un clavier, une partie au moins à 0,80 m de haut maximum,
+  avec un vide dessous de 0,30 m de profondeur, 0,60 m de largeur et 0,70 m de hauteur minimum. Pas encore généré par l'application ;
+  valeurs lues dans des extraits de recherche, à vérifier sur Légifrance avant un vrai projet.
+
 ## Sources
+- ISO 5455:1979 (aperçu) : https://cdn.standards.iteh.ai/samples/11500/dc0452907ab547f5aee36c22006aa275/ISO-5455-1979.pdf
+- Arrêté du 20 avril 2017 : https://www.maine-et-loire.gouv.fr/contenu/telechargement/16410/111979/file/arrete_du_20_avril_2017_relatif_a_l_accessibilite_desph_dans_les_erp.pdf
 - ISO 5457 (aperçu) : https://cdn.standards.iteh.ai/samples/29017/18ae933e25804736af953d3c92e76c4d/ISO-5457-1999.pdf
 - ISO 7200:2004 : https://www.iso.org/standard/35446.html
 - ISO 7573:2008 (aperçu) : https://cdn.standards.iteh.ai/samples/43883/2e81effe1cb7450b9cb2b31710cc6107/ISO-7573-2008.pdf

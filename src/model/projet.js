@@ -1,5 +1,7 @@
 // Projet = une composition de modules (caissons) positionnés dans la pièce, avec réglages par pièce.
 import { TYPOLOGIES, POSE_Y, genererCaisson, genererLibre, genererPlanTravail, genererPanneau } from './caisson.js';
+import { genererBanque } from './banque.js';
+import { echantillonner, contoursFermes, contoursPourExtrusion, boite, longueurPolyligne } from '../cad/geometrie.js';
 
 export function nouveauProjet() {
   return {
@@ -83,9 +85,11 @@ export function genererModule(m) {
   const res = m.typo === 'libre' ? genererLibre(m.params, `${m.id} · ${m.params.nom || t.nom}`)
     : m.typo === 'plan-travail' ? genererPlanTravail(m.params, `${m.id} · Plan de travail ${m.params.largeur}`)
     : m.typo === 'panneau' ? genererPanneau(m.params, `${m.id} · ${m.params.nom} ${m.params.hauteur}`)
+    : m.typo === 'banque' ? genererBanque(m.params, `${m.id} · Banque d’accueil ${m.params.largeur}`)
     : genererCaisson({ ...m.params, __typo: m.typo }, `${m.id} · ${t.nom} ${m.params.largeur}`);
   res.panneaux = res.panneaux.map((p) => appliquerSurcharges(p, m.surcharges[p.id]));
   if (m.typo === 'libre') Object.assign(m.params, { largeur: res.encombrement.largeur, hauteur: res.encombrement.hauteur, profondeur: res.encombrement.profondeur });
+  if (m.typo === 'banque') { m.params.profondeur = Math.round(res.encombrement.profondeur); if (m.params.suit) m.params.largeur = Math.round(res.encombrement.largeur); }
   return res;
 }
 
@@ -101,11 +105,59 @@ export function aplatir(projet) {
     const tourne = ([x, y, z]) => [x * ca + z * sa + ox, y + oy, -x * sa + z * ca + oz];
     const quart = Math.abs(Math.round((m.rotation || 0) / 90)) % 2 === 1;
     const taille = (t) => (quart ? [t[2], t[1], t[0]] : t);
-    for (const p of g.panneaux) panneaux.push({ ...p, moduleId: m.id, meuble: g.nomMeuble, monde: tourne(p.centre), taille: taille(p.taille), tailleLocale: p.taille });
+    const biais = Math.abs(ca * sa) > 1e-9;
+    for (const p of g.panneaux) {
+      const q = { ...p, moduleId: m.id, meuble: g.nomMeuble, monde: tourne(p.centre), taille: taille(p.taille), tailleLocale: p.taille };
+      if (p.rotY !== undefined || p.forme?.orientation === 'plat' || biais) {
+        // contour réel vu de dessus (pièces courbes ou de biais) et boîte qui l'entoure
+        const [lx, , lz] = p.taille, f = p.forme?.orientation === 'plat' ? p.forme : null, b = p.rotY || 0, cb = Math.cos(b), sb = Math.sin(b);
+        const cs = f ? f.contours.map((c) => c.map(([x, y]) => [x - f.L / 2, f.H / 2 - y])) : [[[-lx / 2, -lz / 2], [lx / 2, -lz / 2], [lx / 2, lz / 2], [-lx / 2, lz / 2]]];
+        const monde = (l) => l.map((c) => c.map(([x, z]) => { const w = tourne([p.centre[0] + x * cb + z * sb, 0, p.centre[2] - x * sb + z * cb]); return [w[0], w[2]]; }));
+        q.poly = monde(cs);
+        const xs = q.poly.flat().map((w) => w[0]), zs = q.poly.flat().map((w) => w[1]);
+        const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+        if (p.vuDessus) { const [a, d] = p.vuDessus; q.poly = monde([[[a, -lz / 2], [d, -lz / 2], [d, lz / 2], [a, lz / 2]]]); }
+        q.boite = { c: [(x0 + x1) / 2, q.monde[1], (z0 + z1) / 2], t: [x1 - x0, p.taille[1], z1 - z0] };
+      }
+      panneaux.push(q);
+    }
     for (const o of g.objets3d) objets.push({ ...o, moduleId: m.id, monde: tourne(o.position) });
     for (const q of g.quinc) quinc.push({ ...q, moduleId: m.id });
   }
   return { panneaux, objets, quinc, modules };
+}
+
+// ---------- Meubles pilotés par une courbe de l'onglet Dessin (m.source = identifiant de la courbe)
+// Le meuble relit sa courbe, se reconstruit, et suit ses déplacements sans perdre ceux faits à la main en 3D.
+const CAISSONS = ['caisson-bas', 'caisson-evier', 'caisson-haut', 'colonne', 'casier', 'plan-travail'];
+export function typesPourCourbe(e) {
+  const ouv = echantillonner(e)[0];
+  if (!ouv || longueurPolyligne(ouv.pts, ouv.ferme) < 300) return [];
+  return ['banque', ...(e.type === 'rect' ? CAISSONS : []), ...(contoursFermes(e).length ? ['libre'] : [])];
+}
+export function suivreTraces(projet) {
+  for (const m of projet.modules) {
+    if (!m.source) continue;
+    const e = (projet.esquisse?.entites || []).find((x) => x.id === m.source);
+    m.sourceAbsente = !e;
+    if (!e || !typesPourCourbe(e).includes(m.typo)) { m.sourceAbsente = true; continue; }
+    let d;
+    if (m.typo === 'banque') {
+      const t = echantillonner(e)[0];
+      Object.assign(m.params, { suit: true, arc: false, ferme: t.ferme, trace: { pts: t.pts.map((q) => [...q]), ferme: t.ferme } });
+      d = genererModule(m).decal;
+    } else if (m.typo === 'libre') {
+      const b = boite(e);
+      Object.assign(m.params, { L: b.x1 - b.x0, H: b.y1 - b.y0, contours: contoursPourExtrusion([e]).map((c) => c.map(([x, y]) => [x - b.x0, y - b.y0])) });
+      d = [(b.x0 + b.x1) / 2, -(b.y0 + b.y1) / 2];
+    } else { m.params.largeur = Math.round(e.w); m.params.profondeur = Math.round(e.h); d = [e.x + e.w / 2, -(e.y + e.h / 2)]; }
+    if (!m.decal) { m.position[0] = d[0]; m.position[2] = d[1]; }
+    else {
+      const a = ((m.rotation || 0) * Math.PI) / 180, dx = d[0] - m.decal[0], dz = d[1] - m.decal[1];
+      m.position[0] += dx * Math.cos(a) + dz * Math.sin(a); m.position[2] += -dx * Math.sin(a) + dz * Math.cos(a);
+    }
+    m.decal = d;
+  }
 }
 
 // Boîte englobante d'un module en coordonnées pièce.

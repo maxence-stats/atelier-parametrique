@@ -233,7 +233,9 @@ export class Visionneuse {
     const sel = div.querySelector('select');
     sel.onchange = () => this.setTypeVue(vue, sel.value);
     div.querySelector('.vp-titre').addEventListener('dblclick', (e) => { if (e.target.tagName !== 'SELECT') this.basculerMax(vue); });
-    div.addEventListener('dblclick', (e) => { if (e.target === div && !this.outilPousser) this.basculerMax(vue); });
+    div.addEventListener('dblclick', (e) => { if (e.target.closest?.('.vp-titre') || this.outilPousser) return;
+      // double-clic sur un meuble : prend le panneau seul ; dans le vide : agrandit la vue
+      if (this.viser(e, vue)) this.clic(e, vue, true); else this.basculerMax(vue); });
     let down = null;
     div.addEventListener('pointerenter', () => this.activerVue(vue));
     div.addEventListener('pointerdown', (e) => {
@@ -375,6 +377,7 @@ export class Visionneuse {
         }
         const matR = materiauPanneau(pan.materiau);
         const mesh = new THREE.Mesh(geo, matR);
+        if (pan.rotY) mesh.rotation.y = pan.rotY;
         mesh.userData = { moduleId: m.id, pieceId: pan.id, categorie: pan.categorie, materiau: pan.materiau, base: new THREE.Vector3(...pan.centre), eclate: new THREE.Vector3(...pan.eclate), matPropre: true, matRendu: matR };
         mesh.castShadow = mesh.receiveShadow = true;
         const bx = pan.forme ? geo : new THREE.BoxGeometry(...pan.taille);
@@ -555,9 +558,9 @@ export class Visionneuse {
     return this.raycaster.intersectObjects(cibles, false)[0];
   }
 
-  clic(e, vue) {
+  clic(e, vue, piece = e.ctrlKey && e.shiftKey) {
     const hit = this.viser(e, vue || this.vues[1]);
-    this.onSelection(hit ? { moduleId: hit.object.userData.moduleId, pieceId: hit.object.userData.pieceId } : { moduleId: null, pieceId: null }, e);
+    this.onSelection(hit ? { moduleId: hit.object.userData.moduleId, pieceId: piece ? hit.object.userData.pieceId : null } : { moduleId: null, pieceId: null }, piece ? null : e);
   }
 
   // ---------- Fenêtre de sélection (comme Rhino) : vers la droite = meubles entièrement dedans, vers la gauche = tout ce qu'elle touche

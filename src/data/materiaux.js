@@ -13,6 +13,7 @@ export const MATERIAUX = {
   'plaque-chene':  { famille: 'Plaqués bois', nom: 'MDF plaqué chêne vernis', densite: 720, aspect: 'bois', essence: 'chene', vernis: true, fil: true, format: [2500, 1220] },
   'plaque-noyer':  { famille: 'Plaqués bois', nom: 'MDF plaqué noyer vernis', densite: 720, aspect: 'bois', essence: 'noyer', vernis: true, fil: true, format: [2500, 1220] },
   'cp-bouleau':    { famille: 'Plaqués bois', nom: 'Contreplaqué bouleau',    densite: 680, aspect: 'bois', essence: 'bouleau', fil: true, format: [2500, 1250] },
+  'cp-cintrable':  { famille: 'Plaqués bois', nom: 'Contreplaqué cintrable peuplier', densite: 450, aspect: 'bois', essence: 'bouleau', format: [2500, 1220] },
   'chene-massif':  { famille: 'Plaqués bois', nom: 'Chêne lamellé-collé',     densite: 700, aspect: 'bois', essence: 'chene', vernis: true, fil: true, format: [3000, 650] },
   // Laqués
   'mdf-laque-blanc':  { famille: 'MDF laqués', nom: 'MDF laqué blanc mat',  densite: 750, aspect: 'laque', couleur: '#f1efea', format: [2800, 2070] },

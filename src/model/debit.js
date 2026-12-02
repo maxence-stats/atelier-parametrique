@@ -28,14 +28,14 @@ export function ficheDeDebit(plat) {
       ep: pan.ep, longueur: pan.longueur, largeur: pan.largeur, qte: 1, fil: pan.fil, chants: c,
       longueurDebit: pan.longueur - epChant(c.l1) - epChant(c.l2),
       largeurDebit: pan.largeur - epChant(c.L1) - epChant(c.L2),
-      usinages: pan.usinages, densite: mat.densite, format: mat.format,
+      aire: pan.aire, usinages: pan.usinages, densite: mat.densite, format: mat.format,
     };
     index.set(cle, ligne);
     lignes.push(ligne);
   }
   for (const l of lignes) {
     l.surface = (l.longueur * l.largeur * l.qte) / 1e6;
-    l.poids = l.surface * (l.ep / 1000) * l.densite;
+    l.poids = (l.aire ? (l.aire * l.qte) / 1e6 : l.surface) * (l.ep / 1000) * l.densite;
   }
   return lignes;
 }

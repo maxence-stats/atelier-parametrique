@@ -1,10 +1,11 @@
 import { Visionneuse } from './render/visionneuse.js';
+import { SIGNATURE } from './plans/signature.js';
 import { schemaCaisson, TYPOLOGIES, SCHEMA_LIBRE, SCHEMAS, CONSTRUCTION } from './model/caisson.js';
 import { etapesPose, etapesAssemblage } from './model/montage.js';
 import { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } from './render/modeles3d.js';
 import { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES } from './cad/editeur.js';
 import { contoursFermes as contoursFermesCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD } from './cad/geometrie.js';
-import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, boiteModule, aimanter, genererModule } from './model/projet.js';
+import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, suivreTraces, typesPourCourbe, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
 import { exporterExcel } from './export/excel.js';
 import { genererFeuille, FORMATS, TRAITS } from './plans/plans.js';
@@ -72,6 +73,7 @@ function boiteTotale() {
 
 // ---------- Recalcul complet : projet → 3D + fiche + plans
 function recalculer(inspecteur = true) {
+  suivreTraces(projet);
   plat = aplatir(projet);
   lignes = ficheDeDebit(plat);
   plat.lignesFiche = lignes;
@@ -83,6 +85,7 @@ function recalculer(inspecteur = true) {
   if (inspecteur) afficherInspecteur();
   afficherResume();
   if (typeof majVcb === 'function') majVcb();
+  if (onglet === 'dessin' && cad) { cad.dessiner(); majApercuCourbe(); }
   if (onglet === 'plans') dessinerPlan();
   if (onglet === 'fiche') afficherFiche();
   if (onglet === 'calepinage') afficherCalepinage();
@@ -155,6 +158,7 @@ function carteModule(m) {
   cm.className = 'carte';
   const autres = projet.modules.filter((x) => x.id !== m.id);
   cm.innerHTML = `<div class="carte-titre"><b>${m.id} · ${nomTypo(m)}</b></div>
+    ${m.source ? `<div class="note" style="margin-bottom:6px">${m.sourceAbsente ? 'Sa courbe a été supprimée : la forme est figée.' : 'Construit sur une courbe de l’onglet Dessin : sa forme se change là-bas.'}</div>` : ''}
     <div class="ligne-btn">
       <button class="btn-mini" data-a="dup">⧉ Dupliquer à côté</button>
       <button class="btn-mini" data-a="sup">⬒ Superposer</button>
@@ -345,7 +349,7 @@ $('#btn-pousser').onclick = () => {
 };
 vue.onPousser = (mid, axe, signe, mm, fin) => {
   const m = projet.modules.find((x) => x.id === mid);
-  if (!m || m.typo === 'libre' || m.typo === 'panneau') return;
+  if (!m || m.typo === 'libre' || m.typo === 'panneau' || (m.source && axe !== 'y')) return;
   if (!baseTirer) baseTirer = { params: { ...m.params }, position: [...m.position] };
   const b = baseTirer;
   const dim = { x: 'largeur', y: 'hauteur', z: 'profondeur' }[axe];
@@ -597,9 +601,10 @@ document.addEventListener('keydown', (e) => {
 const CLE_SIGNATURE = 'atelier-signature';
 let signatureImage = null;
 try { signatureImage = localStorage.getItem(CLE_SIGNATURE); } catch {}
+signatureImage ??= SIGNATURE; // '' = retirée volontairement
 function changerSignature(url) {
-  signatureImage = url || null;
-  try { if (url) localStorage.setItem(CLE_SIGNATURE, url); else localStorage.removeItem(CLE_SIGNATURE); } catch {}
+  signatureImage = url || '';
+  try { localStorage.setItem(CLE_SIGNATURE, signatureImage); } catch {}
 }
 // Image de signature (fond noir, blanc ou transparent) → trait noir sur fond transparent, recadré au plus juste
 async function lireSignature(fichier) {
@@ -652,7 +657,7 @@ function panneauPlans() {
       <div class="note" style="margin-top:6px">La feuille « Fabrication » d’un meuble donne la vue de face sans façade avec repères, les coupes A-A et B-B hachurées, la porte vue de l’intérieur avec ses usinages et un détail agrandi de la charnière. Les pièces masquées dans la 3D disparaissent aussi des plans.</div>
     </div>
     <div class="carte"><h2>Cartouche</h2>
-      <div class="ligne-btn" style="margin-bottom:8px"><button class="btn-mini" id="pl-sig">✎ ${signatureImage ? 'Changer ma signature' : 'Ajouter ma signature (image)'}</button>${signatureImage ? '<button class="btn-mini danger" id="pl-sig-x">✕ Retirer</button>' : ''}<input type="file" id="pl-sig-f" accept="image/*" hidden></div>
+      <div class="ligne-btn" style="margin-bottom:8px"><button class="btn-mini" id="pl-sig">✎ ${signatureImage ? 'Changer ma signature' : 'Ajouter une signature (image)'}</button>${signatureImage ? '<button class="btn-mini danger" id="pl-sig-x">✕ Retirer</button>' : ''}<input type="file" id="pl-sig-f" accept="image/*" hidden></div>
       ${champs.map(([k, l]) => `<div class="champ"><label>${l}</label><input type="text" data-cart="${k}" value="${(c[k] || '').replace(/"/g, '&quot;')}"></div>`).join('')}</div>
     <div class="ligne-btn">
       <button class="btn btn-plein" id="pl-imprimer">Imprimer / PDF</button>
@@ -1071,12 +1076,13 @@ function initCAD() {
     + '<div class="cad-groupe" style="margin-left:auto"><div class="icones"><button id="cad-ze" title="Zoom étendu (tout voir)"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg><span>Tout voir</span></button></div><span class="titre">Vue</span></div>';
   cad = new EditeurCAD({
     svg: $('#ds-svg'), invite: $('#cad-invite'), saisie: $('#cad-saisie'), etat: projet.esquisse, reglages: reglagesCAD,
-    onChange: (quoi) => { if (quoi === 'reglages') { sauverReglagesCAD(); barreOsnap(); } else sauver(); },
+    onChange: (quoi) => { if (quoi === 'reglages') { sauverReglagesCAD(); barreOsnap(); } else if (projet.modules.some((m) => m.source)) recalculer(false); else sauver(); },
     onSelection: () => panneauDessin(),
     onCoord: (t) => ($('#ds-coord').textContent = t),
     onCommande: (c) => document.querySelectorAll('#cad-barre [data-cmd]').forEach((b) => b.classList.toggle('actif', b.dataset.cmd === c)),
   });
-  document.querySelectorAll('#cad-barre [data-cmd]').forEach((b) => (b.onclick = () => { b.blur(); cad.derniereCommande = b.dataset.cmd; cad.lancer(b.dataset.cmd); }));
+  document.querySelectorAll('#cad-barre [data-cmd]').forEach((b) => (b.onclick = () => { b.blur(); cad.lancer(b.dataset.cmd); }));
+  cad.fond = fondMeubles;
   $('#cad-ze').onclick = () => cad.zoomEtendu();
   barreOsnap();
 }
@@ -1096,6 +1102,71 @@ function barreOsnap() {
   $('[data-ortho]').onchange = (e) => { reglagesCAD.ortho = e.target.checked; sauverReglagesCAD(); barreOsnap(); };
   $('[data-reperes]').onchange = (e) => { reglagesCAD.reperes = e.target.checked; sauverReglagesCAD(); barreOsnap(); };
   $('#cad-grille').onchange = (e) => { reglagesCAD.grille = +e.target.value; sauverReglagesCAD(); };
+}
+// Meubles construits sur une courbe : vus en gris sous le dessin
+function fondMeubles(k) {
+  return projet.modules.filter((m) => m.source && m.decal && !m.sourceAbsente && !m.rotation).map((m) => {
+    const dx = m.position[0] - m.decal[0], dz = m.position[2] - m.decal[1];
+    return plat.panneaux.filter((p) => p.moduleId === m.id).sort((a, b) => a.monde[1] + a.tailleLocale[1] / 2 - b.monde[1] - b.tailleLocale[1] / 2).map((p) => {
+      const [x, , z] = p.monde, [a, , b] = p.taille, cs = p.poly || [[[x - a / 2, z - b / 2], [x + a / 2, z - b / 2], [x + a / 2, z + b / 2], [x - a / 2, z + b / 2]]];
+      return `<path data-meuble="${m.id}" d="${cs.map((c) => 'M' + c.map((q) => `${(q[0] - dx).toFixed(1)} ${(q[1] - dz).toFixed(1)}`).join(' L') + ' Z').join(' ')}" fill="${p.categorie === 'plan' ? '#e9dccb' : '#efedea'}" fill-opacity=".85" stroke="#8d877d" stroke-width="${0.7 * k}" pointer-events="none"/>`;
+    }).join('');
+  }).join('');
+}
+const meubleDe = (e) => e && projet.modules.find((m) => m.source === e.id && !m.sourceAbsente);
+function majApercuCourbe() {
+  const img = $('#mc-img'), m = img && projet.modules.find((x) => x.id === img.dataset.m);
+  if (!m) return;
+  img.src = vue.captureCadree([m.id])?.url || '';
+  const g = plat.modules.find((x) => x.module === m).gen, l = lignes.filter((x) => x.moduleId === m.id);
+  $('#mc-info').textContent = `${Math.round(g.encombrement.largeur)} × ${Math.round(g.encombrement.hauteur)} × ${Math.round(g.encombrement.profondeur)} mm · ${l.reduce((s, x) => s + x.qte, 0)} pièces · ${f2(l.reduce((s, x) => s + x.poids, 0), 1)} kg`;
+  $('#mc-alerte').textContent = g.alerte || '';
+}
+function creerMeubleSurCourbe(e, typo) {
+  let m;
+  if (typo === 'libre') {
+    projet.compteur++;
+    m = { id: 'M' + projet.compteur, typo, surcharges: {}, position: [0, 740, 0], params: { ...TYPOLOGIES.libre.defauts, nom: 'Plateau', orientation: 'plat', ep: 25, materiau: 'agglo-chene' } };
+    projet.modules.push(m);
+  } else m = ajouterModule(projet, typo);
+  m.source = e.id;
+  sel = { moduleId: m.id, pieceId: null };
+  vue.cadre = false;
+  recalculer(false);
+  panneauDessin();
+  cad.dessiner();
+  return m;
+}
+function carteMeubleCourbe(e) {
+  const c = document.createElement('div'), m = meubleDe(e);
+  c.className = 'carte meuble-courbe';
+  if (m) {
+    c.innerHTML = `<h2>${m.id} · ${nomTypo(m)}</h2><img id="mc-img" data-m="${m.id}" alt="Aperçu du meuble"><div class="note" id="mc-info"></div><div class="note alerte-courbe" id="mc-alerte"></div>
+      <div class="note" style="margin:4px 0 8px">Ce meuble suit la courbe : modifie-la (cotes, glisser, F10 pour ses points) et il se recalcule.</div>`;
+    (m.typo === 'libre' ? SCHEMA_LIBRE : SCHEMAS[m.typo] || SCHEMA).forEach((g, i) => {
+      const champs = g.champs.filter((x) => (!x.si || m.params[x.si]) && !(['largeur', 'profondeur'].includes(x.cle)));
+      if (!champs.length) return;
+      const d = document.createElement('details');
+      d.className = 'groupe'; d.open = i < 2;
+      d.innerHTML = `<summary>${g.groupe}</summary>`;
+      champs.forEach((x) => d.appendChild(champ(m, x)));
+      c.appendChild(d);
+    });
+    const b = document.createElement('div');
+    b.className = 'ligne-btn';
+    b.innerHTML = '<button class="btn btn-plein" id="mc-3d">Voir en 3D</button><button class="btn-mini" id="mc-sep" title="Le meuble reste tel quel et ne suit plus la courbe">Détacher</button><button class="btn-mini danger" id="mc-sup">✕ Supprimer le meuble</button>';
+    c.appendChild(b);
+    b.querySelector('#mc-3d').onclick = () => { sel = { moduleId: m.id, pieceId: null }; vue.cadre = false; changerOnglet('3d'); recalculer(true); };
+    b.querySelector('#mc-sep').onclick = () => { delete m.source; recalculer(false); panneauDessin(); };
+    b.querySelector('#mc-sup').onclick = () => { if (!confirm(`Supprimer ${m.id} ? La courbe reste.`)) return; supprimer(projet, m.id); sel = { moduleId: null, pieceId: null }; recalculer(false); panneauDessin(); };
+    return c;
+  }
+  const types = e ? typesPourCourbe(e) : [];
+  c.innerHTML = `<h2>En faire un meuble</h2>${types.length ? `<div class="champ"><label>Type de meuble</label><select id="mc-typo">${types.map((k) => `<option value="${k}">${k === 'libre' ? 'Plateau à cette forme' : TYPOLOGIES[k].nom}</option>`).join('')}</select></div>
+    <button class="btn btn-plein" id="mc-go">Créer le meuble sur cette courbe</button><div class="note" style="margin-top:6px">La courbe est vue de dessus. Le meuble se recalcule quand tu la changes.</div>`
+    : `<div class="note">${e ? 'Cette courbe est trop courte (300 mm minimum).' : 'Sélectionne une seule courbe (rond, arc, ligne, rectangle…) pour choisir un type de meuble.'}</div>`}`;
+  if (types.length) c.querySelector('#mc-go').onclick = () => creerMeubleSurCourbe(e, c.querySelector('#mc-typo').value);
+  return c;
 }
 function panneauDessin() {
   if (!cad) return;
@@ -1120,10 +1191,12 @@ function panneauDessin() {
       <div class="champ"><label id="ex-ep-lab">Épaisseur / hauteur</label><div class="unite"><input type="number" id="ex-ep" value="${sel.some((x) => x.meta?.cintre) ? 1100 : 21}"><span>mm</span></div></div>
       <div class="champ"><label>Matériau</label><select id="ex-mat">${matOpts}</select></div>
       <button class="btn btn-plein" id="ex-go" ${fermes.length ? '' : 'disabled'}>Extruder la sélection</button>
-      <div class="note" style="margin-top:6px">Sélectionne des contours fermés (un contour dans un autre = un trou). Banque d’accueil : trace la courbe de façade vue de dessus, « Épaissir » de 19 mm, puis extrusion en hauteur ; la fiche de débit donne le développé du panneau cintré.</div>
+      <div class="note" style="margin-top:6px">Sélectionne des contours fermés (un contour dans un autre = un trou).</div>
     </div>
     <div class="carte"><h2>Souris et clavier</h2><div class="note" style="line-height:1.6">
     Fenêtre vers la droite : ce qui est dedans. Vers la gauche : ce qu’elle touche. Maj ajoute, Ctrl enlève.<br>Clic droit = Entrée · Maj ou F8 = ortho · F10 = points de contrôle<br><b>600</b> longueur · <b>600,400</b> cotes ou point · <b>@dx,dy</b> relatif · <b>@800&lt;45</b> longueur et angle · <b>&lt;45</b> bloque l’angle</div></div>`;
+  $('#panneau-dessin').firstElementChild.after(carteMeubleCourbe(e));
+  majApercuCourbe();
   document.querySelectorAll('[data-ep]').forEach((i) => (i.onchange = () => {
     const v = parseFloat(i.value); if (isNaN(v)) return;
     cad.memoriser();
@@ -1545,6 +1618,7 @@ function changerOnglet(o) {
   $('#vue-calepinage').hidden = o !== 'calepinage';
   $('#vue-materiaux').hidden = o !== 'materiaux';
   $('#inspecteur').hidden = o !== '3d';
+  if (o === '3d' && plat) afficherInspecteur();
   $('#panneau-plans').hidden = o !== 'plans';
   $('#panneau-calepinage').hidden = o !== 'calepinage';
   $('#vue-standards').hidden = o !== 'standards';
@@ -1809,6 +1883,10 @@ if (q.has('testcad')) setTimeout(async () => {
     await vide({ type: 'arc', c: [0, 0], r: 1000, a0: 0.5, a1: 2.5 }); await outil('epaissir'); await att(); await clic(0, 1000); await taper('21'); await clic(0, 1300);
     ok('épaissir : arc de 21 mm vers l’extérieur', E()[1]?.meta?.ep === 21 && Math.abs(E()[1].meta.developpe - 2021) <= 2, JSON.stringify(E()[1]?.meta && [E()[1].meta.ep, E()[1].meta.developpe]));
     await vide(rect(0, 0, 400, 200)); await outil('epaissir'); await att(); await clic(100, 0); await clic(700, 100); ok('épaissir : forme fermée = cadre', E()[1]?.contours?.length === 2, E()[1]?.contours?.length);
+    await vide(rect(0, 0, 400, 200)); await taper('offset'); await clic(100, 0); await bouger(700, 100); await taper('20'); await entree();
+    ok('offset : nom, Entrée, rectangle, 20, Entrée → extérieur', E().length === 2 && B(E()[1]) === '-20,-20,420,220', E()[1] && B(E()[1]));
+    cad.sel = []; await entree(); ok('Entrée à vide relance offset', cad.commande === 'decaler', cad.commande);
+    await clic(100, 0); await bouger(200, 100); await entree(); await entree(); ok('offset : intérieur selon la souris', E().length === 3 && B(E()[2]) === '20,20,380,180', E()[2] && B(E()[2]));
     // propositions de commandes
     await vide(rect(0, 0, 400, 400), rect(200, 200, 400, 400));
     inp.focus(); inp.value = 'curve boolé'; inp.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1832,6 +1910,57 @@ if (q.has('testcad')) setTimeout(async () => {
   console.log('TESTCAD ' + res.join(' | '));
   $('#cad-invite').textContent = res.filter((r) => r.startsWith('OK')).length + '/' + res.length + ' tests OK';
 }, 500);
+if (q.has('testcourbe')) setTimeout(async () => {
+  projet = nouveauProjet(); preparerProjet(); projet.esquisse.entites = []; sel = { moduleId: null, pieceId: null };
+  changerOnglet('dessin'); await new Promise((r) => setTimeout(r, 150));
+  cad.etat = projet.esquisse; cad.sel = []; recalculer(false);
+  const res = [], ok = (n, c, d) => res.push(`${c ? 'OK ' : 'ECHEC '}${n} (${d})`), svg = $('#ds-svg'), att = () => new Promise((r) => setTimeout(r, 30));
+  const P = (x, y) => { const p = svg.createSVGPoint(); p.x = x; p.y = -y; const s = p.matrixTransform(svg.getScreenCTM()); return [s.x, s.y]; };
+  const ev = (t, x, y, o = {}) => { const [a, b] = P(x, y); (document.elementFromPoint(a, b) || svg).dispatchEvent(new PointerEvent(t, { clientX: a, clientY: b, button: 0, bubbles: true, ...o })); };
+  const clic = async (x, y) => { ev('pointermove', x, y); ev('pointerdown', x, y); ev('pointerup', x, y); await att(); };
+  const sain = (m, nom) => {
+    const g = plat.modules.find((x) => x.module === m).gen, ps = plat.panneaux.filter((x) => x.moduleId === m.id);
+    const trop = ps.filter((x) => { const [a, l] = MATERIAUX[x.materiau].format; return Math.max(x.longueur, x.largeur) > a || Math.min(x.longueur, x.largeur) > l; });
+    ok(nom + ' : valeurs et pièces valides', ps.length > 5 && !trop.length && !JSON.stringify(g, (k, v) => (typeof v === 'number' && !isFinite(v) ? 'NAN' : v)).includes('NAN') && lignes.filter((l) => l.moduleId === m.id).every((l) => l.poids > 0), `${ps.length} pièces ${trop.map((x) => `${x.id} ${x.longueur}×${x.largeur}`)} ${g.alerte}`);
+    return g;
+  };
+  const somme = (m, pre) => plat.panneaux.filter((x) => x.moduleId === m.id && x.id.startsWith(pre)).reduce((s, x) => s + x.longueur, 0);
+  try {
+    cad.vue = { x: -2500, y: -2500, w: 6500, h: 3500 }; cad.dessiner();
+    $('#cad-barre [data-cmd="cercle"]').click(); await att(); await clic(0, 0); await clic(1500, 0);
+    ok('rond tracé, types proposés', !!$('#mc-go') && $('#mc-typo').value === 'banque', [...($('#mc-typo')?.options || [])].map((o) => o.textContent));
+    $('#mc-go').click(); await att();
+    const m = projet.modules[0], e = projet.esquisse.entites[0];
+    ok('rond : rien ne se croise', !plat.modules[0].gen.alerte, plat.modules[0].gen.alerte);
+    sain(m, 'rond');
+    ok('parement = périmètre − ouverture', Math.abs(somme(m, 'parement') - (2 * Math.PI * 1500 - 900)) < 6, somme(m, 'parement'));
+    ok('meuble visible sous le dessin et aperçu', svg.querySelectorAll('[data-meuble]').length > 5 && $('#mc-img').src.length > 5000, svg.querySelectorAll('[data-meuble]').length);
+    const avant = somme(m, 'parement'), champR = document.querySelector('[data-ep="r"]');
+    champR.value = 2000; champR.onchange(); await att();
+    ok('rayon 2000 tapé : la banque se recalcule', Math.abs(somme(m, 'parement') - (2 * Math.PI * 2000 - 900)) < 6 && somme(m, 'parement') > avant, somme(m, 'parement'));
+    m.position[0] += 500; recalculer(false); const x0 = m.position[0];
+    cad.sel = [e.id]; await clic(1000, 100); ev('pointermove', 1000, 100); ev('pointerdown', 1000, 100); ev('pointermove', 1300, 100); ev('pointerup', 1300, 100); await att();
+    ok('courbe glissée de 300 : le meuble suit et garde son déplacement 3D', Math.abs(m.position[0] - x0 - 300) < 1.5, m.position[0] - x0);
+    const h = [...document.querySelectorAll('.meuble-courbe .champ')].find((x) => x.textContent.startsWith('Hauteur du comptoir')).querySelector('input');
+    h.value = 1000; h.dispatchEvent(new Event('input', { bubbles: true })); await att();
+    ok('hauteur réglée dans le Dessin', boite.y1 === 1000, boite.y1);
+    cad.annuler(); await att(); ok('Ctrl+Z sur la courbe : le meuble revient', Math.abs(m.position[0] - x0) < 1.5, m.position[0] - x0);
+    cad.etat.entites = []; cad.valider(); await att(); ok('courbe supprimée : le meuble reste', m.sourceAbsente && plat.panneaux.length > 5, m.sourceAbsente);
+    supprimer(projet, m.id);
+    const essais = { 'arc': { type: 'arc', c: [0, 0], r: 1800, a0: 3.5, a1: 5.9 }, 'courbe en S': { type: 'courbe', mode: 'interp', pts: [[0, 0], [1200, -500], [2600, 200], [4000, -200]] }, 'ligne': { type: 'ligne', a: [0, 0], b: [2400, 0] },
+      'L à angle vif': { type: 'poly', ferme: false, pts: [[0, 1800], [0, 0], [2600, 0]] }, 'rectangle': { type: 'rect', x: 0, y: 0, w: 3500, h: 2600 }, 'petit rond': { type: 'cercle', cx: 0, cy: 0, r: 500 } };
+    for (const [nom, ent] of Object.entries(essais)) {
+      const x = cad.ajouter(ent), b = creerMeubleSurCourbe(x, 'banque'), g = sain(b, nom);
+      if (q.get('testcourbe') === nom) { cad.sel = [x.id]; projet.modules = [b]; cad.etat.entites = [x]; recalculer(false); cad.valider(); cad.zoomEtendu(); console.log('TESTCAD ' + res.join(' | ')); return; }
+      if (nom !== 'petit rond') ok(nom + ' : rien ne se croise', !/croisent/.test(g.alerte), g.alerte);
+      else ok('petit rond : alerte affichée', !!g.alerte, g.alerte);
+      if (nom === 'L à angle vif') ok('L : façade = 4400', Math.abs(somme(b, 'parement') - 4400) < 5, somme(b, 'parement'));
+    }
+    const rr = cad.ajouter({ type: 'rect', x: 5000, y: 0, w: 900, h: 550 }), k = creerMeubleSurCourbe(rr, 'caisson-bas');
+    rr.w = 700; cad.valider(); await att(); ok('rectangle → caisson, largeur suivie', k.params.largeur === 700 && k.params.profondeur === 550 && k.position[0] === 5350 && k.position[2] === -275, [k.params.largeur, k.params.profondeur, ...k.position].join());
+  } catch (err) { res.push('ERREUR ' + err.stack); }
+  console.log('TESTCAD ' + res.join(' | '));
+}, 500);
 if (q.has('testfen')) setTimeout(async () => {
   // Fenêtre de sélection dans la vue 3D de dessus, puis déplacement du groupe
   changerOnglet('3d'); vue.setDisposition('4');
@@ -1852,6 +1981,35 @@ if (q.has('testfen')) setTimeout(async () => {
   } catch (err) { res.push('ERREUR ' + err.stack); }
   console.log('TESTCAD ' + res.join(' | '));
 }, 500);
+if (q.has('demobanque')) {
+  projet = nouveauProjet(); preparerProjet();
+  const b = ajouterModule(projet, 'banque');
+  for (const k of ['largeur', 'fleche', 'profPlan', 'hauteur']) if (q.has(k)) b.params[k] = +q.get(k);
+  Object.assign(projet.cartouche, { projet: 'Accueil', client: 'Démo' });
+  vue.cadre = false; sel = { moduleId: b.id, pieceId: null };
+  recalculer(true);
+  // contrôles : développé = fibre neutre × angle, pièces dans le format brut, poids positif, emprise = somme des pièces
+  const c = b.params, R = (c.largeur ** 2 / 4 + c.fleche ** 2) / (2 * c.fleche), an = 2 * Math.atan2(c.largeur / 2, R - c.fleche), res = [];
+  const ok = (n, v, d) => res.push(`${v ? 'OK ' : 'ECHEC '}${n} (${d})`);
+  const somme = (pre) => plat.panneaux.filter((x) => x.id.startsWith(pre)).reduce((s, x) => s + x.longueur, 0);
+  ok('développé du parement', Math.abs(somme('parement') - (R - 0.4) * an) < 2, somme('parement') + ' / ' + (R - 0.4) * an);
+  ok('développé du pli 1', Math.abs(somme('pli0') - (R - 0.8 - 7.5) * an) < 2, somme('pli0'));
+  const trop = plat.panneaux.filter((x) => { const [a, l] = MATERIAUX[x.materiau].format; return Math.max(x.longueur, x.largeur) > a || Math.min(x.longueur, x.largeur) > l; });
+  ok('toutes les pièces tiennent dans un panneau brut', !trop.length, trop.map((x) => `${x.id} ${x.longueur}×${x.largeur}`).join());
+  const bb = plat.panneaux.reduce((s, x) => ({ x0: Math.min(s.x0, x.boite.c[0] - x.boite.t[0] / 2), x1: Math.max(s.x1, x.boite.c[0] + x.boite.t[0] / 2), z0: Math.min(s.z0, x.boite.c[2] - x.boite.t[2] / 2), z1: Math.max(s.z1, x.boite.c[2] + x.boite.t[2] / 2) }), { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 });
+  ok('emprise = pièces', Math.abs(bb.x1 - bb.x0 - (boite.x1 - boite.x0)) < 2 && Math.abs(bb.z1 - bb.z0 - (boite.z1 - boite.z0)) < 2, [bb.x1 - bb.x0, boite.x1 - boite.x0, bb.z1 - bb.z0, boite.z1 - boite.z0].map(Math.round).join());
+  const g = plat.modules[0].gen, M = vue.mesh[b.id + '/montant-0'];
+  ok('pas de valeur invalide', !JSON.stringify(g, (k, v) => (typeof v === 'number' && !isFinite(v) ? 'NAN' : v)).includes('NAN') && lignes.every((l) => l.poids > 0), totaux(lignes, quinc).poidsTotal.toFixed(1) + ' kg');
+  const v3 = vue.vues.find((x) => x.type === 'perspective'), rr = v3.div.getBoundingClientRect();
+  if (rr.width && !q.has('onglet')) setTimeout(() => {
+    let p0 = null;
+    for (let i = 1; i < 20 && !p0; i++) { const e = { clientX: rr.left + (rr.width * i) / 20, clientY: rr.top + rr.height / 2 }; if (vue.viser(e, v3)) p0 = e; }
+    const go = (t) => v3.div.dispatchEvent(new (t === 'dblclick' ? MouseEvent : PointerEvent)(t, { ...p0, button: 0, pointerId: 1, bubbles: true }));
+    go('pointerdown'); go('pointerup'); ok('clic : meuble entier', sel.moduleId === b.id && !sel.pieceId, sel.pieceId);
+    go('dblclick'); ok('double-clic : panneau seul', !!sel.pieceId, sel.pieceId);
+    console.log('TESTCAD ' + res.join(' | '));
+  }, 500); else console.log('TESTCAD ' + res.join(' | '));
+}
 if (q.has('testsig')) {
   // Signature de test : trait blanc sur fond noir, comme une photo
   const c = Object.assign(document.createElement('canvas'), { width: 600, height: 600 }), x = c.getContext('2d');

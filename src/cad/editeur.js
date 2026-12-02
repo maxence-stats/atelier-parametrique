@@ -237,7 +237,7 @@ export class EditeurCAD {
     if (!a) {
       if (!t.trim()) { if (this.derniereCommande) this.lancer(this.derniereCommande); return; }
       const cmd = this.trouverCommande(t.trim());
-      if (cmd) { this.derniereCommande = cmd; this.lancer(cmd); } else this.message(`Commande inconnue : « ${t} »`);
+      if (cmd) { this.lancer(cmd); } else this.message(`Commande inconnue : « ${t} »`);
       return;
     }
     if (a.type === 'nombre') {
@@ -249,7 +249,7 @@ export class EditeurCAD {
     const o = a.options;
     // un nom de commande complet tapé pendant une commande la remplace
     const autre = s.length > 2 && !/\d/.test(s) && this.trouverCommande(t.trim());
-    if (autre) { this.derniereCommande = autre; this.lancer(autre); return; }
+    if (autre) { this.lancer(autre); return; }
     if (a.type === 'selection') { if (s === '') this.resoudre(true); return; }
     if (o.surNombre && /^\d+(?:[.,]\d+)?$/.test(s)) { this.message(o.surNombre(parseFloat(s.replace(',', '.')))); this.dessiner(); return; }
     if (a.type === 'entite') { if (s === '') this.echap(); return; }
@@ -327,7 +327,7 @@ export class EditeurCAD {
     const t = this.saisie.value, p = this.propositions[this.choixProp];
     this.saisie.value = '';
     this.fermerPropositions();
-    if (p) { this.derniereCommande = p; this.lancer(p); } else this.interpreterSaisie(t);
+    if (p) { this.lancer(p); } else this.interpreterSaisie(t);
   }
 
   async lancer(nom) {
@@ -335,6 +335,7 @@ export class EditeurCAD {
     if (nom === 'annuler') return this.annuler();
     if (nom === 'supprimer') { if (this.sel.length) { this.memoriser(); this.etat.entites = this.etat.entites.filter((e) => !this.sel.includes(e.id)); this.sel = []; this.valider(); } return; }
     this.commande = nom;
+    if (nom !== 'zoom') this.derniereCommande = nom; // rappelée par Entrée à vide
     const jeton = (this.jeton = (this.jeton || 0) + 1); // une commande interrompue ne doit pas effacer la suivante
     this.onCommande?.(nom);
     try {
@@ -597,17 +598,21 @@ export class EditeurCAD {
     const C = await chargerClipper();
     const e = this.sel.length === 1 ? this.entite(this.sel[0]) : (await this.demanderEntite(nom === 'Épaisseur' ? 'Courbe à épaissir' : 'Courbe à décaler')).e;
     this.sel = [e.id];
-    let passant = false;
+    let passant = false, fixe = false;
     const valeur = (p) => (passant ? Math.round(Math.min(...G.segments(e).map((s) => distSeg(p, s))) * 10) / 10 : this.reglages[cle] ?? defaut);
-    const invite = () => `Côté ( ${nom}=${passant ? 'souris' : fmt(this.reglages[cle] ?? defaut)} : tape une valeur pour la changer${cle === 'dernierDecalage' ? `, ParPoint=${passant ? 'Oui' : 'Non'} : P` : ''} )`;
+    const invite = () => (fixe || passant ? `Côté : clic ou Entrée ( ${nom}=${passant ? 'souris' : fmt(this.reglages[cle] ?? defaut)} )` : `${nom} <${fmt(this.reglages[cle] ?? defaut)}>${cle === 'dernierDecalage' ? ' ( ParPoint=P )' : ''}`);
     for (;;) {
       this.apercu = (p) => calcul(e, valeur(p), p, C);
       const p = await this.demanderPoint(invite(), {
-        surNombre: (n) => { if (n > 0) { this.reglages[cle] = n; passant = false; this.onChange?.('reglages'); } return invite(); },
+        surNombre: (n) => { if (n > 0) { this.reglages[cle] = n; passant = false; fixe = true; this.onChange?.('reglages'); } return invite(); },
+        finEntree: true,
         choix: cle === 'dernierDecalage' ? { P: 'point' } : {}, infos: (q) => `${fmt(valeur(q))} mm`,
       });
-      if (p.choix) { passant = !passant; continue; }
-      const res = calcul(e, valeur(p), p, C);
+      if (p?.choix) { passant = !passant; continue; }
+      // Entrée : accepte la distance proposée, puis valide du côté où se trouve la souris
+      if (p === null && !fixe && !passant) { fixe = true; continue; }
+      const ou = p || this.accroche?.pt || this.curseur;
+      const res = calcul(e, valeur(ou), ou, C);
       if (!res) { this.note = 'Décalage impossible : la valeur est trop grande pour cette forme'; return null; }
       this.memoriser();
       const n = this.ajouter(res);
@@ -969,6 +974,7 @@ export class EditeurCAD {
       <pattern id="cad-G" width="${pas * 10}" height="${pas * 10}" patternUnits="userSpaceOnUse"><rect width="${pas * 10}" height="${pas * 10}" fill="url(#cad-g)"/><path d="M ${pas * 10} 0 L 0 0 0 ${pas * 10}" fill="none" stroke="#d2cdc4" stroke-width="${k}"/></pattern></defs>
       <rect x="${this.vue.x - this.vue.w}" y="${this.vue.y - this.vue.h * 2}" width="${this.vue.w * 3}" height="${this.vue.h * 5}" fill="url(#cad-G)"/>
       <line x1="${this.vue.x - this.vue.w}" y1="0" x2="${this.vue.x + 2 * this.vue.w}" y2="0" stroke="#c0392b" stroke-width="${k}" opacity=".45"/><line x1="0" y1="${this.vue.y - 2 * this.vue.h}" x2="0" y2="${this.vue.y + 3 * this.vue.h}" stroke="#3c8c4a" stroke-width="${k}" opacity=".45"/>`;
+    s += this.fond?.(k) || ''; // meubles construits sur les courbes
     for (const e of this.etat.entites) {
       const on = this.sel.includes(e.id);
       const ferme = G.contoursFermes(e).length > 0;
