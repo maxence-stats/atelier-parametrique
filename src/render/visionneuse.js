@@ -1,4 +1,5 @@
 // Visionneuse 3D : scène studio, modules, quincailleries, cotes, vue éclatée, sélection, déplacement, rendu HD.
+import * as G2 from '../cad/geometrie.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
@@ -101,6 +102,21 @@ function environnementStudio() {
   return tex;
 }
 
+// Enveloppe convexe de points écran
+function enveloppe(pts) {
+  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const demi = (l) => {
+    const h = [];
+    for (const q of l) {
+      while (h.length > 1 && (h[h.length - 1][0] - h[h.length - 2][0]) * (q[1] - h[h.length - 2][1]) - (h[h.length - 1][1] - h[h.length - 2][1]) * (q[0] - h[h.length - 2][0]) <= 0) h.pop();
+      h.push(q);
+    }
+    h.pop();
+    return h;
+  };
+  return [...demi(p), ...demi([...p].reverse())];
+}
+
 export class Visionneuse {
   constructor(conteneur) {
     this.conteneur = conteneur;
@@ -190,6 +206,9 @@ export class Visionneuse {
     this.eclate = 0;
     this.sel = { moduleId: null, pieceId: null };
     this.onSelection = () => {};
+    this.onFenetre = () => {};
+    this.cadresMulti = new THREE.Group();
+    this.scene.add(this.cadresMulti);
     this.onDeplacement = () => {};
     this.hd = false;
 
@@ -221,6 +240,7 @@ export class Visionneuse {
       this.activerVue(vue);
       down = [e.clientX, e.clientY];
       if (this.outilPousser && e.button === 0) this.debutPousser(e, vue);
+      else if (e.button === 0 && (vue.type !== 'perspective' || this.navigation === 'rhino')) this.debutFenetre(e, vue);
     });
     div.addEventListener('pointerup', (e) => {
       if (this.poussee) return this.finPousser();
@@ -537,7 +557,60 @@ export class Visionneuse {
 
   clic(e, vue) {
     const hit = this.viser(e, vue || this.vues[1]);
-    this.onSelection(hit ? { moduleId: hit.object.userData.moduleId, pieceId: hit.object.userData.pieceId } : { moduleId: null, pieceId: null });
+    this.onSelection(hit ? { moduleId: hit.object.userData.moduleId, pieceId: hit.object.userData.pieceId } : { moduleId: null, pieceId: null }, e);
+  }
+
+  // ---------- Fenêtre de sélection (comme Rhino) : vers la droite = meubles entièrement dedans, vers la gauche = tout ce qu'elle touche
+  debutFenetre(e, vue) {
+    if (this.fenetre || this.gizmo.dragging) return;
+    const x0 = e.clientX, y0 = e.clientY;
+    const cadre = document.createElement('div');
+    cadre.className = 'fenetre-sel';
+    this.fenetre = { x0, y0 };
+    const actif = (ev) => !this.gizmo.dragging && !this.enDeplacement && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 4;
+    const bouger = (ev) => {
+      if (!actif(ev)) { cadre.remove(); return; }
+      if (!cadre.isConnected) document.body.appendChild(cadre);
+      cadre.classList.toggle('croisee', ev.clientX < x0);
+      Object.assign(cadre.style, { left: Math.min(x0, ev.clientX) + 'px', top: Math.min(y0, ev.clientY) + 'px', width: Math.abs(ev.clientX - x0) + 'px', height: Math.abs(ev.clientY - y0) + 'px' });
+    };
+    const finir = (ev) => {
+      window.removeEventListener('pointermove', bouger, true);
+      window.removeEventListener('pointerup', finir, true);
+      window.removeEventListener('pointercancel', finir, true);
+      cadre.remove();
+      this.fenetre = null;
+      if (ev.type === 'pointerup' && actif(ev)) this.onFenetre(this.modulesDansFenetre(vue, x0, y0, ev.clientX, ev.clientY), ev);
+    };
+    window.addEventListener('pointermove', bouger, true);
+    window.addEventListener('pointerup', finir, true);
+    window.addEventListener('pointercancel', finir, true);
+  }
+  modulesDansFenetre(vue, xa, ya, xb, yb) {
+    const r = vue.div.getBoundingClientRect(), croisee = xb < xa;
+    const x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), y0 = Math.min(ya, yb), y1 = Math.max(ya, yb);
+    const dans = ([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    const coins = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], bords = coins.map((c, i) => [c, coins[(i + 1) % 4]]);
+    this.scene.updateMatrixWorld(true);
+    vue.camera.updateMatrixWorld();
+    const res = [];
+    for (const [id, g] of Object.entries(this.groupes || {})) {
+      const contours = [];
+      for (const m of Object.values(this.mesh || {})) {
+        if (m.userData.moduleId !== id || !m.visible) continue;
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+        const { min, max } = m.geometry.boundingBox, pts = [];
+        for (let i = 0; i < 8; i++) {
+          const p = new THREE.Vector3(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).applyMatrix4(m.matrixWorld).project(vue.camera);
+          pts.push([r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]);
+        }
+        contours.push(enveloppe(pts));
+      }
+      if (!contours.length) continue;
+      const touche = (c) => c.some(dans) || coins.some((q) => G2.dedans(q, c)) || c.some((p, i) => bords.some((b) => G2.intersectionSegments([p, c[(i + 1) % c.length]], b)));
+      if (croisee ? contours.some(touche) : contours.every((c) => c.every(dans))) res.push(id);
+    }
+    return res;
   }
 
   // ---------- Poussé-tiré : on tire une face extérieure du meuble, la cote correspondante suit
@@ -621,6 +694,15 @@ export class Visionneuse {
     if (g) {
       this.scene.updateMatrixWorld(true);
       this.cadreSel.box.setFromObject(g).expandByScalar(0.004);
+    }
+    // sélection multiple : un cadre par meuble
+    for (const c of [...this.cadresMulti.children]) { this.cadresMulti.remove(c); c.geometry.dispose(); }
+    this.cadresMulti.visible = this.cadreSel.visible;
+    for (const id of this.sel.multi || []) {
+      const o = this.groupes?.[id];
+      if (!o || id === this.sel.moduleId) continue;
+      this.cadresMulti.add(new THREE.Box3Helper(new THREE.Box3().setFromObject(o).expandByScalar(0.004), 0xb5652d));
+      this.cadresMulti.children.at(-1).material = this.cadreSel.material;
     }
   }
 
@@ -744,8 +826,43 @@ export class Visionneuse {
     else this.labels.domElement.style.display = 'none';
   }
 
+  // Perspective cadrée sur les meubles demandés (tous si rien), sur fond blanc : pour les plans
+  captureCadree(ids = null) {
+    const etat = { pos: this.camera.position.clone(), quat: this.camera.quaternion.clone(), fond: this.scene.background, fog: this.scene.fog, sol: this.sol.visible, decor: this.decor.visible, aspect: this.camera.aspect };
+    const cache = Object.entries(this.groupes || {}).filter(([id, g]) => g.visible && ids && !ids.includes(id)).map(([, g]) => g);
+    cache.forEach((g) => (g.visible = false));
+    const b = new THREE.Box3();
+    this.scene.updateMatrixWorld(true);
+    for (const [id, g] of Object.entries(this.groupes || {})) if (!ids || ids.includes(id)) for (const m of g.children) if (m.visible) b.expandByObject(m);
+    if (b.isEmpty()) { cache.forEach((g) => (g.visible = true)); return null; }
+    this.scene.background = new THREE.Color(0xffffff); this.scene.fog = null; this.sol.visible = false; this.decor.visible = false;
+    const c = b.getCenter(new THREE.Vector3()), dir = new THREE.Vector3(0.75, 0.42, 1).normalize();
+    this.camera.position.copy(c).addScaledVector(dir, 10);
+    this.camera.lookAt(c);
+    this.camera.updateMatrixWorld();
+    // recule juste assez pour que les 8 coins tiennent dans l'image
+    const inv = this.camera.quaternion.clone().invert();
+    const coins = Array.from({ length: 8 }, (_, i) => new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).sub(c).applyQuaternion(inv));
+    // l'image prend les proportions du meuble : pas de blanc inutile sur la feuille
+    const ratio = Math.max(0.5, Math.min(2.4, Math.max(...coins.map((p) => Math.abs(p.x))) / Math.max(...coins.map((p) => Math.abs(p.y)))));
+    const largeur = Math.round(1200 * Math.sqrt(ratio)), hauteur = Math.round(1200 / Math.sqrt(ratio));
+    const tv = Math.tan((this.camera.fov * Math.PI) / 360) * 0.93, th = tv * ratio;
+    let d = 0;
+    for (const p of coins) {
+      d = Math.max(d, Math.abs(p.x) / th + p.z, Math.abs(p.y) / tv + p.z);
+    }
+    this.camera.position.copy(c).addScaledVector(dir, d);
+    this.camera.updateMatrixWorld();
+    const url = this.capture(largeur, hauteur);
+    this.camera.position.copy(etat.pos); this.camera.quaternion.copy(etat.quat); this.camera.updateMatrixWorld();
+    this.scene.background = etat.fond; this.scene.fog = etat.fog; this.sol.visible = etat.sol; this.decor.visible = etat.decor;
+    cache.forEach((g) => (g.visible = true));
+    return { url, ratio };
+  }
+
   capture(largeur = 1400, hauteur = 900) {
     // Image propre (sans cotes, sans sélection) pour les plans.
+    const multi = this.cadresMulti.visible; this.cadresMulti.visible = false;
     const etat = { c: this.cotes.visible, s: this.cadreSel.visible, g: this.gizmo.getHelper().visible };
     this.cotes.visible = false; this.cadreSel.visible = false; this.gizmo.getHelper().visible = false;
     const taille = new THREE.Vector2();
@@ -761,6 +878,7 @@ export class Visionneuse {
     this.camera.aspect = aspect; this.camera.updateProjectionMatrix();
     if (this.composer) this.composer.setSize(taille.x, taille.y);
     this.redimensionner();
+    this.cadresMulti.visible = multi;
     this.cotes.visible = etat.c; this.cadreSel.visible = etat.s; this.gizmo.getHelper().visible = etat.g;
     return url;
   }

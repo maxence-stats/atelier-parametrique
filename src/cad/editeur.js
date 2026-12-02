@@ -4,10 +4,14 @@
 import * as G from './geometrie.js';
 import { chargerClipper } from '../model/dessin.js';
 
-const ECH = 100;
+const ECH = 1000;
 const versC = (cs) => cs.map((c) => c.map(([x, y]) => ({ X: Math.round(x * ECH), Y: Math.round(y * ECH) })));
 const depuisC = (ps) => ps.map((p) => p.map((q) => [q.X / ECH, q.Y / ECH]));
 const r2 = (n) => Math.round(n * 100) / 100;
+const norme = (x) => x.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+const distSeg = (p, s) => { const q = G.projeteSurSegment(p, s); return Math.hypot(q[0] - p[0], q[1] - p[1]); };
+const tourne = (a) => { while (a <= -Math.PI) a += G.TAU; while (a > Math.PI) a -= G.TAU; return a; };
+const DEG = Math.PI / 180;
 const fmt = (n) => (Math.round(n * 10) / 10).toString().replace('.', ',');
 
 export const ACCROCHAGES = [['fin', 'Fin'], ['milieu', 'Milieu'], ['centre', 'Centre'], ['intersection', 'Int'], ['perpendiculaire', 'Perp'], ['tangente', 'Tan'], ['quadrant', 'Quad'], ['proche', 'Proche'], ['grille', 'Grille']];
@@ -18,16 +22,26 @@ export const COMMANDES = {
   deplacer: ['Déplacer', 'M'], copier: ['Copier', 'CO'], rotation: ['Rotation', 'RO'], miroir: ['Miroir', 'MI'], echelle: ['Échelle', 'E'],
   reseau: ['Réseau', 'RE'], reseaupolaire: ['Réseau polaire', 'RP'],
   decaler: ['Décaler', 'O'], conge: ['Congé', 'F'], chanfrein: ['Chanfrein', 'CH'], joindre: ['Joindre', 'J'], eclater: ['Éclater', 'X'], epaissir: ['Épaissir (panneau cintré)', 'EP'],
+  courbebool: ['Booléen de courbes', 'CB'], points: ['Points de contrôle', 'PO'], toutsel: ['Tout sélectionner', 'TS'], zoom: ['Zoom étendu', 'ZE'],
   union: ['Union', 'U'], difference: ['Différence', 'D'], intersection: ['Intersection', 'I'], supprimer: ['Supprimer', 'DEL'], annuler: ['Annuler', 'Z'],
+};
+
+// Noms anglais de Rhino et variantes, pour les propositions pendant la frappe
+export const NOMS = {
+  ligne: ['Line', 'Polyline'], polyligne: ['Polyline'], arc: ['Arc', 'Arc3Pt'], arccentre: ['Arc', 'ArcCenter'], cercle: ['Circle'], rectangle: ['Rectangle'],
+  courbe: ['InterpCrv', 'Curve'], courbecp: ['Curve', 'ControlPointCurve'], deplacer: ['Move'], copier: ['Copy'], rotation: ['Rotate', 'Tourner'], miroir: ['Mirror', 'Symétrie'], echelle: ['Scale'],
+  reseau: ['Array'], reseaupolaire: ['ArrayPolar'], decaler: ['Offset', 'Décalage de courbe'], conge: ['Fillet', 'FilletCorners', 'Raccord'], chanfrein: ['Chamfer'], joindre: ['Join'], eclater: ['Explode', 'Décomposer'],
+  epaissir: ['OffsetCap', 'Thicken', 'Épaisseur'], courbebool: ['CurveBoolean', 'Curve booléenne', 'Courbe booléenne'], union: ['BooleanUnion', 'Booléen union'], difference: ['BooleanDifference', 'Booléen différence'],
+  intersection: ['BooleanIntersection', 'Booléen intersection'], points: ['PointsOn'], toutsel: ['SelAll'], zoom: ['ZoomExtents', 'ZEA'], supprimer: ['Delete', 'Effacer'], annuler: ['Undo'],
 };
 
 // Barre d'outils regroupée (comme les panneaux de Fusion 360 / Rhino) et icônes
 export const BARRE = [
   ['Créer', ['ligne', 'rectangle', 'cercle', 'arc', 'arccentre', 'courbe', 'courbecp']],
-  ['Modifier', ['deplacer', 'copier', 'rotation', 'miroir', 'echelle']],
+  ['Modifier', ['deplacer', 'copier', 'rotation', 'miroir', 'echelle', 'points']],
   ['Répéter', ['reseau', 'reseaupolaire']],
   ['Courbes', ['decaler', 'conge', 'chanfrein', 'joindre', 'eclater', 'epaissir']],
-  ['Combiner', ['union', 'difference', 'intersection']],
+  ['Combiner', ['courbebool', 'union', 'difference', 'intersection']],
   ['', ['annuler', 'supprimer']],
 ];
 const I = (d) => `<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -53,6 +67,8 @@ export const ICONES = {
   joindre: I('<path d="M3 14 L10 7 L17 14"/><circle cx="10" cy="7" r="2" fill="currentColor"/>'),
   eclater: I('<path d="M3 15 L8.5 9.5 M11.5 9.5 L17 15 M10 4 V7"/>'),
   epaissir: I('<path d="M3 14 C7 6 13 6 17 14"/><path d="M3 17 C7 9 13 9 17 17"/><path d="M3 14 V17 M17 14 V17"/>'),
+  courbebool: I('<circle cx="7.5" cy="8" r="5"/><circle cx="12.5" cy="8" r="5"/><path d="M10 3.7 A5 5 0 0 1 10 12.3 A5 5 0 0 1 10 3.7" fill="currentColor"/><path d="M14 13 L18 16 L16 16.4 L15 18 Z" fill="currentColor"/>'),
+  points: I('<path d="M3 15 L7 5 L13 15 L17 5" stroke-dasharray="2 1.5" stroke-width="1"/><rect x="1.7" y="13.7" width="2.6" height="2.6" fill="currentColor"/><rect x="5.7" y="3.7" width="2.6" height="2.6" fill="currentColor"/><rect x="11.7" y="13.7" width="2.6" height="2.6" fill="currentColor"/><rect x="15.7" y="3.7" width="2.6" height="2.6" fill="currentColor"/>'),
   union: I('<path d="M8 4.5 A5.5 5.5 0 1 0 8 15.5 A5.5 5.5 0 1 0 12 4.5 A5.5 5.5 0 0 0 8 4.5" fill="currentColor" fill-opacity=".25"/>'),
   difference: I('<circle cx="8" cy="10" r="5.5" fill="currentColor" fill-opacity=".25"/><circle cx="12" cy="10" r="5.5" fill="var(--surface)"/>'),
   intersection: I('<circle cx="8" cy="10" r="5.5"/><circle cx="12" cy="10" r="5.5"/><path d="M10 5.3 A5.5 5.5 0 0 1 10 14.7 A5.5 5.5 0 0 1 10 5.3" fill="currentColor" fill-opacity=".4"/>'),
@@ -64,6 +80,7 @@ export const ICONES = {
 class Annule extends Error {}
 
 export class EditeurCAD {
+  static boite(e) { return G.boite(e); }
   constructor({ svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord, onCommande }) {
     Object.assign(this, { svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord, onCommande });
     this.vue = { x: -200, y: -1400, w: 2600, h: 1600 };
@@ -76,6 +93,11 @@ export class EditeurCAD {
     this.contrainteAngle = null;
     etat.entites ||= [];
     etat.compteur ||= 0;
+    this.propositions = [];
+    this.liste = document.createElement('div');
+    this.liste.className = 'cad-propositions';
+    this.liste.hidden = true;
+    saisie.parentElement.appendChild(this.liste);
     this.brancher();
     this.inviteRepos();
   }
@@ -90,7 +112,7 @@ export class EditeurCAD {
   annuler() { const h = this.historique.pop(); if (h) { this.etat.entites = JSON.parse(h); this.sel = []; this.valider(); } }
   valider() { this.onChange?.(); this.dessiner(); this.onSelection?.(this.selectionnees()); }
   message(t) { this.invite.textContent = t; }
-  inviteRepos() { this.message('Commande : (tape un nom ou une lettre — L, PL, A, C, R, CI, O, F, M, RO…)'); }
+  inviteRepos() { this.message('Commande'); }
 
   pointEcran(e) {
     const pt = this.svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
@@ -101,20 +123,19 @@ export class EditeurCAD {
   // ---------- accrochages
   accrocher(brut, shift, ignorer = null) {
     const tol = 10 * this.mmParPx, R = this.reglages;
-    const base = this.attente?.options?.base;
-    let p = brut;
-    // Ortho (F8 / Maj) puis contrainte d'angle tapée
-    if (base && (R.ortho !== shift)) {
-      const pas = ((R.angleOrtho || 90) * Math.PI) / 180;
-      const a = Math.round(Math.atan2(brut[1] - base[1], brut[0] - base[0]) / pas) * pas;
-      const d = Math.hypot(brut[0] - base[0], brut[1] - base[1]);
-      p = [base[0] + d * Math.cos(a), base[1] + d * Math.sin(a)];
+    const o = this.attente?.options || {};
+    const base = this.glisse?.deplacer ? this.glisse.depart : o.base;
+    ignorer = ignorer || o.ignorer;
+    let p = brut, dir = null;
+    // Angle tapé (<45), sinon Ortho (F8, ou Maj maintenue qui l'inverse) ; pour une rotation, les pas de 90° partent de la référence
+    if (base && this.contrainteAngle !== null) dir = this.contrainteAngle;
+    else if (base && !!R.ortho !== !!shift) {
+      const pas = (R.angleOrtho || 90) * DEG, ref = o.angleRef || 0;
+      dir = ref + Math.round((Math.atan2(brut[1] - base[1], brut[0] - base[0]) - ref) / pas) * pas;
     }
-    if (base && this.contrainteAngle !== null) {
-      const a = this.contrainteAngle, u = [Math.cos(a), Math.sin(a)];
-      const t = (brut[0] - base[0]) * u[0] + (brut[1] - base[1]) * u[1];
-      p = [base[0] + t * u[0], base[1] + t * u[1]];
-    }
+    const surAxe = (q) => { const u = [Math.cos(dir), Math.sin(dir)], l = (q[0] - base[0]) * u[0] + (q[1] - base[1]) * u[1]; return [base[0] + l * u[0], base[1] + l * u[1]]; };
+    if (dir !== null) p = surAxe(brut);
+    if (o.angulaire && dir !== null) return { pt: p, type: null };
     const proches = this.etat.entites.filter((e) => {
       if (ignorer && ignorer.includes(e.id)) return false;
       const b = G.boite(e);
@@ -144,7 +165,13 @@ export class EditeurCAD {
     if (base && R.osnap.perpendiculaire) for (const { s } of segs) { const q = G.piedPerpendiculaire(base, s); if (q) ajouter('perpendiculaire', q); }
     // priorité au point de départ (fermeture), puis au plus proche
     cands.sort((a, b) => (a.type === 'depart' ? -1 : 0) - (b.type === 'depart' ? -1 : 0) || a.d - b.d);
-    if (cands.length) return { pt: cands[0].pt, type: cands[0].type };
+    if (cands.length) return { pt: this.contrainteAngle !== null && base ? surAxe(cands[0].pt) : cands[0].pt, type: cands[0].type };
+    if (o.angulaire) {
+      // pas d'accroche : l'angle suit la souris au dixième de degré, exactement comme affiché
+      const ref = o.angleRef || 0, l = Math.hypot(p[0] - base[0], p[1] - base[1]);
+      const a = ref + (Math.round((tourne(Math.atan2(p[1] - base[1], p[0] - base[0]) - ref) / DEG) * 10) / 10) * DEG;
+      return { pt: [base[0] + l * Math.cos(a), base[1] + l * Math.sin(a)], type: null };
+    }
     if (R.osnap.proche && segs.length) {
       const q = segs.map(({ s }) => G.projeteSurSegment(brut, s)).sort((a, b) => Math.hypot(a[0] - brut[0], a[1] - brut[1]) - Math.hypot(b[0] - brut[0], b[1] - brut[1]))[0];
       if (Math.hypot(q[0] - brut[0], q[1] - brut[1]) < tol * 0.6) return { pt: q, type: 'proche' };
@@ -158,11 +185,21 @@ export class EditeurCAD {
         if (Math.abs(q[0] - p[0]) < tol * 0.5 && !guides.x) { guides.x = q; }
         if (Math.abs(q[1] - p[1]) < tol * 0.5 && !guides.y) { guides.y = q; }
       }
+      if (dir !== null) {
+        // sous contrainte d'angle, le repère ne fait que glisser le point le long de l'axe
+        const c = Math.cos(dir), sn = Math.sin(dir);
+        if (guides.x && guides.x !== base && Math.abs(c) > 0.02) { p = [guides.x[0], base[1] + ((guides.x[0] - base[0]) / c) * sn]; delete guides.y; }
+        else if (guides.y && guides.y !== base && Math.abs(sn) > 0.02) { p = [base[0] + ((guides.y[1] - base[1]) / sn) * c, guides.y[1]]; delete guides.x; }
+        else { delete guides.x; delete guides.y; }
+      }
       if (guides.x) p = [guides.x[0], p[1]];
       if (guides.y) p = [p[0], guides.y[1]];
       if (guides.x || guides.y) return { pt: p, type: 'repere', guides };
     }
-    if (R.osnap.grille) { const g = R.grille || 5; p = [Math.round(p[0] / g) * g, Math.round(p[1] / g) * g]; }
+    if (R.osnap.grille && dir !== null) {
+      const g = R.grille || 5, l = Math.round(Math.hypot(p[0] - base[0], p[1] - base[1]) / g) * g, sg = Math.sign((p[0] - base[0]) * Math.cos(dir) + (p[1] - base[1]) * Math.sin(dir)) || 1;
+      p = [base[0] + sg * l * Math.cos(dir), base[1] + sg * l * Math.sin(dir)];
+    } else if (R.osnap.grille) { const g = R.grille || 5; p = [Math.round(p[0] / g) * g, Math.round(p[1] / g) * g]; }
     return { pt: p, type: null };
   }
 
@@ -170,20 +207,25 @@ export class EditeurCAD {
   demanderPoint(texte, options = {}) {
     this.message(texte);
     this.contrainteAngle = null;
-    return new Promise((resoudre, rejeter) => { this.attente = { type: 'point', resoudre, rejeter, options }; this.dessiner(); });
+    return new Promise((resoudre, rejeter) => {
+      this.attente = { type: 'point', resoudre, rejeter, options };
+      this.accroche = this.accrocher(this.curseur, this.maj);
+      this.dessiner();
+    });
   }
   demanderNombre(texte, defaut) {
-    this.message(`${texte}${defaut !== undefined ? ` <${defaut}>` : ''}`);
+    this.message(`${texte}${defaut !== undefined ? ` <${fmt(defaut)}>` : ''}`);
     return new Promise((resoudre, rejeter) => { this.attente = { type: 'nombre', resoudre, rejeter, options: { defaut } }; this.saisie.focus(); });
   }
-  demanderEntite(texte, filtre = () => true) {
+  demanderEntite(texte, filtre = () => true, options = {}) {
     this.message(texte);
-    return new Promise((resoudre, rejeter) => { this.attente = { type: 'entite', resoudre, rejeter, options: { filtre } }; });
+    return new Promise((resoudre, rejeter) => { this.attente = { type: 'entite', resoudre, rejeter, options: { filtre, ...options } }; });
   }
-  async demanderSelection(texte) {
-    if (this.sel.length) return this.selectionnees();
-    this.message(texte + ' (clic, ou fenêtre + Entrée)');
-    await new Promise((resoudre, rejeter) => { this.attente = { type: 'selection', resoudre, rejeter, options: {} }; });
+  // multi : chaque clic ajoute un objet, Entrée (ou clic droit) valide
+  async demanderSelection(texte, { multi = false, min = 1 } = {}) {
+    if (this.sel.length >= min) return this.selectionnees();
+    this.message(multi ? `${texte}, puis Entrée` : texte);
+    await new Promise((resoudre, rejeter) => { this.attente = { type: 'selection', resoudre, rejeter, options: { multi } }; });
     if (!this.sel.length) throw new Annule();
     return this.selectionnees();
   }
@@ -191,7 +233,7 @@ export class EditeurCAD {
 
   interpreterSaisie(t) {
     const a = this.attente;
-    const s = t.trim().replace(/\s+/g, '');
+    const s = t.trim().replace(/[\s°]+/g, '');
     if (!a) {
       if (!t.trim()) { if (this.derniereCommande) this.lancer(this.derniereCommande); return; }
       const cmd = this.trouverCommande(t.trim());
@@ -204,12 +246,22 @@ export class EditeurCAD {
       if (!isNaN(n)) return this.resoudre(n);
       return;
     }
-    if (a.type === 'selection' && s === '') return this.resoudre(true);
+    const o = a.options;
+    // un nom de commande complet tapé pendant une commande la remplace
+    const autre = s.length > 2 && !/\d/.test(s) && this.trouverCommande(t.trim());
+    if (autre) { this.derniereCommande = autre; this.lancer(autre); return; }
+    if (a.type === 'selection') { if (s === '') this.resoudre(true); return; }
+    if (o.surNombre && /^\d+(?:[.,]\d+)?$/.test(s)) { this.message(o.surNombre(parseFloat(s.replace(',', '.')))); this.dessiner(); return; }
+    if (a.type === 'entite') { if (s === '') this.echap(); return; }
     if (a.type !== 'point') return;
+    const cle = s.toUpperCase();
+    if (o.choix?.[cle]) return this.resoudre({ choix: o.choix[cle] });
+    if (o.valeur && /^[rR]\d+(?:[.,]\d+)?$/.test(s)) return this.resoudre({ rayon: parseFloat(s.slice(1).replace(',', '.')) });
+    if (o.valeur && /^-?\d+(?:[.,]\d+)?$/.test(s)) return this.resoudre({ valeur: parseFloat(s.replace(',', '.')) });
+    if (o.rayon && o.base && /^[dD]\d+(?:[.,]\d+)?$/.test(s)) return this.resoudre([o.base[0] + parseFloat(s.slice(1).replace(',', '.')) / 2, o.base[1]]);
     if (s === '') return a.options.finEntree ? this.resoudre(null) : undefined;
     if (/^[fFcC]$/.test(s) && a.options.fermer) return this.resoudre('fermer');
-    if (/^[bB]$/.test(s) && a.options.choixBase) return this.resoudre('base');
-    const base = a.options.base;
+    const base = o.base ?? o.baseSaisie;
     const num = (x) => parseFloat(x.replace(',', '.'));
     const N = '(-?\\d+(?:\\.\\d+)?)';
     let m;
@@ -220,7 +272,7 @@ export class EditeurCAD {
       const l = Math.hypot(dx, dy);
       return l < 1e-6 ? [1, 0] : [dx / l, dy / l];
     };
-    if ((m = s.match(/^<(-?[\d.,]+)$/))) { this.contrainteAngle = (num(m[1]) * Math.PI) / 180; this.message(`Angle bloqué à ${m[1]}° — tape la longueur ou clique`); return; }
+    if ((m = s.match(/^<(-?[\d.,]+)$/))) { this.contrainteAngle = (num(m[1]) * Math.PI) / 180; this.message(`Angle bloqué à ${m[1]}° : longueur`); return; }
     if (base && (m = s.match(new RegExp(`^[@rR]${N}<${N}$`)))) { const d = num(m[1]), an = (num(m[2]) * Math.PI) / 180; return this.resoudre([base[0] + d * Math.cos(an), base[1] + d * Math.sin(an)]); }
     // deux nombres séparés par , ; x * ou espace
     const paire = t.trim().match(new RegExp(`^(@?)\\s*${N}\\s*[,;xX*\\s]\\s*${N}$`));
@@ -242,16 +294,40 @@ export class EditeurCAD {
       const [dx, dy] = direction();
       return this.resoudre([base[0] + dx * d, base[1] + dy * d]);
     }
-    this.message('Saisie non comprise. Exemples : 600 (longueur) · 600,400 · @600,0 · @800<45 · <30');
+    this.message(`« ${t.trim()} » non compris`);
   }
 
   trouverCommande(t) {
-    const x = t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-    const alias = { line: 'ligne', polyline: 'polyligne', circle: 'cercle', rect: 'rectangle', curve: 'courbe', interpcrv: 'courbe', move: 'deplacer', copy: 'copier', rotate: 'rotation', mirror: 'miroir', scale: 'echelle', array: 'reseau', arraypolar: 'reseaupolaire', offset: 'decaler', fillet: 'conge', chamfer: 'chanfrein', join: 'joindre', explode: 'eclater', delete: 'supprimer', undo: 'annuler' };
+    const x = norme(t);
+    if (!x) return null;
     if (COMMANDES[x]) return x;
-    if (alias[x]) return alias[x];
-    const parRaccourci = Object.entries(COMMANDES).find(([, [, r]]) => r.toLowerCase() === x);
-    return parRaccourci?.[0] || null;
+    return Object.keys(COMMANDES).find((k) => norme(COMMANDES[k][1]) === x) || Object.keys(COMMANDES).find((k) => norme(COMMANDES[k][0]) === x || (NOMS[k] || []).some((n) => norme(n) === x)) || null;
+  }
+  // Propositions pendant la frappe : nom français, nom Rhino ou raccourci
+  proposer() {
+    const brut = this.saisie.value, x = norme(brut), mots = brut.split(/\s+/).map(norme).filter(Boolean);
+    if (!x || /^[\d@<.,-]/.test(brut.trim()) || (this.attente && x.length < 2)) this.propositions = [];
+    else {
+      this.propositions = Object.keys(COMMANDES).map((k) => {
+        const noms = [COMMANDES[k][0], k, ...(NOMS[k] || [])].map(norme);
+        const note = norme(COMMANDES[k][1]) === x ? 0 : noms.some((n) => n === x) ? 1 : noms.some((n) => n.startsWith(x)) ? 2 : noms.some((n) => n.includes(x)) ? 3 : mots.every((m) => noms.some((n) => n.includes(m))) ? 4 : 9;
+        return { k, note };
+      }).filter((c) => c.note < 9).sort((a, b) => a.note - b.note).slice(0, 8).map((c) => c.k);
+    }
+    this.choixProp = 0;
+    this.afficherPropositions();
+  }
+  afficherPropositions() {
+    const d = this.liste;
+    d.hidden = !this.propositions.length;
+    d.innerHTML = this.propositions.map((k, i) => `<div data-k="${k}" class="${i === this.choixProp ? 'on' : ''}">${ICONES[k] || '<svg width="20" height="20"></svg>'}<b>${COMMANDES[k][0]}</b><i>${NOMS[k]?.[0] || ''}</i><kbd>${COMMANDES[k][1]}</kbd></div>`).join('');
+  }
+  fermerPropositions() { this.propositions = []; this.afficherPropositions(); }
+  validerSaisie() {
+    const t = this.saisie.value, p = this.propositions[this.choixProp];
+    this.saisie.value = '';
+    this.fermerPropositions();
+    if (p) { this.derniereCommande = p; this.lancer(p); } else this.interpreterSaisie(t);
   }
 
   async lancer(nom) {
@@ -264,7 +340,7 @@ export class EditeurCAD {
     try {
       await this['cmd_' + nom]();
     } catch (err) {
-      if (!(err instanceof Annule)) { console.error(err); this.message('Erreur : ' + err.message); }
+      if (!(err instanceof Annule)) { console.error(err); this.note = 'Erreur : ' + err.message; }
     }
     if (jeton !== this.jeton) return;
     this.commande = null;
@@ -272,20 +348,19 @@ export class EditeurCAD {
     this.contrainteAngle = null;
     this.onCommande?.(null);
     this.inviteRepos();
+    if (this.note) { this.message(this.note); this.note = null; }
     this.valider();
   }
 
   // ---------- commandes de dessin
   // Ligne continue (comme Fusion / Rhino Polyline) : longueur au clavier, accroche au départ, fermeture automatique
   async cmd_ligne() {
-    const pts = [await this.demanderPoint('Ligne : clique le point de départ (ou tape x,y)')];
+    const pts = [await this.demanderPoint('Début de la ligne')];
     this.dernier = pts[0];
     for (;;) {
       this.apercu = (p) => ({ type: 'poly', pts: [...pts, p] });
       const n = pts.length;
-      const p = await this.demanderPoint(n === 1
-        ? 'Ligne : clique le point suivant, ou tape une longueur puis Entrée (dans la direction de la souris) · @800<45 · <90 bloque l’angle'
-        : `Ligne : point suivant (${n} posés) · longueur au clavier · clic sur le point de départ ou C pour fermer · Entrée pour finir`,
+      const p = await this.demanderPoint(n >= 3 ? 'Point suivant ( Fermer=F )' : 'Point suivant',
       { base: pts[n - 1], finEntree: true, fermer: n >= 3, pointsTemp: pts });
       if (p === null) break;
       if (p === 'fermer' || (n >= 3 && Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) < 1e-6)) {
@@ -299,39 +374,70 @@ export class EditeurCAD {
     else if (pts.length > 2) { this.memoriser(); this.sel = [this.ajouter({ type: 'poly', pts, ferme: false }).id]; }
   }
   cmd_polyligne() { return this.cmd_ligne(); }
+  // Arc de Rhino : départ, fin, puis un point de l'arc — ou l'angle tapé, ou R300 pour le rayon
   async cmd_arc() {
-    const p1 = await this.demanderPoint('Arc : point de départ');
+    const p1 = await this.demanderPoint('Début de l’arc');
     this.apercu = (p) => ({ type: 'ligne', a: p1, b: p });
-    const p2 = await this.demanderPoint('Arc : point de passage', { base: p1 });
-    this.apercu = (p) => G.arcTroisPoints(p1, p2, p) || { type: 'ligne', a: p1, b: p };
-    const p3 = await this.demanderPoint('Arc : point de fin', { base: p2 });
-    const arc = G.arcTroisPoints(p1, p2, p3);
-    if (arc) { this.memoriser(); this.sel = [this.ajouter(arc).id]; }
+    let p2;
+    do p2 = await this.demanderPoint('Fin de l’arc', { base: p1 }); while (Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) < 1e-6);
+    const L = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]), M = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2], n = [-(p2[1] - p1[1]) / L, (p2[0] - p1[0]) / L];
+    const parAngle = (deg) => {
+      const cote = Math.sign((this.curseur[0] - M[0]) * n[0] + (this.curseur[1] - M[1]) * n[1]) || 1, h = (L / 2) * Math.tan((deg * DEG) / 4);
+      return G.arcTroisPoints(p1, [M[0] + n[0] * h * cote, M[1] + n[1] * h * cote], p2);
+    };
+    for (;;) {
+      this.apercu = (p) => G.arcTroisPoints(p1, p, p2) || { type: 'ligne', a: p1, b: p2 };
+      const p = await this.demanderPoint('Point sur l’arc, angle, ou rayon ( R300 )', { valeur: true, infos: (q) => { const a = G.arcTroisPoints(p1, q, p2); return a ? `${fmt(G.balayage(a) / DEG)}°  ·  R ${fmt(a.r)}` : ''; } });
+      let arc = null;
+      if (Array.isArray(p)) arc = G.arcTroisPoints(p1, p, p2);
+      else if (p.rayon !== undefined) { if (p.rayon >= L / 2) arc = parAngle((2 * Math.asin(L / 2 / p.rayon)) / DEG); }
+      else if (Math.abs(p.valeur) > 0 && Math.abs(p.valeur) < 360) arc = parAngle(Math.abs(p.valeur));
+      if (!arc) continue;
+      this.memoriser(); this.sel = [this.ajouter(arc).id];
+      return;
+    }
   }
+  // Arc par centre : centre, départ (rayon), puis la fin au clic ou l'angle tapé ; le sens suit la souris
   async cmd_arccentre() {
-    const c = await this.demanderPoint('Arc : centre');
+    const c = await this.demanderPoint('Centre de l’arc');
     this.apercu = (p) => ({ type: 'cercle', cx: c[0], cy: c[1], r: Math.hypot(p[0] - c[0], p[1] - c[1]) });
-    const d = await this.demanderPoint('Arc : point de départ (fixe le rayon)', { base: c });
+    let d;
+    do d = await this.demanderPoint('Début de l’arc, ou rayon', { base: c }); while (Math.hypot(d[0] - c[0], d[1] - c[1]) < 1e-6);
     const r = Math.hypot(d[0] - c[0], d[1] - c[1]), a0 = Math.atan2(d[1] - c[1], d[0] - c[0]);
-    this.apercu = (p) => ({ type: 'arc', c, r, a0: G.normAngle(a0), a1: G.normAngle(Math.atan2(p[1] - c[1], p[0] - c[0])) });
-    const f = await this.demanderPoint('Arc : point de fin (sens trigonométrique)', { base: c });
-    this.memoriser(); this.sel = [this.ajouter({ type: 'arc', c, r, a0: G.normAngle(a0), a1: G.normAngle(Math.atan2(f[1] - c[1], f[0] - c[0])) }).id];
+    let cumul = 0;
+    const suivre = (p) => {
+      const a = tourne(Math.atan2(p[1] - c[1], p[0] - c[0]) - a0);
+      cumul += tourne(a - cumul);
+      if (Math.abs(cumul) >= G.TAU) cumul = a;
+      return cumul;
+    };
+    const arc = (s) => ({ type: 'arc', c, r, a0: G.normAngle(s > 0 ? a0 : a0 + s), a1: G.normAngle(s > 0 ? a0 + s : a0) });
+    for (;;) {
+      this.apercu = (p) => { const s = suivre(p); return Math.abs(s) > 1e-6 ? arc(s) : null; };
+      const f = await this.demanderPoint('Fin de l’arc, ou angle', { base: c, valeur: true, angulaire: true, angleRef: a0, infos: (p) => `${fmt(Math.abs(suivre(p)) / DEG)}°  ·  R ${fmt(r)}` });
+      let s = Array.isArray(f) ? suivre(f) : f.valeur !== undefined ? f.valeur * DEG * (cumul < 0 ? -1 : 1) : 0;
+      if (Math.abs(s) < 1e-6 || Math.abs(s) >= G.TAU) continue;
+      this.memoriser(); this.sel = [this.ajouter(arc(s)).id];
+      return;
+    }
   }
   async cmd_cercle() {
-    const c = await this.demanderPoint('Cercle : centre');
-    this.apercu = (p) => ({ type: 'cercle', cx: c[0], cy: c[1], r: Math.hypot(p[0] - c[0], p[1] - c[1]) });
-    const p = await this.demanderPoint('Cercle : rayon (clic ou distance)', { base: c });
-    this.memoriser(); this.sel = [this.ajouter({ type: 'cercle', cx: c[0], cy: c[1], r: Math.hypot(p[0] - c[0], p[1] - c[1]) }).id];
+    const c = await this.demanderPoint('Centre du cercle');
+    const ray = (p) => Math.hypot(p[0] - c[0], p[1] - c[1]);
+    this.apercu = (p) => ({ type: 'cercle', cx: c[0], cy: c[1], r: ray(p) });
+    let p;
+    do p = await this.demanderPoint('Rayon, ou diamètre ( D600 )', { base: c, rayon: true, infos: (q) => `R ${fmt(ray(q))}  ·  Ø ${fmt(2 * ray(q))}` }); while (ray(p) < 1e-6);
+    this.memoriser(); this.sel = [this.ajouter({ type: 'cercle', cx: c[0], cy: c[1], r: ray(p) }).id];
   }
   async cmd_rectangle() {
-    const a = await this.demanderPoint('Rectangle : clique le premier coin (ou tape x,y)');
+    const a = await this.demanderPoint('Premier coin du rectangle');
     const rect = (b) => ({ type: 'rect', x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(b[0] - a[0]), h: Math.abs(b[1] - a[1]) });
     this.apercu = rect;
-    let b = await this.demanderPoint('Rectangle : clique le coin opposé, ou tape les cotes « 600,400 » puis Entrée (ou une longueur seule)', { base: a, rect: true });
+    let b = await this.demanderPoint('Coin opposé, ou longueur', { base: a, rect: true, infos: (p) => `${fmt(Math.abs(p[0] - a[0]))} × ${fmt(Math.abs(p[1] - a[1]))}` });
     if (b.longueur !== undefined) {
       const L = b.longueur, sx = Math.sign((this.curseur[0] - a[0]) || 1);
       this.apercu = (p) => rect([a[0] + sx * L, p[1]]);
-      const h = await this.demanderPoint(`Rectangle : longueur ${L} · tape la hauteur puis Entrée, ou clique`, { base: [a[0] + sx * L, a[1]], rect: true });
+      const h = await this.demanderPoint('Largeur', { base: [a[0] + sx * L, a[1]], rect: true, infos: (p) => `${fmt(L)} × ${fmt(Math.abs(p[1] - a[1]))}` });
       const sy = Math.sign((this.curseur[1] - a[1]) || 1);
       b = [a[0] + sx * L, h.longueur !== undefined ? a[1] + sy * h.longueur : h[1]];
     }
@@ -341,7 +447,7 @@ export class EditeurCAD {
     const pts = [await this.demanderPoint(mode === 'ctrl' ? 'Premier point de contrôle' : 'Premier point de passage')];
     for (;;) {
       this.apercu = (p) => ({ type: 'courbe', mode, pts: [...pts, p] });
-      const p = await this.demanderPoint(`Point suivant (${pts.length}) · F pour fermer`, { base: pts[pts.length - 1], finEntree: true, fermer: pts.length > 2 });
+      const p = await this.demanderPoint(pts.length > 2 ? 'Point suivant ( Fermer=F )' : 'Point suivant', { base: pts[pts.length - 1], finEntree: true, fermer: pts.length > 2 });
       if (p === null) break;
       if (p === 'fermer') { this.memoriser(); this.sel = [this.ajouter({ type: 'courbe', mode, pts, ferme: true }).id]; return; }
       pts.push(p);
@@ -365,38 +471,54 @@ export class EditeurCAD {
     }
     this.sel = res;
   }
-  // Déplacer / copier : la forme suit la souris depuis son centre ; clic = destination (B : choisir un autre point de base)
+  remplacer(e, t) { Object.keys(e).forEach((k) => k !== 'id' && delete e[k]); Object.assign(e, t, { id: e.id }); }
+  surEntites(p, ents) {
+    const tol = 8 * this.mmParPx;
+    return ents.some((e) => G.segments(e).some((s) => distSeg(p, s) < tol) || G.contoursFermes(e).some((c) => G.dedans(p, c)));
+  }
+  // Déplacer / copier : cliquer un point de la forme (coin, milieu…) en fait le point de départ ;
+  // cliquer directement ailleurs pose la forme à cet endroit
   async deplacerOuCopier(copie) {
-    const ents = await this.demanderSelection(copie ? 'Copier : clique la forme à copier' : 'Déplacer : clique la forme à déplacer');
+    const ents = await this.demanderSelection(copie ? 'Objets à copier' : 'Objets à déplacer');
     const bs = ents.map(G.boite);
-    let base = [(Math.min(...bs.map((b) => b.x0)) + Math.max(...bs.map((b) => b.x1))) / 2, (Math.min(...bs.map((b) => b.y0)) + Math.max(...bs.map((b) => b.y1))) / 2];
-    let deja = false;
+    const centre = [(Math.min(...bs.map((b) => b.x0)) + Math.max(...bs.map((b) => b.x1))) / 2, (Math.min(...bs.map((b) => b.y0)) + Math.max(...bs.map((b) => b.y1))) / 2];
+    const vers = (b, p) => G.translation(p[0] - b[0], p[1] - b[1]);
+    const bouge = (f) => ents.map((e) => G.transformer(e, f, { conserveRect: true }));
+    let base = null, deja = false;
     for (;;) {
-      this.apercu = (p) => ents.map((e) => G.transformer(e, G.translation(p[0] - base[0], p[1] - base[1]), { conserveRect: true }));
-      const b = await this.demanderPoint(copie
-        ? `Copier : clique où poser la copie · ou tape un décalage @dx,dy / une distance · B : point de base · Entrée : terminer`
-        : 'Déplacer : clique la destination · ou tape @dx,dy / une distance · B : choisir le point de base',
-      { base, finEntree: copie && deja, choixBase: true });
+      this.apercu = (p) => (base ? bouge(vers(base, p)) : this.surEntites(p, ents) ? null : bouge(vers(centre, p)));
+      const b = await this.demanderPoint(base ? (copie ? 'Point d’arrivée de la copie' : 'Point d’arrivée') : 'Point de départ', { base: base || undefined, baseSaisie: centre, finEntree: copie && deja });
       if (b === null) break;
-      if (b === 'base') { base = await this.demanderPoint('Point de base (accroche un coin, un centre…)'); continue; }
-      const f = G.translation(b[0] - base[0], b[1] - base[1]);
+      if (!base && this.accroche && Math.hypot(this.accroche.pt[0] - b[0], this.accroche.pt[1] - b[1]) < 1e-9 && this.surEntites(b, ents)) { base = b; continue; }
+      const f = vers(base || centre, b);
       this.memoriser();
-      if (copie) { this.sel = ents.map((e) => this.ajouter(G.transformer(e, f, { conserveRect: true })).id); deja = true; this.dessiner(); continue; }
-      for (const e of ents) { const t = G.transformer(e, f, { conserveRect: true }); Object.keys(e).forEach((k) => k !== 'id' && delete e[k]); Object.assign(e, t, { id: e.id }); }
+      if (copie) { this.sel = bouge(f).map((e) => this.ajouter(e).id); deja = true; base ||= centre; this.dessiner(); continue; }
+      for (const e of ents) this.remplacer(e, G.transformer(e, f, { conserveRect: true }));
       break;
     }
   }
   cmd_deplacer() { return this.deplacerOuCopier(false); }
   cmd_copier() { return this.deplacerOuCopier(true); }
+  // Rotation de Rhino : centre, puis angle tapé, ou deux points de référence ; Maj = pas de 90°
   async cmd_rotation() {
-    await this.transformerSel('Rotation : sélectionne les objets', async (ents) => {
-      const c = await this.demanderPoint('Centre de rotation');
-      this.apercu = (p) => ents.map((e) => G.transformer(e, G.rotation(c, Math.atan2(p[1] - c[1], p[0] - c[0]))));
-      const a = await this.demanderNombre('Angle en degrés (sens trigonométrique)', 90);
-      const r = (a * Math.PI) / 180;
-      const rect = Math.abs(a % 90) < 1e-9;
-      return { fn: G.rotation(c, r), opts: { conserveRect: rect } };
-    });
+    const ents = await this.demanderSelection('Objets à tourner');
+    const ids = ents.map((e) => e.id);
+    const c = await this.demanderPoint('Centre de rotation');
+    const tr = (deg) => ents.map((e) => G.transformer(e, G.rotation(c, deg * DEG), { conserveRect: Math.abs(deg / 90 - Math.round(deg / 90)) < 1e-7 }));
+    let copie = false, a0 = null;
+    const invite = () => `${a0 === null ? 'Angle, ou premier point de référence' : 'Angle, ou deuxième point de référence'} ( Copier=${copie ? 'Oui' : 'Non'}, C pour changer )`;
+    for (;;) {
+      const angle = (p) => Math.round((tourne(Math.atan2(p[1] - c[1], p[0] - c[0]) - a0) / DEG) * 1e7) / 1e7;
+      if (a0 !== null) this.apercu = (p) => tr(angle(p));
+      const r = await this.demanderPoint(invite(), { base: c, valeur: true, choix: { C: 'copie' }, ...(a0 === null ? {} : { angulaire: true, angleRef: a0, ignorer: ids, infos: (p) => `${fmt(angle(p))}°` }) });
+      if (r.choix) { copie = !copie; continue; }
+      if (r.rayon !== undefined) continue;
+      if (Array.isArray(r) && a0 === null) { if (Math.hypot(r[0] - c[0], r[1] - c[1]) > 1e-6) a0 = Math.atan2(r[1] - c[1], r[0] - c[0]); continue; }
+      const res = tr(Array.isArray(r) ? angle(r) : r.valeur);
+      this.memoriser();
+      if (copie) this.sel = res.map((e) => this.ajouter(e).id); else ents.forEach((e, i) => this.remplacer(e, res[i]));
+      return;
+    }
   }
   async cmd_miroir() {
     await this.transformerSel('Miroir : sélectionne les objets', async (ents) => {
@@ -407,11 +529,22 @@ export class EditeurCAD {
     });
   }
   async cmd_echelle() {
-    await this.transformerSel('Échelle : sélectionne les objets', async () => {
-      const c = await this.demanderPoint('Point de base');
-      const s = await this.demanderNombre('Facteur d’échelle', 2);
-      return { fn: G.echelle(c, s), opts: { uniforme: s, conserveRect: true } };
-    });
+    const ents = await this.demanderSelection('Objets à mettre à l’échelle');
+    const c = await this.demanderPoint('Point de base');
+    const tr = (s) => ents.map((e) => G.transformer(e, G.echelle(c, s), { uniforme: s, conserveRect: true }));
+    const d = (p) => Math.hypot(p[0] - c[0], p[1] - c[1]);
+    let d0 = null;
+    for (;;) {
+      if (d0) this.apercu = (p) => (d(p) > 1e-6 ? tr(d(p) / d0) : null);
+      const r = await this.demanderPoint(d0 ? 'Facteur, ou deuxième point de référence' : 'Facteur, ou premier point de référence', { base: c, valeur: true, ...(d0 ? { infos: (p) => `× ${(d(p) / d0).toFixed(3).replace('.', ',')}` } : {}) });
+      if (Array.isArray(r) && !d0) { if (d(r) > 1e-6) d0 = d(r); continue; }
+      const s = Array.isArray(r) ? d(r) / d0 : r.valeur;
+      if (!(s > 0)) continue;
+      const res = tr(s);
+      this.memoriser();
+      ents.forEach((e, i) => this.remplacer(e, res[i]));
+      return;
+    }
   }
   async cmd_reseau() {
     const ents = await this.demanderSelection('Réseau : sélectionne les objets');
@@ -433,51 +566,71 @@ export class EditeurCAD {
   }
 
   // ---------- édition de courbes
-  async cmd_decaler() {
-    const ent = this.sel.length === 1 ? this.entite(this.sel[0]) : (await this.demanderEntite('Décaler : clique la courbe')).e;
-    const d = await this.demanderNombre('Distance de décalage (mm)', this.reglages.dernierDecalage ?? 20);
-    this.reglages.dernierDecalage = d;
-    const cote = await this.demanderPoint('Côté du décalage (clic)');
-    this.memoriser();
-    let res = null;
-    if (ent.type === 'cercle') { const dedansC = Math.hypot(cote[0] - ent.cx, cote[1] - ent.cy) < ent.r; res = { ...ent, r: ent.r + (dedansC ? -d : d) }; }
-    else if (ent.type === 'arc') { const dedansC = Math.hypot(cote[0] - ent.c[0], cote[1] - ent.c[1]) < ent.r; res = { ...ent, r: ent.r + (dedansC ? -d : d) }; }
-    else {
-      const ps = G.echantillonner(ent);
-      if (ps[0].ferme) {
-        const C = await chargerClipper();
-        const exterieur = !ps.some((p) => G.dedans(cote, p.pts));
-        const co = new C.ClipperOffset(2, 0.1 * ECH);
-        co.AddPaths(versC(ps.map((p) => p.pts)), C.JoinType.jtMiter, C.EndType.etClosedPolygon);
-        const sol = new C.Paths(); co.Execute(sol, (exterieur ? d : -d) * ECH);
-        res = { type: 'region', contours: depuisC(sol) };
-      } else {
-        const pts = ps[0].pts;
-        // côté : signe du produit vectoriel avec le segment le plus proche
-        let best = 0, dm = Infinity;
-        for (let i = 0; i < pts.length - 1; i++) { const q = G.projeteSurSegment(cote, [pts[i], pts[i + 1]]); const dd = Math.hypot(q[0] - cote[0], q[1] - cote[1]); if (dd < dm) { dm = dd; best = i; } }
-        const [a, b] = [pts[best], pts[best + 1]];
-        const signe = Math.sign((b[0] - a[0]) * (cote[1] - a[1]) - (b[1] - a[1]) * (cote[0] - a[0])) || 1;
-        res = ent.type === 'ligne' ? { type: 'ligne', ...(() => { const o = G.decalerOuvert([ent.a, ent.b], d * signe); return { a: o[0], b: o[1] }; })() } : { type: 'chemin', pts: G.decalerOuvert(pts, d * signe), ferme: false };
-      }
+  signeCote(pts, cote) {
+    let best = 0, dm = Infinity;
+    for (let i = 0; i < pts.length - 1; i++) { const dd = distSeg(cote, [pts[i], pts[i + 1]]); if (dd < dm) { dm = dd; best = i; } }
+    const [a, b] = [pts[best], pts[best + 1]];
+    return Math.sign((b[0] - a[0]) * (cote[1] - a[1]) - (b[1] - a[1]) * (cote[0] - a[0])) || 1;
+  }
+  calculDecalage(ent, d, cote, C) {
+    const { id, ...e } = ent;
+    if (!(d > 0)) return null;
+    if (e.type === 'cercle' || e.type === 'arc') {
+      const c = e.type === 'arc' ? e.c : [e.cx, e.cy], r = e.r + (Math.hypot(cote[0] - c[0], cote[1] - c[1]) < e.r ? -d : d);
+      return r > 1e-6 ? { ...e, r } : null;
     }
-    if (res) this.sel = [this.ajouter(res).id];
+    const ps = G.echantillonner(ent);
+    if (!ps[0].ferme) {
+      const pts = ps[0].pts, o = G.decalerOuvert(pts, d * this.signeCote(pts, cote));
+      return e.type === 'ligne' ? { type: 'ligne', a: o[0], b: o[1] } : { type: e.type === 'poly' ? 'poly' : 'chemin', pts: o, ferme: false };
+    }
+    const s = ps.some((p) => G.dedans(cote, p.pts)) ? -d : d;
+    if (e.type === 'rect') return e.w + 2 * s > 1e-6 && e.h + 2 * s > 1e-6 ? { ...e, x: e.x - s, y: e.y - s, w: e.w + 2 * s, h: e.h + 2 * s, ...(e.rayon ? { rayon: Math.max(0, e.rayon + s) } : {}) } : null;
+    const co = new C.ClipperOffset(10, 0.02 * ECH);
+    co.AddPaths(versC(G.contoursPourExtrusion([ent])), C.JoinType.jtMiter, C.EndType.etClosedPolygon);
+    const sol = new C.Paths(); co.Execute(sol, s * ECH);
+    if (!sol.length) return null;
+    return sol.length === 1 ? { type: 'poly', pts: depuisC(sol)[0], ferme: true } : { type: 'region', contours: depuisC(sol) };
   }
-  async choisirLigne(texte) {
-    const { e, pt } = await this.demanderEntite(texte, (x) => ['ligne', 'poly', 'rect', 'region', 'chemin'].includes(x.type));
-    return { e, pt };
-  }
-  // Congé / chanfrein : clic près d'UN angle d'un contour (seul cet angle change), ou deux lignes séparées
-  async raccorderAngle(nom, valeur, surSommet, entreLignes) {
+  // Décalage de Rhino : la distance se change en la tapant, l'aperçu suit la souris, un clic valide
+  async decalerAvec(cle, defaut, nom, calcul) {
+    const C = await chargerClipper();
+    const e = this.sel.length === 1 ? this.entite(this.sel[0]) : (await this.demanderEntite(nom === 'Épaisseur' ? 'Courbe à épaissir' : 'Courbe à décaler')).e;
+    this.sel = [e.id];
+    let passant = false;
+    const valeur = (p) => (passant ? Math.round(Math.min(...G.segments(e).map((s) => distSeg(p, s))) * 10) / 10 : this.reglages[cle] ?? defaut);
+    const invite = () => `Côté ( ${nom}=${passant ? 'souris' : fmt(this.reglages[cle] ?? defaut)} : tape une valeur pour la changer${cle === 'dernierDecalage' ? `, ParPoint=${passant ? 'Oui' : 'Non'} : P` : ''} )`;
     for (;;) {
-      const p1 = await this.choisirLigne(`${nom} ${valeur} mm : clique près de l’angle à traiter (ou une 1re ligne) · Échap pour finir`);
+      this.apercu = (p) => calcul(e, valeur(p), p, C);
+      const p = await this.demanderPoint(invite(), {
+        surNombre: (n) => { if (n > 0) { this.reglages[cle] = n; passant = false; this.onChange?.('reglages'); } return invite(); },
+        choix: cle === 'dernierDecalage' ? { P: 'point' } : {}, infos: (q) => `${fmt(valeur(q))} mm`,
+      });
+      if (p.choix) { passant = !passant; continue; }
+      const res = calcul(e, valeur(p), p, C);
+      if (!res) { this.note = 'Décalage impossible : la valeur est trop grande pour cette forme'; return null; }
+      this.memoriser();
+      const n = this.ajouter(res);
+      this.sel = [n.id];
+      return n;
+    }
+  }
+  async cmd_decaler() { await this.decalerAvec('dernierDecalage', 20, 'Distance', (e, d, p, C) => this.calculDecalage(e, d, p, C)); }
+  choisirLigne(texte, surNombre) { return this.demanderEntite(texte, (x) => ['ligne', 'poly', 'rect', 'region', 'chemin'].includes(x.type), { surNombre }); }
+  // Congé / chanfrein : clic près d'UN angle d'un contour (seul cet angle change), ou deux lignes séparées
+  async raccorderAngle(nom, cle, defaut, surSommet, entreLignes) {
+    const val = () => this.reglages[cle] ?? defaut;
+    const invite = (quoi) => `${quoi} ( ${nom}=${fmt(val())} : tape une valeur pour la changer )`;
+    const change = (quoi) => (n) => { this.reglages[cle] = n; this.onChange?.('reglages'); return invite(quoi); };
+    for (;;) {
+      const p1 = await this.choisirLigne(invite('Angle, ou première ligne'), change('Angle, ou première ligne'));
       if (p1.e.type !== 'ligne') {
         const s = G.sommetsDe(p1.e);
         if (!s) { this.message('Ce type de forme n’a pas d’angle'); continue; }
         let iBest = -1, dmin = 25 * this.mmParPx;
         s.pts.forEach((q, i) => { const d = Math.hypot(q[0] - p1.pt[0], q[1] - p1.pt[1]); if (d < dmin) { dmin = d; iBest = i; } });
         if (iBest < 0) { this.message('Clique plus près d’un angle'); continue; }
-        const pts = surSommet(s.pts, iBest, valeur, s.ferme);
+        const pts = surSommet(s.pts, iBest, val(), s.ferme);
         if (!pts) { this.message('Cet angle ne peut pas être traité (angle plat ou extrémité ouverte)'); continue; }
         this.memoriser();
         const id = p1.e.id;
@@ -486,8 +639,8 @@ export class EditeurCAD {
         this.sel = [id]; this.dessiner();
         continue;
       }
-      const p2 = await this.choisirLigne(`${nom} : clique la 2e ligne`);
-      const res = entreLignes(p1, p2);
+      const p2 = await this.choisirLigne(invite('Deuxième ligne'), change('Deuxième ligne'));
+      const res = entreLignes(p1, p2, val());
       if (!res) { this.message('Lignes parallèles : impossible'); continue; }
       this.memoriser();
       Object.assign(p1.e, res.l1); Object.assign(p2.e, res.l2);
@@ -495,11 +648,7 @@ export class EditeurCAD {
       this.dessiner();
     }
   }
-  async cmd_conge() {
-    const r = await this.demanderNombre('Congé : rayon (mm) puis Entrée', this.reglages.dernierRayon ?? 20);
-    this.reglages.dernierRayon = r;
-    await this.raccorderAngle('Congé R', r, G.arrondirSommet, (a, b) => G.conge(a.e, a.pt, b.e, b.pt, r));
-  }
+  cmd_conge() { return this.raccorderAngle('Rayon', 'dernierRayon', 20, G.arrondirSommet, (a, b, r) => G.conge(a.e, a.pt, b.e, b.pt, r)); }
   async arrondirTout(e, r) {
     if (e.type === 'rect') { this.memoriser(); e.rayon = r; this.sel = [e.id]; return; }
     const C = await chargerClipper();
@@ -512,13 +661,9 @@ export class EditeurCAD {
     Object.keys(e).forEach((k) => k !== 'id' && delete e[k]); Object.assign(e, n);
     this.sel = [e.id];
   }
-  async cmd_chanfrein() {
-    const d = await this.demanderNombre('Chanfrein : distance (mm) puis Entrée', this.reglages.dernierChanfrein ?? 10);
-    this.reglages.dernierChanfrein = d;
-    await this.raccorderAngle('Chanfrein', d, G.chanfreinSommet, (a, b) => G.chanfrein(a.e, a.pt, b.e, b.pt, d));
-  }
+  cmd_chanfrein() { return this.raccorderAngle('Distance', 'dernierChanfrein', 10, G.chanfreinSommet, (a, b, d) => G.chanfrein(a.e, a.pt, b.e, b.pt, d)); }
   async cmd_joindre() {
-    const ents = await this.demanderSelection('Joindre : sélectionne les courbes qui se touchent');
+    const ents = await this.demanderSelection('Courbes à joindre', { multi: true, min: 2 });
     const j = G.joindre(ents);
     if (!j) return this.message('Rien à joindre (les courbes fermées sont déjà jointes)');
     this.memoriser();
@@ -541,34 +686,78 @@ export class EditeurCAD {
     this.sel = res;
   }
   async cmd_epaissir() {
-    const { e } = this.sel.length === 1 ? { e: this.entite(this.sel[0]) } : await this.demanderEntite('Épaissir : clique la courbe (axe du panneau cintré)');
-    if (G.echantillonner(e)[0]?.ferme) return this.message('Épaissir s’applique à une courbe ouverte (arc, polyligne, courbe)');
-    const ep = await this.demanderNombre('Épaisseur du panneau (mm)', 19);
-    const cote = await this.demanderPoint('Côté de l’épaisseur (clic)');
-    const pts = G.echantillonner(e)[0].pts;
-    let best = 0, dm = Infinity;
-    for (let i = 0; i < pts.length - 1; i++) { const q = G.projeteSurSegment(cote, [pts[i], pts[i + 1]]); const dd = Math.hypot(q[0] - cote[0], q[1] - cote[1]); if (dd < dm) { dm = dd; best = i; } }
-    const [a, b] = [pts[best], pts[best + 1]];
-    const signe = Math.sign((b[0] - a[0]) * (cote[1] - a[1]) - (b[1] - a[1]) * (cote[0] - a[0])) || 1;
-    this.memoriser();
-    this.sel = [this.ajouter(G.epaissir(e, ep, signe)).id];
-    this.message(`Panneau cintré : développé ${G.longueurPolyligne(G.decalerOuvert(pts, (ep * signe) / 2), false).toFixed(0)} mm`);
+    const n = await this.decalerAvec('derniereEpaisseur', 19, 'Épaisseur', (e, ep, p, C) => {
+      const ps = G.echantillonner(e);
+      if (!ps[0].ferme) return G.epaissir(e, ep, this.signeCote(ps[0].pts, p));
+      const o = this.calculDecalage(e, ep, p, C);
+      return o && { type: 'region', contours: G.contoursPourExtrusion([e, o]) };
+    });
+    if (n?.meta?.cintre) this.note = `Panneau cintré : développé ${n.meta.developpe} mm`;
   }
   async booleen(op) {
-    const ents = await this.demanderSelection(`${op} : sélectionne les contours fermés (le 1er sélectionné est la base)`);
+    let ents;
+    if (op === 'difference' && this.sel.length < 2) {
+      const base = this.sel.length ? this.entite(this.sel[0]) : (await this.demanderEntite('Forme à garder', (e) => G.contoursFermes(e).length)).e;
+      this.sel = [];
+      ents = [base, ...(await this.demanderSelection('Formes à enlever', { multi: true })).filter((e) => e !== base)];
+    } else ents = await this.demanderSelection('Formes fermées', { multi: true, min: 2 });
     const fermes = ents.filter((e) => G.contoursFermes(e).length);
-    if (fermes.length < 2) return this.message('Il faut au moins deux contours fermés');
+    if (fermes.length < 2) { this.note = 'Il faut au moins deux formes fermées'; return; }
     const C = await chargerClipper();
-    const c = new C.Clipper();
-    c.AddPaths(versC(G.contoursFermes(fermes[0])), C.PolyType.ptSubject, true);
-    for (const e of fermes.slice(1)) c.AddPaths(versC(G.contoursFermes(e)), C.PolyType.ptClip, true);
-    const sol = new C.Paths();
-    c.Execute({ union: C.ClipType.ctUnion, difference: C.ClipType.ctDifference, intersection: C.ClipType.ctIntersection }[op], sol, C.PolyFillType.pftNonZero, C.PolyFillType.pftNonZero);
+    const T = { union: C.ClipType.ctUnion, difference: C.ClipType.ctDifference, intersection: C.ClipType.ctIntersection }[op];
+    // une par une : l'intersection de trois formes est bien leur partie commune
+    let sol = versC(G.contoursPourExtrusion([fermes[0]]));
+    for (const e of fermes.slice(1)) sol = this.clip(C, T, sol, versC(G.contoursPourExtrusion([e])));
     this.memoriser();
     const ids = new Set(fermes.map((e) => e.id));
     this.etat.entites = this.etat.entites.filter((e) => !ids.has(e.id));
     this.sel = sol.length ? [this.ajouter({ type: 'region', contours: depuisC(sol) }).id] : [];
   }
+  clip(C, type, sujet, outil) {
+    const c = new C.Clipper(), s = new C.Paths();
+    if (sujet.length) c.AddPaths(sujet, C.PolyType.ptSubject, true);
+    if (outil.length) c.AddPaths(outil, C.PolyType.ptClip, true);
+    c.Execute(type, s, C.PolyFillType.pftNonZero, C.PolyFillType.pftNonZero);
+    return s;
+  }
+  // CurveBoolean : on sélectionne les courbes fermées, puis on clique les zones à garder
+  async cmd_courbebool() {
+    const ents = (await this.demanderSelection('Courbes fermées', { multi: true, min: 2 })).filter((e) => G.contoursFermes(e).length);
+    if (ents.length < 2) { this.note = 'Il faut au moins deux courbes fermées'; return; }
+    const C = await chargerClipper();
+    const formes = ents.map((e) => ({ cs: G.contoursFermes(e), p: versC(G.contoursPourExtrusion([e])) }));
+    const dans = (f, p) => f.cs.filter((c) => G.dedans(p, c)).length % 2 === 1;
+    const zone = (p) => {
+      const oui = formes.filter((f) => dans(f, p)), non = formes.filter((f) => !dans(f, p));
+      if (!oui.length) return null;
+      let z = oui[0].p;
+      for (const f of oui.slice(1)) z = this.clip(C, C.ClipType.ctIntersection, z, f.p);
+      for (const f of non) z = this.clip(C, C.ClipType.ctDifference, z, f.p);
+      // seulement le morceau sous la souris, avec ses trous
+      const cs = depuisC(z), ext = cs.filter((c) => G.aire(c) > 0 && G.dedans(p, c)).sort((a, b) => G.aire(a) - G.aire(b))[0];
+      return ext ? versC([ext, ...cs.filter((c) => G.aire(c) < 0 && G.dedans(c[0], ext))]) : z;
+    };
+    let garde = [];
+    const region = (z) => (z?.length ? { type: 'region', contours: depuisC(z) } : null);
+    this.sel = [];
+    for (;;) {
+      this.apercuPlein = true;
+      this.apercu = (p) => [region(garde), region(zone(p))];
+      let p;
+      try { p = await this.demanderPoint('Clique les zones à garder, puis Entrée', { finEntree: true, brut: true }); } finally { this.apercuPlein = false; }
+      if (p === null) break;
+      const z = zone(p);
+      if (z) garde = this.clip(C, C.ClipType.ctUnion, garde, z);
+    }
+    if (!garde.length) return;
+    this.memoriser();
+    const ids = new Set(ents.map((e) => e.id));
+    this.etat.entites = this.etat.entites.filter((e) => !ids.has(e.id));
+    this.sel = [this.ajouter(region(garde)).id];
+  }
+  async cmd_points() { this.pointsActifs = !this.pointsActifs; }
+  async cmd_toutsel() { this.sel = this.etat.entites.map((e) => e.id); }
+  async cmd_zoom() { this.zoomEtendu(); }
   cmd_union() { return this.booleen('union'); }
   cmd_difference() { return this.booleen('difference'); }
   cmd_intersection() { return this.booleen('intersection'); }
@@ -593,7 +782,7 @@ export class EditeurCAD {
     return best;
   }
   poignees() {
-    if (this.sel.length !== 1 || this.attente) return [];
+    if (!this.pointsActifs || this.sel.length !== 1 || this.attente) return [];
     const e = this.entite(this.sel[0]);
     if (!e) return [];
     if (e.type === 'ligne') return [['a', e.a], ['b', e.b]];
@@ -627,21 +816,22 @@ export class EditeurCAD {
       if (ev.button === 2 || ev.button === 1) { this.glisse = { pan: true, cx: ev.clientX, cy: ev.clientY, x: this.vue.x, y: this.vue.y }; return; }
       const a = this.attente;
       const acc = this.accrocher(brut, ev.shiftKey);
-      if (a?.type === 'point') { this.dernier = acc.pt; return this.resoudre(acc.pt); }
+      if (a?.type === 'nombre') return;
+      this.accroche = acc;
+      if (a?.type === 'point') { const pt = a.options.brut ? brut : acc.pt; this.dernier = pt; return this.resoudre(pt); }
       if (a?.type === 'entite') { const e = this.toucher(brut); if (e && a.options.filtre(e)) return this.resoudre({ e, pt: brut }); this.message('Clique sur une forme'); return; }
       // poignées
       const tol = 7 * this.mmParPx;
       const g = !a && this.poignees().find(([, p]) => Math.hypot(p[0] - brut[0], p[1] - brut[1]) < tol);
       if (g) { this.memoriser(); this.glisse = { poignee: g[0], e: this.entite(this.sel[0]) }; return; }
       const e = this.toucher(brut);
-      if (e) {
-        if (ev.shiftKey || ev.ctrlKey) this.sel = this.sel.includes(e.id) ? this.sel.filter((x) => x !== e.id) : [...this.sel, e.id];
-        else if (!this.sel.includes(e.id)) this.sel = [e.id];
+      // sur un contour, ou dans une forme déjà sélectionnée : clic-glisser déplace. Ailleurs, même dans une forme pleine : fenêtre de sélection
+      const surContour = e && G.segments(e).some((s) => distSeg(brut, s) < 8 * this.mmParPx);
+      if (e && !a && !ev.shiftKey && !ev.ctrlKey && (surContour || this.sel.includes(e.id))) {
+        if (!this.sel.includes(e.id)) this.sel = [e.id];
         this.dessiner(); this.onSelection?.(this.selectionnees());
-        if (a?.type === 'selection' && !ev.shiftKey && !ev.ctrlKey) return this.resoudre(true);
-        // glisser une forme sélectionnée = la déplacer (Ctrl ou Alt en relâchant = copie), avec accrochages
-        if (!a && this.sel.includes(e.id)) this.glisse = { deplacer: true, depart: acc.pt, ents: this.selectionnees(), x0: ev.clientX, y0: ev.clientY };
-      } else this.glisse = { boite: brut, fin: brut };
+        this.glisse = { deplacer: true, depart: acc.pt, ents: this.selectionnees(), x0: ev.clientX, y0: ev.clientY, seul: e.id };
+      } else this.glisse = { boite: brut, fin: brut, x0: ev.clientX, y0: ev.clientY, ent: e };
     });
     // le curseur n'est suivi que dans la zone de dessin : aller taper dans la barre de commande ne change pas la direction
     const suivre = (ev) => {
@@ -650,6 +840,7 @@ export class EditeurCAD {
       if (!dansZone && !this.glisse) return;
       const brut = this.pointEcran(ev);
       this.curseur = brut;
+      this.maj = ev.shiftKey;
       const gl = this.glisse;
       const base = gl?.deplacer ? gl.depart : this.attente?.options?.base;
       this.accroche = this.accrocher(brut, ev.shiftKey, gl?.deplacer ? gl.ents.map((x) => x.id) : null);
@@ -662,32 +853,53 @@ export class EditeurCAD {
       this.dessiner();
     };
     window.addEventListener('pointermove', suivre);
+    // Maj enfoncée ou relâchée sans bouger la souris : l'ortho réagit tout de suite
+    for (const type of ['keydown', 'keyup']) window.addEventListener(type, (ev) => {
+      if (ev.key !== 'Shift' || !this.svg.clientWidth || (!this.attente && !this.glisse?.deplacer)) return;
+      this.maj = type === 'keydown';
+      this.accroche = this.accrocher(this.curseur, this.maj, this.glisse?.deplacer ? this.glisse.ents.map((x) => x.id) : null);
+      if (this.glisse?.deplacer) this.glisse.fin = this.accroche.pt;
+      this.dessiner();
+    });
     window.addEventListener('pointerup', (ev) => {
       const gl = this.glisse;
       this.glisse = null;
       if (!gl) return;
       if (gl.poignee !== undefined) this.valider();
+      // clic droit bref = Entrée (comme Rhino)
+      if (gl.pan && ev.button === 2 && Math.hypot(ev.clientX - gl.cx, ev.clientY - gl.cy) < 4) return this.validerSaisie();
       if (gl.deplacer && gl.fin && Math.hypot(ev.clientX - gl.x0, ev.clientY - gl.y0) > 3) {
         const f = G.translation(gl.fin[0] - gl.depart[0], gl.fin[1] - gl.depart[1]);
         this.memoriser();
         if (ev.ctrlKey || ev.altKey) this.sel = gl.ents.map((e) => this.ajouter(G.transformer(e, f, { conserveRect: true })).id);
-        else for (const e of gl.ents) { const t = G.transformer(e, f, { conserveRect: true }); Object.keys(e).forEach((k) => k !== 'id' && delete e[k]); Object.assign(e, t, { id: e.id }); }
+        else for (const e of gl.ents) this.remplacer(e, G.transformer(e, f, { conserveRect: true }));
         this.valider();
-      }
+      } else if (gl.deplacer) { this.sel = [gl.seul]; this.valider(); }
       if (gl.boite) {
         const [a, b] = [gl.boite, gl.fin];
-        if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 4 * this.mmParPx) { if (!this.attente || this.attente.type === 'selection') { this.sel = []; this.valider(); } }
-        else {
-          // de gauche à droite : objets entièrement dedans ; de droite à gauche : objets touchés (comme Rhino)
+        const att = this.attente;
+        const multi = att?.type === 'selection' && att.options.multi;
+        // Maj ajoute, Ctrl enlève (comme Rhino)
+        const combiner = (ids) => {
+          if (ev.ctrlKey) this.sel = this.sel.filter((x) => !ids.includes(x));
+          else if (ev.shiftKey || multi) this.sel = [...new Set([...this.sel, ...ids])];
+          else this.sel = ids;
+        };
+        if (Math.hypot(ev.clientX - gl.x0, ev.clientY - gl.y0) < 4) {
+          if (gl.ent && ev.shiftKey && this.sel.includes(gl.ent.id)) this.sel = this.sel.filter((x) => x !== gl.ent.id);
+          else combiner(gl.ent ? [gl.ent.id] : []);
+        } else {
+          // de gauche à droite : objets entièrement dedans ; de droite à gauche : tout ce que la fenêtre touche
           const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
-          const croisee = b[0] < a[0];
-          this.sel = this.etat.entites.filter((e) => {
-            const bb = G.boite(e);
-            return croisee ? bb.x1 >= x0 && bb.x0 <= x1 && bb.y1 >= y0 && bb.y0 <= y1 : bb.x0 >= x0 && bb.x1 <= x1 && bb.y0 >= y0 && bb.y1 <= y1;
-          }).map((e) => e.id);
-          this.valider();
-          if (this.attente?.type === 'selection' && this.sel.length) this.resoudre(true);
+          const croisee = b[0] < a[0], bords = [[[x0, y0], [x1, y0]], [[x1, y0], [x1, y1]], [[x1, y1], [x0, y1]], [[x0, y1], [x0, y0]]];
+          const dans = ([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+          combiner(this.etat.entites.filter((e) => {
+            const segs = G.segments(e);
+            return croisee ? segs.some((s) => dans(s[0]) || dans(s[1]) || bords.some((c) => G.intersectionSegments(s, c))) : segs.every((s) => dans(s[0]) && dans(s[1]));
+          }).map((e) => e.id));
         }
+        this.valider();
+        if (att?.type === 'selection' && !multi && this.sel.length && !ev.shiftKey && !ev.ctrlKey) this.resoudre(true);
       }
       this.dessiner();
     });
@@ -698,24 +910,37 @@ export class EditeurCAD {
       this.vue.x = x - (x - this.vue.x) * f; this.vue.y = -y - (-y - this.vue.y) * f; this.vue.w *= f;
       this.dessiner();
     }, { passive: false });
+    this.saisie.addEventListener('input', () => this.proposer());
+    this.saisie.addEventListener('blur', () => setTimeout(() => this.fermerPropositions(), 150));
+    this.liste.addEventListener('pointerdown', (ev) => {
+      const d = ev.target.closest('[data-k]');
+      ev.preventDefault();
+      if (d) { this.choixProp = this.propositions.indexOf(d.dataset.k); this.validerSaisie(); }
+    });
     this.saisie.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') { const t = this.saisie.value; this.saisie.value = ''; this.interpreterSaisie(t); ev.preventDefault(); }
-      if (ev.key === 'Escape') { this.saisie.value = ''; this.echap(); }
+      const n = this.propositions.length;
+      if (ev.key === 'Enter') { this.validerSaisie(); ev.preventDefault(); }
+      else if (n && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) { this.choixProp = (this.choixProp + (ev.key === 'ArrowDown' ? 1 : n - 1)) % n; this.afficherPropositions(); ev.preventDefault(); }
+      else if (n && ev.key === 'Tab') { this.saisie.value = COMMANDES[this.propositions[this.choixProp]][0]; ev.preventDefault(); this.proposer(); }
+      else if (ev.key === 'Escape') { this.saisie.value = ''; this.fermerPropositions(); this.echap(); }
+      else if ((ev.key === 'Delete' || ev.key === 'Backspace') && !this.saisie.value && this.sel.length && !this.attente) { this.lancer('supprimer'); ev.preventDefault(); }
     });
   }
   echap() {
     if (this.attente) { this.attente.rejeter(new Annule()); this.attente = null; this.apercu = null; this.inviteRepos(); }
-    else { this.sel = []; this.onSelection?.([]); }
+    else { this.sel = []; this.pointsActifs = false; this.onSelection?.([]); }
     this.dessiner();
   }
   // touche pressée hors du champ de saisie : on l'envoie dans la ligne de commande (comme Rhino)
   clavier(ev) {
     if (ev.key === 'Escape') return this.echap();
     if (ev.key === 'F8') { this.reglages.ortho = !this.reglages.ortho; this.onChange?.('reglages'); this.dessiner(); ev.preventDefault(); return; }
+    if (ev.key === 'F10' || ev.key === 'F11') { this.pointsActifs = ev.key === 'F10'; this.dessiner(); ev.preventDefault(); return; }
+    if ((ev.key === 'a' || ev.key === 'A') && ev.ctrlKey) { this.lancer('toutsel'); ev.preventDefault(); return; }
     if ((ev.key === 'z' || ev.key === 'Z') && ev.ctrlKey) { this.annuler(); ev.preventDefault(); return; }
     if ((ev.key === 'Delete' || ev.key === 'Backspace') && this.sel.length && !this.attente) { this.lancer('supprimer'); ev.preventDefault(); return; }
-    if (ev.key === 'Enter' && !this.attente) { if (this.derniereCommande) this.lancer(this.derniereCommande); return; }
-    if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) { ev.preventDefault(); this.saisie.focus(); this.saisie.value += ev.key; }
+    if (ev.key === 'Enter') { ev.preventDefault(); return this.validerSaisie(); }
+    if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) { ev.preventDefault(); this.saisie.focus(); this.saisie.value += ev.key; this.proposer(); }
   }
 
   zoomEtendu() {
@@ -759,7 +984,7 @@ export class EditeurCAD {
     // aperçu de la commande en cours
     if (this.apercu && this.accroche) {
       const ap = [].concat(this.apercu(this.accroche.pt) || []);
-      for (const e of ap) if (e) s += `<path d="${this.chemin(e)}" fill="none" stroke="#b5652d" stroke-width="${1.5 * k}" stroke-dasharray="${6 * k} ${4 * k}"/>`;
+      for (const e of ap) if (e) s += `<path d="${this.chemin(e)}" fill="${this.apercuPlein ? 'rgba(232,140,60,.45)' : 'none'}" fill-rule="evenodd" stroke="#b5652d" stroke-width="${1.5 * k}" stroke-dasharray="${6 * k} ${4 * k}"/>`;
     }
     // poignées
     for (const [, p] of this.poignees()) s += `<rect x="${p[0] - 4 * k}" y="${-p[1] - 4 * k}" width="${8 * k}" height="${8 * k}" fill="#fff" stroke="#d2691e" stroke-width="${1.5 * k}"/>`;
@@ -780,7 +1005,16 @@ export class EditeurCAD {
         s += `<rect x="${x - t}" y="${-y - t}" width="${2 * t}" height="${2 * t}" fill="none" stroke="#2f6fb3" stroke-width="${1.6 * k}"/>`;
         s += `<text x="${x + t * 1.4}" y="${-y - t * 1.2}" font-size="${11 * k}" fill="#2f6fb3" font-family="Inter, sans-serif">${{ fin: 'Fin', milieu: 'Milieu', centre: 'Centre', quadrant: 'Quad', intersection: 'Int', perpendiculaire: 'Perp', tangente: 'Tan', proche: 'Proche', point: 'Point', depart: 'Départ — fermer' }[acc.type] || ''}</text>`;
       }
-      const base = this.attente?.options?.base;
+      const o = this.attente?.options || {}, base = gl?.deplacer ? gl.depart : o.base;
+      // rotation et arc : ligne de référence et ouverture de l'angle
+      if (o.angulaire) {
+        const l = Math.hypot(x - base[0], y - base[1]), ray = Math.min(l * 0.5, 60 * k), a = tourne(Math.atan2(y - base[1], x - base[0]) - o.angleRef), pts = [];
+        for (let i = 0; i <= 32; i++) { const b = o.angleRef + (a * i) / 32; pts.push(`${base[0] + ray * Math.cos(b)},${-(base[1] + ray * Math.sin(b))}`); }
+        s += `<line x1="${base[0]}" y1="${-base[1]}" x2="${base[0] + l * Math.cos(o.angleRef)}" y2="${-(base[1] + l * Math.sin(o.angleRef))}" stroke="#2f6fb3" stroke-width="${0.8 * k}" stroke-dasharray="${4 * k} ${3 * k}"/><polyline points="${pts.join(' ')}" fill="none" stroke="#2f6fb3" stroke-width="${1.2 * k}"/>`;
+      }
+      // mesure en direct, à côté de la souris
+      const info = this.attente?.type !== 'entite' && (o.infos ? o.infos(acc.pt) : base ? `${fmt(Math.hypot(x - base[0], y - base[1]))}  ·  ${fmt(Math.atan2(y - base[1], x - base[0]) / DEG)}°` : '');
+      if (info) s += `<text class="cad-mesure" x="${x + 14 * k}" y="${-y + 24 * k}" font-size="${13 * k}" font-weight="600" fill="#24221f" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="#fbfaf8" stroke-width="${4 * k}">${info}</text>`;
       if (base) s += `<line x1="${base[0]}" y1="${-base[1]}" x2="${x}" y2="${-y}" stroke="#2f6fb3" stroke-width="${0.8 * k}" opacity=".5"/>`;
     }
     svg.innerHTML = s;

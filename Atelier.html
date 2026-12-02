@@ -224,9 +224,18 @@ table.fiche .us { color: var(--texte-2); font-size: 11px; }
 .cad-barre button span { display: none; }
 .cad-barre button:hover { background: var(--accent-doux); border-color: #e6c9b2; }
 .cad-barre button.actif { background: var(--texte); color: white; }
-.cad-cmd-haut { background: #24221f; border-bottom: 1px solid #000; }
-.cad-cmd-haut .cad-invite { color: #f3efe8; }
-.cad-cmd-haut input { background: #fbfaf8; }
+.cad-cmd-haut { position: relative; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--ligne) !important; padding: 0 10px !important; height: 24px; gap: 6px !important; }
+.cad-cmd-haut .cad-invite { color: var(--texte-2); font-size: 11.5px; }
+.cad-cmd-haut .cad-invite::after { content: ' :'; }
+.cad-cmd-haut input { border: none !important; background: none; padding: 0 !important; height: 22px; font-size: 12px !important; outline: none !important; }
+.cad-propositions { position: absolute; top: 24px; left: 10px; min-width: 330px; background: var(--surface); border: 1px solid var(--ligne); border-radius: 0 0 7px 7px; box-shadow: 0 8px 22px rgba(0,0,0,.14); padding: 3px; }
+.cad-propositions div { display: flex; align-items: center; gap: 8px; padding: 3px 8px; border-radius: 5px; cursor: pointer; font-size: 12.5px; }
+.cad-propositions div.on, .cad-propositions div:hover { background: var(--accent-doux); }
+.cad-propositions b { font-weight: 500; } .cad-propositions i { flex: 1; font-style: normal; color: var(--texte-2); font-size: 11.5px; }
+.cad-propositions kbd { font-family: var(--mono); font-size: 10.5px; color: var(--texte-2); }
+.cad-propositions svg { width: 16px; height: 16px; }
+.fenetre-sel { position: fixed; z-index: 50; pointer-events: none; border: 1px solid #2f6fb3; background: rgba(47,111,179,.1); }
+.fenetre-sel.croisee { border-style: dashed; }
 .cad-zone { flex: 1; position: relative; min-height: 0; cursor: crosshair; }
 .cad-zone svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .cad-bas { background: var(--surface); border-top: 1px solid var(--ligne); }
@@ -349,7 +358,7 @@ table.edit td { vertical-align: middle; }
       </div>
       <div id="resume" class="resume"></div>
       <div class="vcb" id="vcb" hidden>Déplacer <span class="axe" id="vcb-axe" style="background:#c0392b">X</span><input id="vcb-val" placeholder="distance mm"><span class="note">Entrée : déplacer · ← → ↑ : axe · Ctrl+Entrée : copier</span></div>
-      <div id="aide" class="aide">Clic sur une pièce : la sélectionner · Clic dans le vide : désélectionner · Molette : zoom · Clic droit : panoramique</div>
+      <div id="aide" class="aide">Clic sur une pièce : la sélectionner · Fenêtre vers la droite : dedans, vers la gauche : touché · Molette : zoom · Clic droit : panoramique</div>
     </section>
 
     <section class="vue vue-plans" id="vue-plans" hidden>
@@ -372,7 +381,7 @@ table.edit td { vertical-align: middle; }
     </section>
     <section class="vue vue-cad" id="vue-dessin" hidden>
       <div class="cad-barre" id="cad-barre"></div>
-      <div class="cad-cmd cad-cmd-haut"><span id="cad-invite" class="cad-invite"></span><input id="cad-saisie" autocomplete="off" spellcheck="false" placeholder="Commande : tape une longueur, 600,400, @dx,dy… puis Entrée"></div>
+      <div class="cad-cmd cad-cmd-haut"><span id="cad-invite" class="cad-invite"></span><input id="cad-saisie" autocomplete="off" spellcheck="false" aria-label="Ligne de commande"></div>
       <div class="cad-zone"><svg id="ds-svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
       <div class="cad-bas">
         <div class="cad-etat"><div id="cad-osnap" class="cad-osnap"></div><span id="ds-coord" class="mono"></span></div>
@@ -2380,7 +2389,7 @@ class Vue {
       for (const [x, o] of [[xa, xb], [xb, xa]]) s += extremite(x, y, Math.sign(o - x), 0, T);
       const court = Math.abs(xb - xa) < 7;
       const xt = court ? Math.max(xa, xb) + 4 : (xa + xb) / 2;
-      s += `<text x="${r2(xt)}" y="${r2(y - 0.9)}" class="tc${man}" text-anchor="middle">${val}</text>`;
+      s += `<text x="${r2(xt)}" y="${r2(y - 0.9 - (court && c.etage ? 2.7 : 0))}" class="tc${man}" text-anchor="middle">${val}</text>`;
     } else {
       const x = X(c.pos), ya = Y(c.a[1]), yb = Y(c.b[1]);
       for (const [y, u] of [[ya, c.a[0]], [yb, c.b[0]]]) {
@@ -2390,8 +2399,9 @@ class Vue {
       s += `<line x1="${r2(x)}" y1="${r2(Math.min(ya, yb) - 1.5)}" x2="${r2(x)}" y2="${r2(Math.max(ya, yb) + 1.5)}" class="cl${man}"/>`;
       for (const [y, o] of [[ya, yb], [yb, ya]]) s += extremite(x, y, 0, Math.sign(o - y), T);
       const court = Math.abs(yb - ya) < 7;
+      const dec = 0.9 + (court && c.etage ? 2.7 : 0); // cotes serrées : une sur deux décalée
       const yt = court ? Math.min(ya, yb) - 3 : (ya + yb) / 2;
-      s += `<text x="${r2(x - 0.9)}" y="${r2(yt)}" class="tc${man}" text-anchor="middle" transform="rotate(-90 ${r2(x - 0.9)} ${r2(yt)})">${val}</text>`;
+      s += `<text x="${r2(x - dec)}" y="${r2(yt)}" class="tc${man}" text-anchor="middle" transform="rotate(-90 ${r2(x - dec)} ${r2(yt)})">${val}</text>`;
     }
     return s;
   }
@@ -2401,8 +2411,8 @@ class Vue {
     const pos = { cote, ecart }; // résolu au dessin, quand l'échelle est connue
     for (let i = 0; i < vs.length - 1; i++) {
       if (vs[i + 1] - vs[i] < 0.5) continue;
-      if (sens === 'h') this.cotes.push({ a: [vs[i], attache ?? (cote === 'bas' ? this.ext.v0 : this.ext.v1)], b: [vs[i + 1], attache ?? (cote === 'bas' ? this.ext.v0 : this.ext.v1)], pos, sens });
-      else this.cotes.push({ a: [attache ?? (cote === 'gauche' ? this.ext.u0 : this.ext.u1), vs[i]], b: [attache ?? (cote === 'gauche' ? this.ext.u0 : this.ext.u1), vs[i + 1]], pos, sens });
+      if (sens === 'h') this.cotes.push({ a: [vs[i], attache ?? (cote === 'bas' ? this.ext.v0 : this.ext.v1)], b: [vs[i + 1], attache ?? (cote === 'bas' ? this.ext.v0 : this.ext.v1)], pos, sens, etage: i % 2 });
+      else this.cotes.push({ a: [attache ?? (cote === 'gauche' ? this.ext.u0 : this.ext.u1), vs[i]], b: [attache ?? (cote === 'gauche' ? this.ext.u0 : this.ext.u1), vs[i + 1]], pos, sens, etage: i % 2 });
     }
   }
 }
@@ -2431,28 +2441,23 @@ function symboleProjection(x, y) {
 }
 
 function cartouche(c, ca, x1, y1, echelle, format, feuille) {
-  const W = 180, Hc = 27, x0 = x1 - W, y0 = y1 - Hc;
+  const W = 180, Hc = 27, x0 = x1 - W, y0 = y1 - Hc, S = 24;
   let s = `<rect x="${x0}" y="${y0}" width="${W}" height="${Hc}" fill="#fff" class="cadre"/>`;
   const caseT = (x, y, w, h, lab, val, cls = 'val') => {
     s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" class="case"/><text x="${x + 1.2}" y="${y + 2.4}" class="lab">${lab}</text>`;
     s += `<text x="${x + 1.2}" y="${y + h - 1.8}" class="${cls}">${esc(val)}</text>`;
   };
-  s += `<rect x="${x0}" y="${y0}" width="50" height="9" class="case"/>`;
-  s += `<text x="${x0 + 2}" y="${y0 + 6.6}" class="signature">${esc(ca.signature ?? 'Maxence')}</text>`;
-  s += `<text x="${x0 + 49}" y="${y0 + 8}" class="lab" text-anchor="end">${esc(ca.societe)}</text>`;
-  caseT(x0 + 50, y0, 130, 9, 'TITRE', ca.designation, 'grand');
-  caseT(x0, y0 + 9, 45, 9, 'PROJET', ca.projet);
-  caseT(x0 + 45, y0 + 9, 40, 9, 'CLIENT', ca.client || '—');
-  caseT(x0 + 85, y0 + 9, 45, 9, 'N° DE DOCUMENT', ca.numero);
-  caseT(x0 + 130, y0 + 9, 20, 9, 'INDICE', ca.indice);
-  caseT(x0 + 150, y0 + 9, 30, 9, 'FEUILLE', feuille);
-  caseT(x0, y0 + 18, 30, 9, 'DESSINÉ', ca.dessine);
-  caseT(x0 + 30, y0 + 18, 30, 9, 'VÉRIFIÉ', ca.verifie || '—');
-  caseT(x0 + 60, y0 + 18, 30, 9, 'DATE', ca.date);
-  caseT(x0 + 90, y0 + 18, 25, 9, 'ÉCHELLE', echelle);
-  caseT(x0 + 115, y0 + 18, 17, 9, 'FORMAT', format);
-  s += `<rect x="${x0 + 132}" y="${y0 + 18}" width="48" height="9" class="case"/><text x="${x0 + 133.2}" y="${y0 + 20.4}" class="lab">PROJECTION · COTES EN mm</text>`;
-  s += symboleProjection(x0 + 140, y0 + 20.8);
+  const rang = (y, cases) => { let x = x0 + S; for (const [w, lab, val, cls] of cases) { caseT(x, y, w, 9, lab, val, cls); x += w; } };
+  // la signature occupe toute la hauteur du cartouche
+  s += `<rect x="${x0}" y="${y0}" width="${S}" height="${Hc}" class="case"/>`;
+  s += ca.signatureImage
+    ? `<image href="${ca.signatureImage}" x="${x0 + 1.5}" y="${y0 + 1.5}" width="${S - 3}" height="${Hc - 3}" preserveAspectRatio="xMidYMid meet"/>`
+    : `<text x="${x0 + S / 2}" y="${y0 + 15.5}" class="signature" text-anchor="middle">${esc(ca.signature ?? 'Maxence')}</text>`;
+  rang(y0, [[112, 'TITRE', ca.designation, 'grand'], [44, 'ÉTABLISSEMENT', ca.societe]]);
+  rang(y0 + 9, [[40, 'PROJET', ca.projet], [36, 'CLIENT', ca.client || '—'], [36, 'N° DE DOCUMENT', ca.numero], [18, 'INDICE', ca.indice], [26, 'FEUILLE', feuille]]);
+  rang(y0 + 18, [[25, 'DESSINÉ', ca.dessine], [25, 'VÉRIFIÉ', ca.verifie || '—'], [24, 'DATE', ca.date], [20, 'ÉCHELLE', echelle], [25, 'FORMAT', format]]);
+  s += `<rect x="${x0 + S + 119}" y="${y0 + 18}" width="37" height="9" class="case"/><text x="${x0 + S + 120.2}" y="${y0 + 20.4}" class="lab">PROJECTION · COTES EN mm</text>`;
+  s += symboleProjection(x0 + S + 130, y0 + 20.8);
   return { s, haut: y0, gauche: x0, largeur: W };
 }
 
@@ -2488,21 +2493,86 @@ function legende(cles, xg, yb, W) {
   return { s, haut: y0 - 1 };
 }
 
-// Rangement des vues en lignes, en évitant le bloc cartouche + nomenclature (angle inférieur droit).
+// Rangement des vues : on essaie tous les ordres et on garde celui où les vues se correspondent (projection européenne)
+// et occupent le mieux la feuille, sans jamais passer sur le bloc cartouche + nomenclature + légende.
+const GAP = 5;
+const chevauche = (a, b, g = 0) => a.x < b.x + b.w + g - 1e-6 && b.x < a.x + a.w + g - 1e-6 && a.y < b.y + b.h + g - 1e-6 && b.y < a.y + a.h + g - 1e-6;
+function permutations(l) { return l.length < 2 ? [l] : l.flatMap((x, i) => permutations([...l.slice(0, i), ...l.slice(i + 1)]).map((r) => [x, ...r])); }
 function ranger(vues, zone, bloc, k) {
-  const gap = 6;
-  let x = zone.x0 + 4, y = zone.y0 + 4, hLigne = 0;
-  const places = [];
-  for (const v of vues) {
-    const w = v.largeur * (v.k || k) + v.marges.g + v.marges.d;
-    const h = v.hauteur * (v.k || k) + v.marges.h + v.marges.b;
-    const limite = (yy, hh) => (yy + hh > bloc.y0 - 2 ? bloc.x0 - gap : zone.x1 - 4);
-    if (x + w > limite(y, h) && x > zone.x0 + 4) { x = zone.x0 + 4; y += hLigne + gap; hLigne = 0; }
-    if (x + w > limite(y, h) || y + h > zone.y1 - 4) return null;
-    places.push({ v, x, y, w, h });
-    x += w + gap; hLigne = Math.max(hLigne, h);
+  const X0 = zone.x0 + 4, Y0 = zone.y0 + 3, X1 = zone.x1 - 4, Y1 = zone.y1 - 4;
+  const obstacle = { x: bloc.x0, y: bloc.y0, w: 1e4, h: 1e4 };
+  const tailles = vues.map((v) => ({ v, w: v.largeur * (v.k || k) + v.marges.g + v.marges.d, h: v.hauteur * (v.k || k) + v.marges.h + v.marges.b }));
+  if (tailles.some((b) => b.w > X1 - X0 || b.h > Y1 - Y0)) return null;
+  if (tailles.reduce((s, b) => s + b.w * b.h, 0) > (X1 - X0) * (Y1 - Y0) - (X1 - bloc.x0) * Math.max(0, Y1 - bloc.y0)) return null;
+  let meilleur = null, note = -Infinity;
+  const ordres = tailles.length > 6 ? [tailles] : permutations(tailles.slice(1)).map((r) => [tailles[0], ...r]);
+  for (const ordre of ordres) for (const parColonne of [false, true]) {
+    const places = [];
+    for (const b of ordre) {
+      const xs = [X0, ...places.map((p) => p.x + p.w + GAP), ...places.map((p) => p.x)], ys = [Y0, ...places.map((p) => p.y + p.h + GAP), ...places.map((p) => p.y)];
+      let ici = null;
+      for (const x of xs) for (const y of ys) {
+        const c = { ...b, x, y };
+        if (x + b.w > X1 + 1e-6 || y + b.h > Y1 + 1e-6 || chevauche(c, obstacle, 2) || places.some((p) => chevauche(c, p, GAP))) continue;
+        const d = parColonne ? x * 1e4 + y : y * 1e4 + x;
+        if (!ici || d < ici.d) ici = { ...c, d };
+      }
+      if (!ici) break;
+      places.push(ici);
+    }
+    if (places.length < ordre.length) continue;
+    const de = (id) => places.find((p) => p.v.id === id), f = de('face');
+    let n = 0;
+    for (const id of ['gauche', 'coupeA']) if (de(id) && f && de(id).y === f.y && de(id).x > f.x) n += 10;
+    for (const id of ['dessus', 'coupeB']) if (de(id) && f && de(id).x === f.x && de(id).y > f.y) n += 10;
+    n -= Math.max(...places.map((p) => p.x + p.w)) / 100;
+    if (n > note) { note = n; meilleur = places; }
   }
-  return places;
+  return meilleur;
+}
+// Plus grand rectangle libre, au format de l'image, pour la perspective
+function placeImage(places, zone, bloc, ratio, maxW) {
+  const X0 = zone.x0 + 4, Y0 = zone.y0 + 3, X1 = zone.x1 - 4, Y1 = zone.y1 - 4, titre = 6;
+  const obs = [...places, { x: bloc.x0, y: bloc.y0, w: 1e4, h: 1e4 }];
+  const xs = [X0, ...places.map((p) => p.x + p.w + GAP)], ys = [Y0, ...places.map((p) => p.y + p.h + GAP)];
+  const xe = [X1, bloc.x0 - GAP, ...places.map((p) => p.x - GAP)], ye = [Y1, bloc.y0 - GAP, ...places.map((p) => p.y - GAP)];
+  let m = null;
+  for (const x of xs) for (const y of ys) for (const xf of xe) for (const yf of ye) {
+    const w = Math.min(xf - x, (yf - y - titre) * ratio, maxW);
+    if (w < 40 || (m && w <= m.w + 1e-6)) continue;
+    const c = { x, y, w, h: w / ratio + titre };
+    if (!obs.some((o) => chevauche(c, o))) m = c;
+  }
+  return m;
+}
+// Répartit le blanc restant entre les vues ; celles qui sont alignées restent alignées
+function aerer(places, zone, bloc) {
+  const axe = (p, t, p2, t2, debut, fin, limiteBloc, hors) => {
+    const groupes = [...new Set(places.map((q) => q[p]))].sort((a, b) => a - b).map((v) => ({ v, l: places.filter((q) => q[p] === v), av: [], ap: [] }));
+    for (const A of groupes) for (const B of groupes) {
+      if (A === B) continue;
+      let ec = null;
+      for (const a of A.l) for (const b of B.l) if (a[p] + a[t] <= b[p] + 1e-6 && (p === 'x' || a[p2] < b[p2] + b[t2] && b[p2] < a[p2] + a[t2])) ec = Math.max(ec ?? 0, a[t] + GAP);
+      if (ec !== null) { B.av.push([A, ec]); A.ap.push([B, ec]); }
+    }
+    for (const g of groupes) { g.bas = Math.max(debut, ...g.av.map(([a, e]) => a.bas + e)); g.rang = Math.max(0, ...g.av.map(([a]) => a.rang + 1)); }
+    for (const g of [...groupes].reverse()) {
+      g.haut = Math.min(...g.l.map((q) => (hors(q) ? fin : Math.min(fin, limiteBloc)) - q[t]), ...g.ap.map(([b, e]) => b.haut - e));
+      g.reste = Math.max(0, ...g.ap.map(([b]) => b.reste + 1));
+    }
+    const pos = new Map();
+    for (const g of groupes) for (const q of g.l) pos.set(q, g.bas + Math.max(0, g.haut - g.bas) * ((g.rang + 1) / (g.rang + g.reste + 2)));
+    return pos;
+  };
+  // une vue est soit au-dessus du bloc, soit à sa gauche : elle garde ce côté
+  const dessus = new Map(places.map((q) => [q, q.x + q.w > bloc.x0 - 2]));
+  const px = axe('x', 'w', 'y', 'h', zone.x0 + 4, zone.x1 - 4, bloc.x0 - GAP, (q) => dessus.get(q));
+  // les écarts verticaux se calculent avec les nouvelles positions horizontales
+  const py = axe('y', 'h', 'x', 'w', zone.y0 + 3, zone.y1 - 4, bloc.y0 - 3, (q) => !dessus.get(q));
+  const avant = places.map((q) => [q, q.x, q.y]);
+  for (const q of places) { q.x = px.get(q); q.y = py.get(q); }
+  const libre = { x: bloc.x0, y: bloc.y0, w: 1e4, h: 1e4 };
+  if (places.some((a, i) => chevauche(a, libre) || places.some((b, j) => j > i && chevauche(a, b)))) for (const [q, x, y] of avant) { q.x = x; q.y = y; }
 }
 
 // ---------- Feuilles
@@ -2536,19 +2606,31 @@ function genererFeuille({ plat, lignes, cartouche: ca, options }) {
   const leg = legende(clesHach, cart.gauche, nom.haut - 1, W);
   const bloc = { x0: cart.gauche, y0: leg.haut };
 
-  // Échelle : la plus grande échelle normalisée qui permet de tout ranger
-  const principales = vues.filter((v) => !v.fixe);
-  let den = options.echelle || 0, places = null;
-  boucle: for (const d of den ? [den] : ECHELLES) {
+  // Échelle : la plus grande échelle normalisée qui permet de tout ranger (celle demandée, si elle tient)
+  const dessins = vues.filter((v) => !v.image), image = vues.find((v) => v.image);
+  let den = 0, places = null;
+  boucle: for (const d of ECHELLES.filter((e) => e >= (options.echelle || 0))) {
     // les détails gardent leur propre échelle : on essaie 1:2 puis 1:5 puis 1:10
     for (const kd of [1 / 2, 1 / 5, 1 / 10]) {
-      for (const v of vues) if (v.fixe) v.k = v.fixe(kd);
-      places = ranger(vues, zone, bloc, 1 / d);
+      for (const v of dessins) if (v.fixe) v.k = v.fixe(kd);
+      places = ranger(dessins, zone, bloc, 1 / d);
       if (places) { den = d; break boucle; }
-      if (!vues.some((v) => v.fixe)) break;
+      if (!dessins.some((v) => v.fixe)) break;
     }
   }
-  if (!places) { den = den || 100; for (const v of vues) if (v.fixe) v.k = v.fixe(1 / den); places = ranger(vues, zone, { x0: zone.x1, y0: zone.y1 }, 1 / den) || []; }
+  if (!places) { den = options.echelle || 100; places = []; }
+  if (image) {
+    const ou = placeImage(places, zone, bloc, image.ratio, Math.min(170, 150 * image.ratio));
+    if (ou) places.push({ v: image, ...ou });
+  }
+  aerer(places, zone, bloc);
+  // la perspective n'a pas d'alignement à tenir : on la centre dans la hauteur libre
+  const im = places.find((p) => p.v.image);
+  if (im) {
+    const autres = [...places.filter((p) => p !== im), { x: bloc.x0, y: bloc.y0, w: 1e4, h: 1e4 }].filter((o) => o.x < im.x + im.w && im.x < o.x + o.w);
+    const y0 = Math.max(zone.y0 + 3, ...autres.filter((o) => o.y < im.y).map((o) => o.y + o.h + GAP)), y1 = Math.min(zone.y1 - 4, ...autres.filter((o) => o.y > im.y).map((o) => o.y - GAP));
+    im.y = Math.max(y0, (y0 + y1 - im.h) / 2);
+  }
   const k = 1 / den;
 
   let corps = '';
@@ -2556,7 +2638,7 @@ function genererFeuille({ plat, lignes, cartouche: ca, options }) {
   for (const p of places) {
     const v = p.v, kv = v.k || k;
     if (v.image) {
-      corps += `<image href="${v.image}" x="${p.x}" y="${p.y + v.marges.h}" width="${p.w}" height="${p.h - v.marges.h}" preserveAspectRatio="xMidYMid meet"/>`;
+      corps += `<image href="${v.image}" x="${r2(p.x)}" y="${r2(p.y + 6)}" width="${r2(p.w)}" height="${r2(p.h - 6)}" preserveAspectRatio="xMidYMid meet"/>`;
       corps += `<text x="${p.x}" y="${p.y + 3.5}" class="titre">${v.titre}</text>`;
       continue;
     }
@@ -2582,14 +2664,15 @@ function genererFeuille({ plat, lignes, cartouche: ca, options }) {
   const cartF = cartouche(null, caF, zone.x1, zone.y1, `1:${den}`, format, options.feuille || '1/1');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L} ${H}" width="${L}mm" height="${H}mm" font-family="Arial, Helvetica, sans-serif">
 ${styleFeuille()}${DEFS}${sCadre}${corps}${leg.s}${nom.s}${cartF.s}</svg>`;
-  return { svg, vues: meta, L, H, echelle: den };
+  const boites = places.map((p) => ({ id: p.v.id, x: p.x, y: p.y, w: p.w, h: p.h }));
+  return { svg, vues: meta, L, H, echelle: den, boites, bloc, zone };
 }
 
 // ---------- Implantation : face, gauche, dessus, perspective
 function vuesImplantation(plat, filtre, options) {
   const bs = boitesModele(plat, (p) => filtre(p) && (options.facades !== false || p.categorie !== 'facade'));
   if (!bs.length) return [];
-  const marges = { g: 16, d: 16, h: 7, b: 20 };
+  const marges = { g: 16, d: 16, h: 12, b: 20 };
   const face = new Vue({ id: 'face', titre: 'ÉLÉVATION', axes: 'face', boites: bs, sol: true });
   const xs = [], xsH = [];
   for (const { module: m } of plat.modules) {
@@ -2604,7 +2687,7 @@ function vuesImplantation(plat, filtre, options) {
   for (const { module: m, gen } of plat.modules) if (filtre({ moduleId: m.id, id: '' })) ys.push(m.position[1], m.position[1] + gen.encombrement.hauteur);
   face.chaine(ys, 'v', 'droite', 7);
   face.chaine([0, face.ext.v1], 'v', 'gauche', 7);
-  face.marges = { ...marges, h: xsH.length ? 14 : 7 };
+  face.marges = { ...marges, h: 15 };
 
   const dessus = new Vue({ id: 'dessus', titre: 'VUE DE DESSUS', axes: 'dessus', boites: bs });
   dessus.murVisible = true;
@@ -2628,10 +2711,10 @@ function vuesImplantation(plat, filtre, options) {
   gauche.ext.u0 = Math.min(gauche.ext.u0, 0) - 45;
   gauche.chaine([0, gauche.ext.u1], 'h', 'bas', 7);
   gauche.chaine([0, gauche.ext.v1], 'v', 'droite', 7);
-  gauche.marges = { ...marges };
+  gauche.marges = { ...marges, h: 15 }; // même hauteur que l'élévation : les deux sols sont sur la même ligne
 
   const vues = [face, gauche, dessus];
-  if (options.image) vues.push({ id: 'persp', titre: 'PERSPECTIVE', image: options.image, largeur: 0, hauteur: 0, k: 1, marges: { g: 0, d: 110, h: 6, b: 60 }, items: [] });
+  if (options.image) vues.push({ id: 'persp', titre: 'PERSPECTIVE', image: options.image.url, ratio: options.image.ratio, items: [] });
   return vues;
 }
 
@@ -2640,7 +2723,7 @@ function vuesFabrication(plat, mp, filtre, options) {
   const m = mp.module, gen = mp.gen, p = m.params;
   const [ox, oy, oz] = m.position;
   const e = p.ep, W = p.largeur, H = p.hauteur, P = p.profondeur, y0 = gen.encombrement.y0;
-  const marges = { g: 18, d: 18, h: 9, b: 20 };
+  const marges = { g: 18, d: 18, h: 14, b: 20 };
   const repereDe = {};
   plat.lignesFiche?.forEach((l) => l.ids.forEach((id) => (repereDe[id] = l.repere.split('-')[1])));
 
@@ -2767,13 +2850,14 @@ function vuesFabrication(plat, mp, filtre, options) {
     det.fixe = (kd) => kd;
     const zP0 = zAvC + 2, zP1 = zAvC + 2 + (p.epPorte || 21);
     det.cotes.push({ a: [sgn * zAvC, cv - 30], b: [sgn * zP0, cv - 30], pos: cv - 46, sens: 'h' });
-    det.cotes.push({ a: [sgn * zP0, cv - 30], b: [sgn * zP1, cv - 30], pos: cv - 46, sens: 'h' });
+    det.cotes.push({ a: [sgn * zP0, cv - 30], b: [sgn * zP1, cv - 30], pos: cv - 46, sens: 'h', etage: 1 });
     det.cotes.push({ a: [sgn * zAvC, cv + 30], b: [sgn * (zAvC - 37), cv + 30], pos: cv + 44, sens: 'h' });
     det.marges = { g: 6, d: 6, h: 8, b: 6 };
     // repère du détail sur la coupe A-A
     coupeA.extra.push((v) => `<circle cx="${r2(v.X(cu))}" cy="${r2(v.Y(cv))}" r="${r2(R * v.k)}" class="detail" stroke-dasharray="1.5 .8"/><text x="${r2(v.X(cu) + R * v.k * 0.75)}" y="${r2(v.Y(cv) - R * v.k * 0.75)}" class="lettre">C</text>`);
     vues.push(det);
   }
+  if (options.image) vues.push({ id: 'persp', titre: 'PERSPECTIVE', image: options.image.url, ratio: options.image.ratio, items: [] });
   return vues;
 }
 return { FORMATS, hachureDe, TRAITS, genererFeuille };
@@ -3177,6 +3261,7 @@ return { VueCamion };
 
 const __m_render_visionneuse = (() => {
 // Visionneuse 3D : scène studio, modules, quincailleries, cotes, vue éclatée, sélection, déplacement, rendu HD.
+const G2 = __m_cad_geometrie;
 const { materiauPanneau, uvSensDuFil, MAT_INOX, MAT_NICKEL, MAT_PLASTIQUE } = __m_render_materiaux3d;
 const { couleurApercu } = __m_data_materiaux;
 
@@ -3270,6 +3355,21 @@ function environnementStudio() {
   return tex;
 }
 
+// Enveloppe convexe de points écran
+function enveloppe(pts) {
+  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const demi = (l) => {
+    const h = [];
+    for (const q of l) {
+      while (h.length > 1 && (h[h.length - 1][0] - h[h.length - 2][0]) * (q[1] - h[h.length - 2][1]) - (h[h.length - 1][1] - h[h.length - 2][1]) * (q[0] - h[h.length - 2][0]) <= 0) h.pop();
+      h.push(q);
+    }
+    h.pop();
+    return h;
+  };
+  return [...demi(p), ...demi([...p].reverse())];
+}
+
 class Visionneuse {
   constructor(conteneur) {
     this.conteneur = conteneur;
@@ -3359,6 +3459,9 @@ class Visionneuse {
     this.eclate = 0;
     this.sel = { moduleId: null, pieceId: null };
     this.onSelection = () => {};
+    this.onFenetre = () => {};
+    this.cadresMulti = new THREE.Group();
+    this.scene.add(this.cadresMulti);
     this.onDeplacement = () => {};
     this.hd = false;
 
@@ -3390,6 +3493,7 @@ class Visionneuse {
       this.activerVue(vue);
       down = [e.clientX, e.clientY];
       if (this.outilPousser && e.button === 0) this.debutPousser(e, vue);
+      else if (e.button === 0 && (vue.type !== 'perspective' || this.navigation === 'rhino')) this.debutFenetre(e, vue);
     });
     div.addEventListener('pointerup', (e) => {
       if (this.poussee) return this.finPousser();
@@ -3706,7 +3810,60 @@ class Visionneuse {
 
   clic(e, vue) {
     const hit = this.viser(e, vue || this.vues[1]);
-    this.onSelection(hit ? { moduleId: hit.object.userData.moduleId, pieceId: hit.object.userData.pieceId } : { moduleId: null, pieceId: null });
+    this.onSelection(hit ? { moduleId: hit.object.userData.moduleId, pieceId: hit.object.userData.pieceId } : { moduleId: null, pieceId: null }, e);
+  }
+
+  // ---------- Fenêtre de sélection (comme Rhino) : vers la droite = meubles entièrement dedans, vers la gauche = tout ce qu'elle touche
+  debutFenetre(e, vue) {
+    if (this.fenetre || this.gizmo.dragging) return;
+    const x0 = e.clientX, y0 = e.clientY;
+    const cadre = document.createElement('div');
+    cadre.className = 'fenetre-sel';
+    this.fenetre = { x0, y0 };
+    const actif = (ev) => !this.gizmo.dragging && !this.enDeplacement && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 4;
+    const bouger = (ev) => {
+      if (!actif(ev)) { cadre.remove(); return; }
+      if (!cadre.isConnected) document.body.appendChild(cadre);
+      cadre.classList.toggle('croisee', ev.clientX < x0);
+      Object.assign(cadre.style, { left: Math.min(x0, ev.clientX) + 'px', top: Math.min(y0, ev.clientY) + 'px', width: Math.abs(ev.clientX - x0) + 'px', height: Math.abs(ev.clientY - y0) + 'px' });
+    };
+    const finir = (ev) => {
+      window.removeEventListener('pointermove', bouger, true);
+      window.removeEventListener('pointerup', finir, true);
+      window.removeEventListener('pointercancel', finir, true);
+      cadre.remove();
+      this.fenetre = null;
+      if (ev.type === 'pointerup' && actif(ev)) this.onFenetre(this.modulesDansFenetre(vue, x0, y0, ev.clientX, ev.clientY), ev);
+    };
+    window.addEventListener('pointermove', bouger, true);
+    window.addEventListener('pointerup', finir, true);
+    window.addEventListener('pointercancel', finir, true);
+  }
+  modulesDansFenetre(vue, xa, ya, xb, yb) {
+    const r = vue.div.getBoundingClientRect(), croisee = xb < xa;
+    const x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), y0 = Math.min(ya, yb), y1 = Math.max(ya, yb);
+    const dans = ([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    const coins = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], bords = coins.map((c, i) => [c, coins[(i + 1) % 4]]);
+    this.scene.updateMatrixWorld(true);
+    vue.camera.updateMatrixWorld();
+    const res = [];
+    for (const [id, g] of Object.entries(this.groupes || {})) {
+      const contours = [];
+      for (const m of Object.values(this.mesh || {})) {
+        if (m.userData.moduleId !== id || !m.visible) continue;
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+        const { min, max } = m.geometry.boundingBox, pts = [];
+        for (let i = 0; i < 8; i++) {
+          const p = new THREE.Vector3(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).applyMatrix4(m.matrixWorld).project(vue.camera);
+          pts.push([r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]);
+        }
+        contours.push(enveloppe(pts));
+      }
+      if (!contours.length) continue;
+      const touche = (c) => c.some(dans) || coins.some((q) => G2.dedans(q, c)) || c.some((p, i) => bords.some((b) => G2.intersectionSegments([p, c[(i + 1) % c.length]], b)));
+      if (croisee ? contours.some(touche) : contours.every((c) => c.every(dans))) res.push(id);
+    }
+    return res;
   }
 
   // ---------- Poussé-tiré : on tire une face extérieure du meuble, la cote correspondante suit
@@ -3790,6 +3947,15 @@ class Visionneuse {
     if (g) {
       this.scene.updateMatrixWorld(true);
       this.cadreSel.box.setFromObject(g).expandByScalar(0.004);
+    }
+    // sélection multiple : un cadre par meuble
+    for (const c of [...this.cadresMulti.children]) { this.cadresMulti.remove(c); c.geometry.dispose(); }
+    this.cadresMulti.visible = this.cadreSel.visible;
+    for (const id of this.sel.multi || []) {
+      const o = this.groupes?.[id];
+      if (!o || id === this.sel.moduleId) continue;
+      this.cadresMulti.add(new THREE.Box3Helper(new THREE.Box3().setFromObject(o).expandByScalar(0.004), 0xb5652d));
+      this.cadresMulti.children.at(-1).material = this.cadreSel.material;
     }
   }
 
@@ -3913,8 +4079,43 @@ class Visionneuse {
     else this.labels.domElement.style.display = 'none';
   }
 
+  // Perspective cadrée sur les meubles demandés (tous si rien), sur fond blanc : pour les plans
+  captureCadree(ids = null) {
+    const etat = { pos: this.camera.position.clone(), quat: this.camera.quaternion.clone(), fond: this.scene.background, fog: this.scene.fog, sol: this.sol.visible, decor: this.decor.visible, aspect: this.camera.aspect };
+    const cache = Object.entries(this.groupes || {}).filter(([id, g]) => g.visible && ids && !ids.includes(id)).map(([, g]) => g);
+    cache.forEach((g) => (g.visible = false));
+    const b = new THREE.Box3();
+    this.scene.updateMatrixWorld(true);
+    for (const [id, g] of Object.entries(this.groupes || {})) if (!ids || ids.includes(id)) for (const m of g.children) if (m.visible) b.expandByObject(m);
+    if (b.isEmpty()) { cache.forEach((g) => (g.visible = true)); return null; }
+    this.scene.background = new THREE.Color(0xffffff); this.scene.fog = null; this.sol.visible = false; this.decor.visible = false;
+    const c = b.getCenter(new THREE.Vector3()), dir = new THREE.Vector3(0.75, 0.42, 1).normalize();
+    this.camera.position.copy(c).addScaledVector(dir, 10);
+    this.camera.lookAt(c);
+    this.camera.updateMatrixWorld();
+    // recule juste assez pour que les 8 coins tiennent dans l'image
+    const inv = this.camera.quaternion.clone().invert();
+    const coins = Array.from({ length: 8 }, (_, i) => new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).sub(c).applyQuaternion(inv));
+    // l'image prend les proportions du meuble : pas de blanc inutile sur la feuille
+    const ratio = Math.max(0.5, Math.min(2.4, Math.max(...coins.map((p) => Math.abs(p.x))) / Math.max(...coins.map((p) => Math.abs(p.y)))));
+    const largeur = Math.round(1200 * Math.sqrt(ratio)), hauteur = Math.round(1200 / Math.sqrt(ratio));
+    const tv = Math.tan((this.camera.fov * Math.PI) / 360) * 0.93, th = tv * ratio;
+    let d = 0;
+    for (const p of coins) {
+      d = Math.max(d, Math.abs(p.x) / th + p.z, Math.abs(p.y) / tv + p.z);
+    }
+    this.camera.position.copy(c).addScaledVector(dir, d);
+    this.camera.updateMatrixWorld();
+    const url = this.capture(largeur, hauteur);
+    this.camera.position.copy(etat.pos); this.camera.quaternion.copy(etat.quat); this.camera.updateMatrixWorld();
+    this.scene.background = etat.fond; this.scene.fog = etat.fog; this.sol.visible = etat.sol; this.decor.visible = etat.decor;
+    cache.forEach((g) => (g.visible = true));
+    return { url, ratio };
+  }
+
   capture(largeur = 1400, hauteur = 900) {
     // Image propre (sans cotes, sans sélection) pour les plans.
+    const multi = this.cadresMulti.visible; this.cadresMulti.visible = false;
     const etat = { c: this.cotes.visible, s: this.cadreSel.visible, g: this.gizmo.getHelper().visible };
     this.cotes.visible = false; this.cadreSel.visible = false; this.gizmo.getHelper().visible = false;
     const taille = new THREE.Vector2();
@@ -3930,6 +4131,7 @@ class Visionneuse {
     this.camera.aspect = aspect; this.camera.updateProjectionMatrix();
     if (this.composer) this.composer.setSize(taille.x, taille.y);
     this.redimensionner();
+    this.cadresMulti.visible = multi;
     this.cotes.visible = etat.c; this.cadreSel.visible = etat.s; this.gizmo.getHelper().visible = etat.g;
     return url;
   }
@@ -3944,10 +4146,14 @@ const __m_cad_editeur = (() => {
 const G = __m_cad_geometrie;
 const { chargerClipper } = __m_model_dessin;
 
-const ECH = 100;
+const ECH = 1000;
 const versC = (cs) => cs.map((c) => c.map(([x, y]) => ({ X: Math.round(x * ECH), Y: Math.round(y * ECH) })));
 const depuisC = (ps) => ps.map((p) => p.map((q) => [q.X / ECH, q.Y / ECH]));
 const r2 = (n) => Math.round(n * 100) / 100;
+const norme = (x) => x.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+const distSeg = (p, s) => { const q = G.projeteSurSegment(p, s); return Math.hypot(q[0] - p[0], q[1] - p[1]); };
+const tourne = (a) => { while (a <= -Math.PI) a += G.TAU; while (a > Math.PI) a -= G.TAU; return a; };
+const DEG = Math.PI / 180;
 const fmt = (n) => (Math.round(n * 10) / 10).toString().replace('.', ',');
 
 const ACCROCHAGES = [['fin', 'Fin'], ['milieu', 'Milieu'], ['centre', 'Centre'], ['intersection', 'Int'], ['perpendiculaire', 'Perp'], ['tangente', 'Tan'], ['quadrant', 'Quad'], ['proche', 'Proche'], ['grille', 'Grille']];
@@ -3958,16 +4164,26 @@ const COMMANDES = {
   deplacer: ['Déplacer', 'M'], copier: ['Copier', 'CO'], rotation: ['Rotation', 'RO'], miroir: ['Miroir', 'MI'], echelle: ['Échelle', 'E'],
   reseau: ['Réseau', 'RE'], reseaupolaire: ['Réseau polaire', 'RP'],
   decaler: ['Décaler', 'O'], conge: ['Congé', 'F'], chanfrein: ['Chanfrein', 'CH'], joindre: ['Joindre', 'J'], eclater: ['Éclater', 'X'], epaissir: ['Épaissir (panneau cintré)', 'EP'],
+  courbebool: ['Booléen de courbes', 'CB'], points: ['Points de contrôle', 'PO'], toutsel: ['Tout sélectionner', 'TS'], zoom: ['Zoom étendu', 'ZE'],
   union: ['Union', 'U'], difference: ['Différence', 'D'], intersection: ['Intersection', 'I'], supprimer: ['Supprimer', 'DEL'], annuler: ['Annuler', 'Z'],
+};
+
+// Noms anglais de Rhino et variantes, pour les propositions pendant la frappe
+const NOMS = {
+  ligne: ['Line', 'Polyline'], polyligne: ['Polyline'], arc: ['Arc', 'Arc3Pt'], arccentre: ['Arc', 'ArcCenter'], cercle: ['Circle'], rectangle: ['Rectangle'],
+  courbe: ['InterpCrv', 'Curve'], courbecp: ['Curve', 'ControlPointCurve'], deplacer: ['Move'], copier: ['Copy'], rotation: ['Rotate', 'Tourner'], miroir: ['Mirror', 'Symétrie'], echelle: ['Scale'],
+  reseau: ['Array'], reseaupolaire: ['ArrayPolar'], decaler: ['Offset', 'Décalage de courbe'], conge: ['Fillet', 'FilletCorners', 'Raccord'], chanfrein: ['Chamfer'], joindre: ['Join'], eclater: ['Explode', 'Décomposer'],
+  epaissir: ['OffsetCap', 'Thicken', 'Épaisseur'], courbebool: ['CurveBoolean', 'Curve booléenne', 'Courbe booléenne'], union: ['BooleanUnion', 'Booléen union'], difference: ['BooleanDifference', 'Booléen différence'],
+  intersection: ['BooleanIntersection', 'Booléen intersection'], points: ['PointsOn'], toutsel: ['SelAll'], zoom: ['ZoomExtents', 'ZEA'], supprimer: ['Delete', 'Effacer'], annuler: ['Undo'],
 };
 
 // Barre d'outils regroupée (comme les panneaux de Fusion 360 / Rhino) et icônes
 const BARRE = [
   ['Créer', ['ligne', 'rectangle', 'cercle', 'arc', 'arccentre', 'courbe', 'courbecp']],
-  ['Modifier', ['deplacer', 'copier', 'rotation', 'miroir', 'echelle']],
+  ['Modifier', ['deplacer', 'copier', 'rotation', 'miroir', 'echelle', 'points']],
   ['Répéter', ['reseau', 'reseaupolaire']],
   ['Courbes', ['decaler', 'conge', 'chanfrein', 'joindre', 'eclater', 'epaissir']],
-  ['Combiner', ['union', 'difference', 'intersection']],
+  ['Combiner', ['courbebool', 'union', 'difference', 'intersection']],
   ['', ['annuler', 'supprimer']],
 ];
 const I = (d) => `<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -3993,6 +4209,8 @@ const ICONES = {
   joindre: I('<path d="M3 14 L10 7 L17 14"/><circle cx="10" cy="7" r="2" fill="currentColor"/>'),
   eclater: I('<path d="M3 15 L8.5 9.5 M11.5 9.5 L17 15 M10 4 V7"/>'),
   epaissir: I('<path d="M3 14 C7 6 13 6 17 14"/><path d="M3 17 C7 9 13 9 17 17"/><path d="M3 14 V17 M17 14 V17"/>'),
+  courbebool: I('<circle cx="7.5" cy="8" r="5"/><circle cx="12.5" cy="8" r="5"/><path d="M10 3.7 A5 5 0 0 1 10 12.3 A5 5 0 0 1 10 3.7" fill="currentColor"/><path d="M14 13 L18 16 L16 16.4 L15 18 Z" fill="currentColor"/>'),
+  points: I('<path d="M3 15 L7 5 L13 15 L17 5" stroke-dasharray="2 1.5" stroke-width="1"/><rect x="1.7" y="13.7" width="2.6" height="2.6" fill="currentColor"/><rect x="5.7" y="3.7" width="2.6" height="2.6" fill="currentColor"/><rect x="11.7" y="13.7" width="2.6" height="2.6" fill="currentColor"/><rect x="15.7" y="3.7" width="2.6" height="2.6" fill="currentColor"/>'),
   union: I('<path d="M8 4.5 A5.5 5.5 0 1 0 8 15.5 A5.5 5.5 0 1 0 12 4.5 A5.5 5.5 0 0 0 8 4.5" fill="currentColor" fill-opacity=".25"/>'),
   difference: I('<circle cx="8" cy="10" r="5.5" fill="currentColor" fill-opacity=".25"/><circle cx="12" cy="10" r="5.5" fill="var(--surface)"/>'),
   intersection: I('<circle cx="8" cy="10" r="5.5"/><circle cx="12" cy="10" r="5.5"/><path d="M10 5.3 A5.5 5.5 0 0 1 10 14.7 A5.5 5.5 0 0 1 10 5.3" fill="currentColor" fill-opacity=".4"/>'),
@@ -4004,6 +4222,7 @@ const ICONES = {
 class Annule extends Error {}
 
 class EditeurCAD {
+  static boite(e) { return G.boite(e); }
   constructor({ svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord, onCommande }) {
     Object.assign(this, { svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord, onCommande });
     this.vue = { x: -200, y: -1400, w: 2600, h: 1600 };
@@ -4016,6 +4235,11 @@ class EditeurCAD {
     this.contrainteAngle = null;
     etat.entites ||= [];
     etat.compteur ||= 0;
+    this.propositions = [];
+    this.liste = document.createElement('div');
+    this.liste.className = 'cad-propositions';
+    this.liste.hidden = true;
+    saisie.parentElement.appendChild(this.liste);
     this.brancher();
     this.inviteRepos();
   }
@@ -4030,7 +4254,7 @@ class EditeurCAD {
   annuler() { const h = this.historique.pop(); if (h) { this.etat.entites = JSON.parse(h); this.sel = []; this.valider(); } }
   valider() { this.onChange?.(); this.dessiner(); this.onSelection?.(this.selectionnees()); }
   message(t) { this.invite.textContent = t; }
-  inviteRepos() { this.message('Commande : (tape un nom ou une lettre — L, PL, A, C, R, CI, O, F, M, RO…)'); }
+  inviteRepos() { this.message('Commande'); }
 
   pointEcran(e) {
     const pt = this.svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
@@ -4041,20 +4265,19 @@ class EditeurCAD {
   // ---------- accrochages
   accrocher(brut, shift, ignorer = null) {
     const tol = 10 * this.mmParPx, R = this.reglages;
-    const base = this.attente?.options?.base;
-    let p = brut;
-    // Ortho (F8 / Maj) puis contrainte d'angle tapée
-    if (base && (R.ortho !== shift)) {
-      const pas = ((R.angleOrtho || 90) * Math.PI) / 180;
-      const a = Math.round(Math.atan2(brut[1] - base[1], brut[0] - base[0]) / pas) * pas;
-      const d = Math.hypot(brut[0] - base[0], brut[1] - base[1]);
-      p = [base[0] + d * Math.cos(a), base[1] + d * Math.sin(a)];
+    const o = this.attente?.options || {};
+    const base = this.glisse?.deplacer ? this.glisse.depart : o.base;
+    ignorer = ignorer || o.ignorer;
+    let p = brut, dir = null;
+    // Angle tapé (<45), sinon Ortho (F8, ou Maj maintenue qui l'inverse) ; pour une rotation, les pas de 90° partent de la référence
+    if (base && this.contrainteAngle !== null) dir = this.contrainteAngle;
+    else if (base && !!R.ortho !== !!shift) {
+      const pas = (R.angleOrtho || 90) * DEG, ref = o.angleRef || 0;
+      dir = ref + Math.round((Math.atan2(brut[1] - base[1], brut[0] - base[0]) - ref) / pas) * pas;
     }
-    if (base && this.contrainteAngle !== null) {
-      const a = this.contrainteAngle, u = [Math.cos(a), Math.sin(a)];
-      const t = (brut[0] - base[0]) * u[0] + (brut[1] - base[1]) * u[1];
-      p = [base[0] + t * u[0], base[1] + t * u[1]];
-    }
+    const surAxe = (q) => { const u = [Math.cos(dir), Math.sin(dir)], l = (q[0] - base[0]) * u[0] + (q[1] - base[1]) * u[1]; return [base[0] + l * u[0], base[1] + l * u[1]]; };
+    if (dir !== null) p = surAxe(brut);
+    if (o.angulaire && dir !== null) return { pt: p, type: null };
     const proches = this.etat.entites.filter((e) => {
       if (ignorer && ignorer.includes(e.id)) return false;
       const b = G.boite(e);
@@ -4084,7 +4307,13 @@ class EditeurCAD {
     if (base && R.osnap.perpendiculaire) for (const { s } of segs) { const q = G.piedPerpendiculaire(base, s); if (q) ajouter('perpendiculaire', q); }
     // priorité au point de départ (fermeture), puis au plus proche
     cands.sort((a, b) => (a.type === 'depart' ? -1 : 0) - (b.type === 'depart' ? -1 : 0) || a.d - b.d);
-    if (cands.length) return { pt: cands[0].pt, type: cands[0].type };
+    if (cands.length) return { pt: this.contrainteAngle !== null && base ? surAxe(cands[0].pt) : cands[0].pt, type: cands[0].type };
+    if (o.angulaire) {
+      // pas d'accroche : l'angle suit la souris au dixième de degré, exactement comme affiché
+      const ref = o.angleRef || 0, l = Math.hypot(p[0] - base[0], p[1] - base[1]);
+      const a = ref + (Math.round((tourne(Math.atan2(p[1] - base[1], p[0] - base[0]) - ref) / DEG) * 10) / 10) * DEG;
+      return { pt: [base[0] + l * Math.cos(a), base[1] + l * Math.sin(a)], type: null };
+    }
     if (R.osnap.proche && segs.length) {
       const q = segs.map(({ s }) => G.projeteSurSegment(brut, s)).sort((a, b) => Math.hypot(a[0] - brut[0], a[1] - brut[1]) - Math.hypot(b[0] - brut[0], b[1] - brut[1]))[0];
       if (Math.hypot(q[0] - brut[0], q[1] - brut[1]) < tol * 0.6) return { pt: q, type: 'proche' };
@@ -4098,11 +4327,21 @@ class EditeurCAD {
         if (Math.abs(q[0] - p[0]) < tol * 0.5 && !guides.x) { guides.x = q; }
         if (Math.abs(q[1] - p[1]) < tol * 0.5 && !guides.y) { guides.y = q; }
       }
+      if (dir !== null) {
+        // sous contrainte d'angle, le repère ne fait que glisser le point le long de l'axe
+        const c = Math.cos(dir), sn = Math.sin(dir);
+        if (guides.x && guides.x !== base && Math.abs(c) > 0.02) { p = [guides.x[0], base[1] + ((guides.x[0] - base[0]) / c) * sn]; delete guides.y; }
+        else if (guides.y && guides.y !== base && Math.abs(sn) > 0.02) { p = [base[0] + ((guides.y[1] - base[1]) / sn) * c, guides.y[1]]; delete guides.x; }
+        else { delete guides.x; delete guides.y; }
+      }
       if (guides.x) p = [guides.x[0], p[1]];
       if (guides.y) p = [p[0], guides.y[1]];
       if (guides.x || guides.y) return { pt: p, type: 'repere', guides };
     }
-    if (R.osnap.grille) { const g = R.grille || 5; p = [Math.round(p[0] / g) * g, Math.round(p[1] / g) * g]; }
+    if (R.osnap.grille && dir !== null) {
+      const g = R.grille || 5, l = Math.round(Math.hypot(p[0] - base[0], p[1] - base[1]) / g) * g, sg = Math.sign((p[0] - base[0]) * Math.cos(dir) + (p[1] - base[1]) * Math.sin(dir)) || 1;
+      p = [base[0] + sg * l * Math.cos(dir), base[1] + sg * l * Math.sin(dir)];
+    } else if (R.osnap.grille) { const g = R.grille || 5; p = [Math.round(p[0] / g) * g, Math.round(p[1] / g) * g]; }
     return { pt: p, type: null };
   }
 
@@ -4110,20 +4349,25 @@ class EditeurCAD {
   demanderPoint(texte, options = {}) {
     this.message(texte);
     this.contrainteAngle = null;
-    return new Promise((resoudre, rejeter) => { this.attente = { type: 'point', resoudre, rejeter, options }; this.dessiner(); });
+    return new Promise((resoudre, rejeter) => {
+      this.attente = { type: 'point', resoudre, rejeter, options };
+      this.accroche = this.accrocher(this.curseur, this.maj);
+      this.dessiner();
+    });
   }
   demanderNombre(texte, defaut) {
-    this.message(`${texte}${defaut !== undefined ? ` <${defaut}>` : ''}`);
+    this.message(`${texte}${defaut !== undefined ? ` <${fmt(defaut)}>` : ''}`);
     return new Promise((resoudre, rejeter) => { this.attente = { type: 'nombre', resoudre, rejeter, options: { defaut } }; this.saisie.focus(); });
   }
-  demanderEntite(texte, filtre = () => true) {
+  demanderEntite(texte, filtre = () => true, options = {}) {
     this.message(texte);
-    return new Promise((resoudre, rejeter) => { this.attente = { type: 'entite', resoudre, rejeter, options: { filtre } }; });
+    return new Promise((resoudre, rejeter) => { this.attente = { type: 'entite', resoudre, rejeter, options: { filtre, ...options } }; });
   }
-  async demanderSelection(texte) {
-    if (this.sel.length) return this.selectionnees();
-    this.message(texte + ' (clic, ou fenêtre + Entrée)');
-    await new Promise((resoudre, rejeter) => { this.attente = { type: 'selection', resoudre, rejeter, options: {} }; });
+  // multi : chaque clic ajoute un objet, Entrée (ou clic droit) valide
+  async demanderSelection(texte, { multi = false, min = 1 } = {}) {
+    if (this.sel.length >= min) return this.selectionnees();
+    this.message(multi ? `${texte}, puis Entrée` : texte);
+    await new Promise((resoudre, rejeter) => { this.attente = { type: 'selection', resoudre, rejeter, options: { multi } }; });
     if (!this.sel.length) throw new Annule();
     return this.selectionnees();
   }
@@ -4131,7 +4375,7 @@ class EditeurCAD {
 
   interpreterSaisie(t) {
     const a = this.attente;
-    const s = t.trim().replace(/\s+/g, '');
+    const s = t.trim().replace(/[\s°]+/g, '');
     if (!a) {
       if (!t.trim()) { if (this.derniereCommande) this.lancer(this.derniereCommande); return; }
       const cmd = this.trouverCommande(t.trim());
@@ -4144,12 +4388,22 @@ class EditeurCAD {
       if (!isNaN(n)) return this.resoudre(n);
       return;
     }
-    if (a.type === 'selection' && s === '') return this.resoudre(true);
+    const o = a.options;
+    // un nom de commande complet tapé pendant une commande la remplace
+    const autre = s.length > 2 && !/\d/.test(s) && this.trouverCommande(t.trim());
+    if (autre) { this.derniereCommande = autre; this.lancer(autre); return; }
+    if (a.type === 'selection') { if (s === '') this.resoudre(true); return; }
+    if (o.surNombre && /^\d+(?:[.,]\d+)?$/.test(s)) { this.message(o.surNombre(parseFloat(s.replace(',', '.')))); this.dessiner(); return; }
+    if (a.type === 'entite') { if (s === '') this.echap(); return; }
     if (a.type !== 'point') return;
+    const cle = s.toUpperCase();
+    if (o.choix?.[cle]) return this.resoudre({ choix: o.choix[cle] });
+    if (o.valeur && /^[rR]\d+(?:[.,]\d+)?$/.test(s)) return this.resoudre({ rayon: parseFloat(s.slice(1).replace(',', '.')) });
+    if (o.valeur && /^-?\d+(?:[.,]\d+)?$/.test(s)) return this.resoudre({ valeur: parseFloat(s.replace(',', '.')) });
+    if (o.rayon && o.base && /^[dD]\d+(?:[.,]\d+)?$/.test(s)) return this.resoudre([o.base[0] + parseFloat(s.slice(1).replace(',', '.')) / 2, o.base[1]]);
     if (s === '') return a.options.finEntree ? this.resoudre(null) : undefined;
     if (/^[fFcC]$/.test(s) && a.options.fermer) return this.resoudre('fermer');
-    if (/^[bB]$/.test(s) && a.options.choixBase) return this.resoudre('base');
-    const base = a.options.base;
+    const base = o.base ?? o.baseSaisie;
     const num = (x) => parseFloat(x.replace(',', '.'));
     const N = '(-?\\d+(?:\\.\\d+)?)';
     let m;
@@ -4160,7 +4414,7 @@ class EditeurCAD {
       const l = Math.hypot(dx, dy);
       return l < 1e-6 ? [1, 0] : [dx / l, dy / l];
     };
-    if ((m = s.match(/^<(-?[\d.,]+)$/))) { this.contrainteAngle = (num(m[1]) * Math.PI) / 180; this.message(`Angle bloqué à ${m[1]}° — tape la longueur ou clique`); return; }
+    if ((m = s.match(/^<(-?[\d.,]+)$/))) { this.contrainteAngle = (num(m[1]) * Math.PI) / 180; this.message(`Angle bloqué à ${m[1]}° : longueur`); return; }
     if (base && (m = s.match(new RegExp(`^[@rR]${N}<${N}$`)))) { const d = num(m[1]), an = (num(m[2]) * Math.PI) / 180; return this.resoudre([base[0] + d * Math.cos(an), base[1] + d * Math.sin(an)]); }
     // deux nombres séparés par , ; x * ou espace
     const paire = t.trim().match(new RegExp(`^(@?)\\s*${N}\\s*[,;xX*\\s]\\s*${N}$`));
@@ -4182,16 +4436,40 @@ class EditeurCAD {
       const [dx, dy] = direction();
       return this.resoudre([base[0] + dx * d, base[1] + dy * d]);
     }
-    this.message('Saisie non comprise. Exemples : 600 (longueur) · 600,400 · @600,0 · @800<45 · <30');
+    this.message(`« ${t.trim()} » non compris`);
   }
 
   trouverCommande(t) {
-    const x = t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-    const alias = { line: 'ligne', polyline: 'polyligne', circle: 'cercle', rect: 'rectangle', curve: 'courbe', interpcrv: 'courbe', move: 'deplacer', copy: 'copier', rotate: 'rotation', mirror: 'miroir', scale: 'echelle', array: 'reseau', arraypolar: 'reseaupolaire', offset: 'decaler', fillet: 'conge', chamfer: 'chanfrein', join: 'joindre', explode: 'eclater', delete: 'supprimer', undo: 'annuler' };
+    const x = norme(t);
+    if (!x) return null;
     if (COMMANDES[x]) return x;
-    if (alias[x]) return alias[x];
-    const parRaccourci = Object.entries(COMMANDES).find(([, [, r]]) => r.toLowerCase() === x);
-    return parRaccourci?.[0] || null;
+    return Object.keys(COMMANDES).find((k) => norme(COMMANDES[k][1]) === x) || Object.keys(COMMANDES).find((k) => norme(COMMANDES[k][0]) === x || (NOMS[k] || []).some((n) => norme(n) === x)) || null;
+  }
+  // Propositions pendant la frappe : nom français, nom Rhino ou raccourci
+  proposer() {
+    const brut = this.saisie.value, x = norme(brut), mots = brut.split(/\s+/).map(norme).filter(Boolean);
+    if (!x || /^[\d@<.,-]/.test(brut.trim()) || (this.attente && x.length < 2)) this.propositions = [];
+    else {
+      this.propositions = Object.keys(COMMANDES).map((k) => {
+        const noms = [COMMANDES[k][0], k, ...(NOMS[k] || [])].map(norme);
+        const note = norme(COMMANDES[k][1]) === x ? 0 : noms.some((n) => n === x) ? 1 : noms.some((n) => n.startsWith(x)) ? 2 : noms.some((n) => n.includes(x)) ? 3 : mots.every((m) => noms.some((n) => n.includes(m))) ? 4 : 9;
+        return { k, note };
+      }).filter((c) => c.note < 9).sort((a, b) => a.note - b.note).slice(0, 8).map((c) => c.k);
+    }
+    this.choixProp = 0;
+    this.afficherPropositions();
+  }
+  afficherPropositions() {
+    const d = this.liste;
+    d.hidden = !this.propositions.length;
+    d.innerHTML = this.propositions.map((k, i) => `<div data-k="${k}" class="${i === this.choixProp ? 'on' : ''}">${ICONES[k] || '<svg width="20" height="20"></svg>'}<b>${COMMANDES[k][0]}</b><i>${NOMS[k]?.[0] || ''}</i><kbd>${COMMANDES[k][1]}</kbd></div>`).join('');
+  }
+  fermerPropositions() { this.propositions = []; this.afficherPropositions(); }
+  validerSaisie() {
+    const t = this.saisie.value, p = this.propositions[this.choixProp];
+    this.saisie.value = '';
+    this.fermerPropositions();
+    if (p) { this.derniereCommande = p; this.lancer(p); } else this.interpreterSaisie(t);
   }
 
   async lancer(nom) {
@@ -4204,7 +4482,7 @@ class EditeurCAD {
     try {
       await this['cmd_' + nom]();
     } catch (err) {
-      if (!(err instanceof Annule)) { console.error(err); this.message('Erreur : ' + err.message); }
+      if (!(err instanceof Annule)) { console.error(err); this.note = 'Erreur : ' + err.message; }
     }
     if (jeton !== this.jeton) return;
     this.commande = null;
@@ -4212,20 +4490,19 @@ class EditeurCAD {
     this.contrainteAngle = null;
     this.onCommande?.(null);
     this.inviteRepos();
+    if (this.note) { this.message(this.note); this.note = null; }
     this.valider();
   }
 
   // ---------- commandes de dessin
   // Ligne continue (comme Fusion / Rhino Polyline) : longueur au clavier, accroche au départ, fermeture automatique
   async cmd_ligne() {
-    const pts = [await this.demanderPoint('Ligne : clique le point de départ (ou tape x,y)')];
+    const pts = [await this.demanderPoint('Début de la ligne')];
     this.dernier = pts[0];
     for (;;) {
       this.apercu = (p) => ({ type: 'poly', pts: [...pts, p] });
       const n = pts.length;
-      const p = await this.demanderPoint(n === 1
-        ? 'Ligne : clique le point suivant, ou tape une longueur puis Entrée (dans la direction de la souris) · @800<45 · <90 bloque l’angle'
-        : `Ligne : point suivant (${n} posés) · longueur au clavier · clic sur le point de départ ou C pour fermer · Entrée pour finir`,
+      const p = await this.demanderPoint(n >= 3 ? 'Point suivant ( Fermer=F )' : 'Point suivant',
       { base: pts[n - 1], finEntree: true, fermer: n >= 3, pointsTemp: pts });
       if (p === null) break;
       if (p === 'fermer' || (n >= 3 && Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) < 1e-6)) {
@@ -4239,39 +4516,70 @@ class EditeurCAD {
     else if (pts.length > 2) { this.memoriser(); this.sel = [this.ajouter({ type: 'poly', pts, ferme: false }).id]; }
   }
   cmd_polyligne() { return this.cmd_ligne(); }
+  // Arc de Rhino : départ, fin, puis un point de l'arc — ou l'angle tapé, ou R300 pour le rayon
   async cmd_arc() {
-    const p1 = await this.demanderPoint('Arc : point de départ');
+    const p1 = await this.demanderPoint('Début de l’arc');
     this.apercu = (p) => ({ type: 'ligne', a: p1, b: p });
-    const p2 = await this.demanderPoint('Arc : point de passage', { base: p1 });
-    this.apercu = (p) => G.arcTroisPoints(p1, p2, p) || { type: 'ligne', a: p1, b: p };
-    const p3 = await this.demanderPoint('Arc : point de fin', { base: p2 });
-    const arc = G.arcTroisPoints(p1, p2, p3);
-    if (arc) { this.memoriser(); this.sel = [this.ajouter(arc).id]; }
+    let p2;
+    do p2 = await this.demanderPoint('Fin de l’arc', { base: p1 }); while (Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) < 1e-6);
+    const L = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]), M = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2], n = [-(p2[1] - p1[1]) / L, (p2[0] - p1[0]) / L];
+    const parAngle = (deg) => {
+      const cote = Math.sign((this.curseur[0] - M[0]) * n[0] + (this.curseur[1] - M[1]) * n[1]) || 1, h = (L / 2) * Math.tan((deg * DEG) / 4);
+      return G.arcTroisPoints(p1, [M[0] + n[0] * h * cote, M[1] + n[1] * h * cote], p2);
+    };
+    for (;;) {
+      this.apercu = (p) => G.arcTroisPoints(p1, p, p2) || { type: 'ligne', a: p1, b: p2 };
+      const p = await this.demanderPoint('Point sur l’arc, angle, ou rayon ( R300 )', { valeur: true, infos: (q) => { const a = G.arcTroisPoints(p1, q, p2); return a ? `${fmt(G.balayage(a) / DEG)}°  ·  R ${fmt(a.r)}` : ''; } });
+      let arc = null;
+      if (Array.isArray(p)) arc = G.arcTroisPoints(p1, p, p2);
+      else if (p.rayon !== undefined) { if (p.rayon >= L / 2) arc = parAngle((2 * Math.asin(L / 2 / p.rayon)) / DEG); }
+      else if (Math.abs(p.valeur) > 0 && Math.abs(p.valeur) < 360) arc = parAngle(Math.abs(p.valeur));
+      if (!arc) continue;
+      this.memoriser(); this.sel = [this.ajouter(arc).id];
+      return;
+    }
   }
+  // Arc par centre : centre, départ (rayon), puis la fin au clic ou l'angle tapé ; le sens suit la souris
   async cmd_arccentre() {
-    const c = await this.demanderPoint('Arc : centre');
+    const c = await this.demanderPoint('Centre de l’arc');
     this.apercu = (p) => ({ type: 'cercle', cx: c[0], cy: c[1], r: Math.hypot(p[0] - c[0], p[1] - c[1]) });
-    const d = await this.demanderPoint('Arc : point de départ (fixe le rayon)', { base: c });
+    let d;
+    do d = await this.demanderPoint('Début de l’arc, ou rayon', { base: c }); while (Math.hypot(d[0] - c[0], d[1] - c[1]) < 1e-6);
     const r = Math.hypot(d[0] - c[0], d[1] - c[1]), a0 = Math.atan2(d[1] - c[1], d[0] - c[0]);
-    this.apercu = (p) => ({ type: 'arc', c, r, a0: G.normAngle(a0), a1: G.normAngle(Math.atan2(p[1] - c[1], p[0] - c[0])) });
-    const f = await this.demanderPoint('Arc : point de fin (sens trigonométrique)', { base: c });
-    this.memoriser(); this.sel = [this.ajouter({ type: 'arc', c, r, a0: G.normAngle(a0), a1: G.normAngle(Math.atan2(f[1] - c[1], f[0] - c[0])) }).id];
+    let cumul = 0;
+    const suivre = (p) => {
+      const a = tourne(Math.atan2(p[1] - c[1], p[0] - c[0]) - a0);
+      cumul += tourne(a - cumul);
+      if (Math.abs(cumul) >= G.TAU) cumul = a;
+      return cumul;
+    };
+    const arc = (s) => ({ type: 'arc', c, r, a0: G.normAngle(s > 0 ? a0 : a0 + s), a1: G.normAngle(s > 0 ? a0 + s : a0) });
+    for (;;) {
+      this.apercu = (p) => { const s = suivre(p); return Math.abs(s) > 1e-6 ? arc(s) : null; };
+      const f = await this.demanderPoint('Fin de l’arc, ou angle', { base: c, valeur: true, angulaire: true, angleRef: a0, infos: (p) => `${fmt(Math.abs(suivre(p)) / DEG)}°  ·  R ${fmt(r)}` });
+      let s = Array.isArray(f) ? suivre(f) : f.valeur !== undefined ? f.valeur * DEG * (cumul < 0 ? -1 : 1) : 0;
+      if (Math.abs(s) < 1e-6 || Math.abs(s) >= G.TAU) continue;
+      this.memoriser(); this.sel = [this.ajouter(arc(s)).id];
+      return;
+    }
   }
   async cmd_cercle() {
-    const c = await this.demanderPoint('Cercle : centre');
-    this.apercu = (p) => ({ type: 'cercle', cx: c[0], cy: c[1], r: Math.hypot(p[0] - c[0], p[1] - c[1]) });
-    const p = await this.demanderPoint('Cercle : rayon (clic ou distance)', { base: c });
-    this.memoriser(); this.sel = [this.ajouter({ type: 'cercle', cx: c[0], cy: c[1], r: Math.hypot(p[0] - c[0], p[1] - c[1]) }).id];
+    const c = await this.demanderPoint('Centre du cercle');
+    const ray = (p) => Math.hypot(p[0] - c[0], p[1] - c[1]);
+    this.apercu = (p) => ({ type: 'cercle', cx: c[0], cy: c[1], r: ray(p) });
+    let p;
+    do p = await this.demanderPoint('Rayon, ou diamètre ( D600 )', { base: c, rayon: true, infos: (q) => `R ${fmt(ray(q))}  ·  Ø ${fmt(2 * ray(q))}` }); while (ray(p) < 1e-6);
+    this.memoriser(); this.sel = [this.ajouter({ type: 'cercle', cx: c[0], cy: c[1], r: ray(p) }).id];
   }
   async cmd_rectangle() {
-    const a = await this.demanderPoint('Rectangle : clique le premier coin (ou tape x,y)');
+    const a = await this.demanderPoint('Premier coin du rectangle');
     const rect = (b) => ({ type: 'rect', x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(b[0] - a[0]), h: Math.abs(b[1] - a[1]) });
     this.apercu = rect;
-    let b = await this.demanderPoint('Rectangle : clique le coin opposé, ou tape les cotes « 600,400 » puis Entrée (ou une longueur seule)', { base: a, rect: true });
+    let b = await this.demanderPoint('Coin opposé, ou longueur', { base: a, rect: true, infos: (p) => `${fmt(Math.abs(p[0] - a[0]))} × ${fmt(Math.abs(p[1] - a[1]))}` });
     if (b.longueur !== undefined) {
       const L = b.longueur, sx = Math.sign((this.curseur[0] - a[0]) || 1);
       this.apercu = (p) => rect([a[0] + sx * L, p[1]]);
-      const h = await this.demanderPoint(`Rectangle : longueur ${L} · tape la hauteur puis Entrée, ou clique`, { base: [a[0] + sx * L, a[1]], rect: true });
+      const h = await this.demanderPoint('Largeur', { base: [a[0] + sx * L, a[1]], rect: true, infos: (p) => `${fmt(L)} × ${fmt(Math.abs(p[1] - a[1]))}` });
       const sy = Math.sign((this.curseur[1] - a[1]) || 1);
       b = [a[0] + sx * L, h.longueur !== undefined ? a[1] + sy * h.longueur : h[1]];
     }
@@ -4281,7 +4589,7 @@ class EditeurCAD {
     const pts = [await this.demanderPoint(mode === 'ctrl' ? 'Premier point de contrôle' : 'Premier point de passage')];
     for (;;) {
       this.apercu = (p) => ({ type: 'courbe', mode, pts: [...pts, p] });
-      const p = await this.demanderPoint(`Point suivant (${pts.length}) · F pour fermer`, { base: pts[pts.length - 1], finEntree: true, fermer: pts.length > 2 });
+      const p = await this.demanderPoint(pts.length > 2 ? 'Point suivant ( Fermer=F )' : 'Point suivant', { base: pts[pts.length - 1], finEntree: true, fermer: pts.length > 2 });
       if (p === null) break;
       if (p === 'fermer') { this.memoriser(); this.sel = [this.ajouter({ type: 'courbe', mode, pts, ferme: true }).id]; return; }
       pts.push(p);
@@ -4305,38 +4613,54 @@ class EditeurCAD {
     }
     this.sel = res;
   }
-  // Déplacer / copier : la forme suit la souris depuis son centre ; clic = destination (B : choisir un autre point de base)
+  remplacer(e, t) { Object.keys(e).forEach((k) => k !== 'id' && delete e[k]); Object.assign(e, t, { id: e.id }); }
+  surEntites(p, ents) {
+    const tol = 8 * this.mmParPx;
+    return ents.some((e) => G.segments(e).some((s) => distSeg(p, s) < tol) || G.contoursFermes(e).some((c) => G.dedans(p, c)));
+  }
+  // Déplacer / copier : cliquer un point de la forme (coin, milieu…) en fait le point de départ ;
+  // cliquer directement ailleurs pose la forme à cet endroit
   async deplacerOuCopier(copie) {
-    const ents = await this.demanderSelection(copie ? 'Copier : clique la forme à copier' : 'Déplacer : clique la forme à déplacer');
+    const ents = await this.demanderSelection(copie ? 'Objets à copier' : 'Objets à déplacer');
     const bs = ents.map(G.boite);
-    let base = [(Math.min(...bs.map((b) => b.x0)) + Math.max(...bs.map((b) => b.x1))) / 2, (Math.min(...bs.map((b) => b.y0)) + Math.max(...bs.map((b) => b.y1))) / 2];
-    let deja = false;
+    const centre = [(Math.min(...bs.map((b) => b.x0)) + Math.max(...bs.map((b) => b.x1))) / 2, (Math.min(...bs.map((b) => b.y0)) + Math.max(...bs.map((b) => b.y1))) / 2];
+    const vers = (b, p) => G.translation(p[0] - b[0], p[1] - b[1]);
+    const bouge = (f) => ents.map((e) => G.transformer(e, f, { conserveRect: true }));
+    let base = null, deja = false;
     for (;;) {
-      this.apercu = (p) => ents.map((e) => G.transformer(e, G.translation(p[0] - base[0], p[1] - base[1]), { conserveRect: true }));
-      const b = await this.demanderPoint(copie
-        ? `Copier : clique où poser la copie · ou tape un décalage @dx,dy / une distance · B : point de base · Entrée : terminer`
-        : 'Déplacer : clique la destination · ou tape @dx,dy / une distance · B : choisir le point de base',
-      { base, finEntree: copie && deja, choixBase: true });
+      this.apercu = (p) => (base ? bouge(vers(base, p)) : this.surEntites(p, ents) ? null : bouge(vers(centre, p)));
+      const b = await this.demanderPoint(base ? (copie ? 'Point d’arrivée de la copie' : 'Point d’arrivée') : 'Point de départ', { base: base || undefined, baseSaisie: centre, finEntree: copie && deja });
       if (b === null) break;
-      if (b === 'base') { base = await this.demanderPoint('Point de base (accroche un coin, un centre…)'); continue; }
-      const f = G.translation(b[0] - base[0], b[1] - base[1]);
+      if (!base && this.accroche && Math.hypot(this.accroche.pt[0] - b[0], this.accroche.pt[1] - b[1]) < 1e-9 && this.surEntites(b, ents)) { base = b; continue; }
+      const f = vers(base || centre, b);
       this.memoriser();
-      if (copie) { this.sel = ents.map((e) => this.ajouter(G.transformer(e, f, { conserveRect: true })).id); deja = true; this.dessiner(); continue; }
-      for (const e of ents) { const t = G.transformer(e, f, { conserveRect: true }); Object.keys(e).forEach((k) => k !== 'id' && delete e[k]); Object.assign(e, t, { id: e.id }); }
+      if (copie) { this.sel = bouge(f).map((e) => this.ajouter(e).id); deja = true; base ||= centre; this.dessiner(); continue; }
+      for (const e of ents) this.remplacer(e, G.transformer(e, f, { conserveRect: true }));
       break;
     }
   }
   cmd_deplacer() { return this.deplacerOuCopier(false); }
   cmd_copier() { return this.deplacerOuCopier(true); }
+  // Rotation de Rhino : centre, puis angle tapé, ou deux points de référence ; Maj = pas de 90°
   async cmd_rotation() {
-    await this.transformerSel('Rotation : sélectionne les objets', async (ents) => {
-      const c = await this.demanderPoint('Centre de rotation');
-      this.apercu = (p) => ents.map((e) => G.transformer(e, G.rotation(c, Math.atan2(p[1] - c[1], p[0] - c[0]))));
-      const a = await this.demanderNombre('Angle en degrés (sens trigonométrique)', 90);
-      const r = (a * Math.PI) / 180;
-      const rect = Math.abs(a % 90) < 1e-9;
-      return { fn: G.rotation(c, r), opts: { conserveRect: rect } };
-    });
+    const ents = await this.demanderSelection('Objets à tourner');
+    const ids = ents.map((e) => e.id);
+    const c = await this.demanderPoint('Centre de rotation');
+    const tr = (deg) => ents.map((e) => G.transformer(e, G.rotation(c, deg * DEG), { conserveRect: Math.abs(deg / 90 - Math.round(deg / 90)) < 1e-7 }));
+    let copie = false, a0 = null;
+    const invite = () => `${a0 === null ? 'Angle, ou premier point de référence' : 'Angle, ou deuxième point de référence'} ( Copier=${copie ? 'Oui' : 'Non'}, C pour changer )`;
+    for (;;) {
+      const angle = (p) => Math.round((tourne(Math.atan2(p[1] - c[1], p[0] - c[0]) - a0) / DEG) * 1e7) / 1e7;
+      if (a0 !== null) this.apercu = (p) => tr(angle(p));
+      const r = await this.demanderPoint(invite(), { base: c, valeur: true, choix: { C: 'copie' }, ...(a0 === null ? {} : { angulaire: true, angleRef: a0, ignorer: ids, infos: (p) => `${fmt(angle(p))}°` }) });
+      if (r.choix) { copie = !copie; continue; }
+      if (r.rayon !== undefined) continue;
+      if (Array.isArray(r) && a0 === null) { if (Math.hypot(r[0] - c[0], r[1] - c[1]) > 1e-6) a0 = Math.atan2(r[1] - c[1], r[0] - c[0]); continue; }
+      const res = tr(Array.isArray(r) ? angle(r) : r.valeur);
+      this.memoriser();
+      if (copie) this.sel = res.map((e) => this.ajouter(e).id); else ents.forEach((e, i) => this.remplacer(e, res[i]));
+      return;
+    }
   }
   async cmd_miroir() {
     await this.transformerSel('Miroir : sélectionne les objets', async (ents) => {
@@ -4347,11 +4671,22 @@ class EditeurCAD {
     });
   }
   async cmd_echelle() {
-    await this.transformerSel('Échelle : sélectionne les objets', async () => {
-      const c = await this.demanderPoint('Point de base');
-      const s = await this.demanderNombre('Facteur d’échelle', 2);
-      return { fn: G.echelle(c, s), opts: { uniforme: s, conserveRect: true } };
-    });
+    const ents = await this.demanderSelection('Objets à mettre à l’échelle');
+    const c = await this.demanderPoint('Point de base');
+    const tr = (s) => ents.map((e) => G.transformer(e, G.echelle(c, s), { uniforme: s, conserveRect: true }));
+    const d = (p) => Math.hypot(p[0] - c[0], p[1] - c[1]);
+    let d0 = null;
+    for (;;) {
+      if (d0) this.apercu = (p) => (d(p) > 1e-6 ? tr(d(p) / d0) : null);
+      const r = await this.demanderPoint(d0 ? 'Facteur, ou deuxième point de référence' : 'Facteur, ou premier point de référence', { base: c, valeur: true, ...(d0 ? { infos: (p) => `× ${(d(p) / d0).toFixed(3).replace('.', ',')}` } : {}) });
+      if (Array.isArray(r) && !d0) { if (d(r) > 1e-6) d0 = d(r); continue; }
+      const s = Array.isArray(r) ? d(r) / d0 : r.valeur;
+      if (!(s > 0)) continue;
+      const res = tr(s);
+      this.memoriser();
+      ents.forEach((e, i) => this.remplacer(e, res[i]));
+      return;
+    }
   }
   async cmd_reseau() {
     const ents = await this.demanderSelection('Réseau : sélectionne les objets');
@@ -4373,51 +4708,71 @@ class EditeurCAD {
   }
 
   // ---------- édition de courbes
-  async cmd_decaler() {
-    const ent = this.sel.length === 1 ? this.entite(this.sel[0]) : (await this.demanderEntite('Décaler : clique la courbe')).e;
-    const d = await this.demanderNombre('Distance de décalage (mm)', this.reglages.dernierDecalage ?? 20);
-    this.reglages.dernierDecalage = d;
-    const cote = await this.demanderPoint('Côté du décalage (clic)');
-    this.memoriser();
-    let res = null;
-    if (ent.type === 'cercle') { const dedansC = Math.hypot(cote[0] - ent.cx, cote[1] - ent.cy) < ent.r; res = { ...ent, r: ent.r + (dedansC ? -d : d) }; }
-    else if (ent.type === 'arc') { const dedansC = Math.hypot(cote[0] - ent.c[0], cote[1] - ent.c[1]) < ent.r; res = { ...ent, r: ent.r + (dedansC ? -d : d) }; }
-    else {
-      const ps = G.echantillonner(ent);
-      if (ps[0].ferme) {
-        const C = await chargerClipper();
-        const exterieur = !ps.some((p) => G.dedans(cote, p.pts));
-        const co = new C.ClipperOffset(2, 0.1 * ECH);
-        co.AddPaths(versC(ps.map((p) => p.pts)), C.JoinType.jtMiter, C.EndType.etClosedPolygon);
-        const sol = new C.Paths(); co.Execute(sol, (exterieur ? d : -d) * ECH);
-        res = { type: 'region', contours: depuisC(sol) };
-      } else {
-        const pts = ps[0].pts;
-        // côté : signe du produit vectoriel avec le segment le plus proche
-        let best = 0, dm = Infinity;
-        for (let i = 0; i < pts.length - 1; i++) { const q = G.projeteSurSegment(cote, [pts[i], pts[i + 1]]); const dd = Math.hypot(q[0] - cote[0], q[1] - cote[1]); if (dd < dm) { dm = dd; best = i; } }
-        const [a, b] = [pts[best], pts[best + 1]];
-        const signe = Math.sign((b[0] - a[0]) * (cote[1] - a[1]) - (b[1] - a[1]) * (cote[0] - a[0])) || 1;
-        res = ent.type === 'ligne' ? { type: 'ligne', ...(() => { const o = G.decalerOuvert([ent.a, ent.b], d * signe); return { a: o[0], b: o[1] }; })() } : { type: 'chemin', pts: G.decalerOuvert(pts, d * signe), ferme: false };
-      }
+  signeCote(pts, cote) {
+    let best = 0, dm = Infinity;
+    for (let i = 0; i < pts.length - 1; i++) { const dd = distSeg(cote, [pts[i], pts[i + 1]]); if (dd < dm) { dm = dd; best = i; } }
+    const [a, b] = [pts[best], pts[best + 1]];
+    return Math.sign((b[0] - a[0]) * (cote[1] - a[1]) - (b[1] - a[1]) * (cote[0] - a[0])) || 1;
+  }
+  calculDecalage(ent, d, cote, C) {
+    const { id, ...e } = ent;
+    if (!(d > 0)) return null;
+    if (e.type === 'cercle' || e.type === 'arc') {
+      const c = e.type === 'arc' ? e.c : [e.cx, e.cy], r = e.r + (Math.hypot(cote[0] - c[0], cote[1] - c[1]) < e.r ? -d : d);
+      return r > 1e-6 ? { ...e, r } : null;
     }
-    if (res) this.sel = [this.ajouter(res).id];
+    const ps = G.echantillonner(ent);
+    if (!ps[0].ferme) {
+      const pts = ps[0].pts, o = G.decalerOuvert(pts, d * this.signeCote(pts, cote));
+      return e.type === 'ligne' ? { type: 'ligne', a: o[0], b: o[1] } : { type: e.type === 'poly' ? 'poly' : 'chemin', pts: o, ferme: false };
+    }
+    const s = ps.some((p) => G.dedans(cote, p.pts)) ? -d : d;
+    if (e.type === 'rect') return e.w + 2 * s > 1e-6 && e.h + 2 * s > 1e-6 ? { ...e, x: e.x - s, y: e.y - s, w: e.w + 2 * s, h: e.h + 2 * s, ...(e.rayon ? { rayon: Math.max(0, e.rayon + s) } : {}) } : null;
+    const co = new C.ClipperOffset(10, 0.02 * ECH);
+    co.AddPaths(versC(G.contoursPourExtrusion([ent])), C.JoinType.jtMiter, C.EndType.etClosedPolygon);
+    const sol = new C.Paths(); co.Execute(sol, s * ECH);
+    if (!sol.length) return null;
+    return sol.length === 1 ? { type: 'poly', pts: depuisC(sol)[0], ferme: true } : { type: 'region', contours: depuisC(sol) };
   }
-  async choisirLigne(texte) {
-    const { e, pt } = await this.demanderEntite(texte, (x) => ['ligne', 'poly', 'rect', 'region', 'chemin'].includes(x.type));
-    return { e, pt };
-  }
-  // Congé / chanfrein : clic près d'UN angle d'un contour (seul cet angle change), ou deux lignes séparées
-  async raccorderAngle(nom, valeur, surSommet, entreLignes) {
+  // Décalage de Rhino : la distance se change en la tapant, l'aperçu suit la souris, un clic valide
+  async decalerAvec(cle, defaut, nom, calcul) {
+    const C = await chargerClipper();
+    const e = this.sel.length === 1 ? this.entite(this.sel[0]) : (await this.demanderEntite(nom === 'Épaisseur' ? 'Courbe à épaissir' : 'Courbe à décaler')).e;
+    this.sel = [e.id];
+    let passant = false;
+    const valeur = (p) => (passant ? Math.round(Math.min(...G.segments(e).map((s) => distSeg(p, s))) * 10) / 10 : this.reglages[cle] ?? defaut);
+    const invite = () => `Côté ( ${nom}=${passant ? 'souris' : fmt(this.reglages[cle] ?? defaut)} : tape une valeur pour la changer${cle === 'dernierDecalage' ? `, ParPoint=${passant ? 'Oui' : 'Non'} : P` : ''} )`;
     for (;;) {
-      const p1 = await this.choisirLigne(`${nom} ${valeur} mm : clique près de l’angle à traiter (ou une 1re ligne) · Échap pour finir`);
+      this.apercu = (p) => calcul(e, valeur(p), p, C);
+      const p = await this.demanderPoint(invite(), {
+        surNombre: (n) => { if (n > 0) { this.reglages[cle] = n; passant = false; this.onChange?.('reglages'); } return invite(); },
+        choix: cle === 'dernierDecalage' ? { P: 'point' } : {}, infos: (q) => `${fmt(valeur(q))} mm`,
+      });
+      if (p.choix) { passant = !passant; continue; }
+      const res = calcul(e, valeur(p), p, C);
+      if (!res) { this.note = 'Décalage impossible : la valeur est trop grande pour cette forme'; return null; }
+      this.memoriser();
+      const n = this.ajouter(res);
+      this.sel = [n.id];
+      return n;
+    }
+  }
+  async cmd_decaler() { await this.decalerAvec('dernierDecalage', 20, 'Distance', (e, d, p, C) => this.calculDecalage(e, d, p, C)); }
+  choisirLigne(texte, surNombre) { return this.demanderEntite(texte, (x) => ['ligne', 'poly', 'rect', 'region', 'chemin'].includes(x.type), { surNombre }); }
+  // Congé / chanfrein : clic près d'UN angle d'un contour (seul cet angle change), ou deux lignes séparées
+  async raccorderAngle(nom, cle, defaut, surSommet, entreLignes) {
+    const val = () => this.reglages[cle] ?? defaut;
+    const invite = (quoi) => `${quoi} ( ${nom}=${fmt(val())} : tape une valeur pour la changer )`;
+    const change = (quoi) => (n) => { this.reglages[cle] = n; this.onChange?.('reglages'); return invite(quoi); };
+    for (;;) {
+      const p1 = await this.choisirLigne(invite('Angle, ou première ligne'), change('Angle, ou première ligne'));
       if (p1.e.type !== 'ligne') {
         const s = G.sommetsDe(p1.e);
         if (!s) { this.message('Ce type de forme n’a pas d’angle'); continue; }
         let iBest = -1, dmin = 25 * this.mmParPx;
         s.pts.forEach((q, i) => { const d = Math.hypot(q[0] - p1.pt[0], q[1] - p1.pt[1]); if (d < dmin) { dmin = d; iBest = i; } });
         if (iBest < 0) { this.message('Clique plus près d’un angle'); continue; }
-        const pts = surSommet(s.pts, iBest, valeur, s.ferme);
+        const pts = surSommet(s.pts, iBest, val(), s.ferme);
         if (!pts) { this.message('Cet angle ne peut pas être traité (angle plat ou extrémité ouverte)'); continue; }
         this.memoriser();
         const id = p1.e.id;
@@ -4426,8 +4781,8 @@ class EditeurCAD {
         this.sel = [id]; this.dessiner();
         continue;
       }
-      const p2 = await this.choisirLigne(`${nom} : clique la 2e ligne`);
-      const res = entreLignes(p1, p2);
+      const p2 = await this.choisirLigne(invite('Deuxième ligne'), change('Deuxième ligne'));
+      const res = entreLignes(p1, p2, val());
       if (!res) { this.message('Lignes parallèles : impossible'); continue; }
       this.memoriser();
       Object.assign(p1.e, res.l1); Object.assign(p2.e, res.l2);
@@ -4435,11 +4790,7 @@ class EditeurCAD {
       this.dessiner();
     }
   }
-  async cmd_conge() {
-    const r = await this.demanderNombre('Congé : rayon (mm) puis Entrée', this.reglages.dernierRayon ?? 20);
-    this.reglages.dernierRayon = r;
-    await this.raccorderAngle('Congé R', r, G.arrondirSommet, (a, b) => G.conge(a.e, a.pt, b.e, b.pt, r));
-  }
+  cmd_conge() { return this.raccorderAngle('Rayon', 'dernierRayon', 20, G.arrondirSommet, (a, b, r) => G.conge(a.e, a.pt, b.e, b.pt, r)); }
   async arrondirTout(e, r) {
     if (e.type === 'rect') { this.memoriser(); e.rayon = r; this.sel = [e.id]; return; }
     const C = await chargerClipper();
@@ -4452,13 +4803,9 @@ class EditeurCAD {
     Object.keys(e).forEach((k) => k !== 'id' && delete e[k]); Object.assign(e, n);
     this.sel = [e.id];
   }
-  async cmd_chanfrein() {
-    const d = await this.demanderNombre('Chanfrein : distance (mm) puis Entrée', this.reglages.dernierChanfrein ?? 10);
-    this.reglages.dernierChanfrein = d;
-    await this.raccorderAngle('Chanfrein', d, G.chanfreinSommet, (a, b) => G.chanfrein(a.e, a.pt, b.e, b.pt, d));
-  }
+  cmd_chanfrein() { return this.raccorderAngle('Distance', 'dernierChanfrein', 10, G.chanfreinSommet, (a, b, d) => G.chanfrein(a.e, a.pt, b.e, b.pt, d)); }
   async cmd_joindre() {
-    const ents = await this.demanderSelection('Joindre : sélectionne les courbes qui se touchent');
+    const ents = await this.demanderSelection('Courbes à joindre', { multi: true, min: 2 });
     const j = G.joindre(ents);
     if (!j) return this.message('Rien à joindre (les courbes fermées sont déjà jointes)');
     this.memoriser();
@@ -4481,34 +4828,78 @@ class EditeurCAD {
     this.sel = res;
   }
   async cmd_epaissir() {
-    const { e } = this.sel.length === 1 ? { e: this.entite(this.sel[0]) } : await this.demanderEntite('Épaissir : clique la courbe (axe du panneau cintré)');
-    if (G.echantillonner(e)[0]?.ferme) return this.message('Épaissir s’applique à une courbe ouverte (arc, polyligne, courbe)');
-    const ep = await this.demanderNombre('Épaisseur du panneau (mm)', 19);
-    const cote = await this.demanderPoint('Côté de l’épaisseur (clic)');
-    const pts = G.echantillonner(e)[0].pts;
-    let best = 0, dm = Infinity;
-    for (let i = 0; i < pts.length - 1; i++) { const q = G.projeteSurSegment(cote, [pts[i], pts[i + 1]]); const dd = Math.hypot(q[0] - cote[0], q[1] - cote[1]); if (dd < dm) { dm = dd; best = i; } }
-    const [a, b] = [pts[best], pts[best + 1]];
-    const signe = Math.sign((b[0] - a[0]) * (cote[1] - a[1]) - (b[1] - a[1]) * (cote[0] - a[0])) || 1;
-    this.memoriser();
-    this.sel = [this.ajouter(G.epaissir(e, ep, signe)).id];
-    this.message(`Panneau cintré : développé ${G.longueurPolyligne(G.decalerOuvert(pts, (ep * signe) / 2), false).toFixed(0)} mm`);
+    const n = await this.decalerAvec('derniereEpaisseur', 19, 'Épaisseur', (e, ep, p, C) => {
+      const ps = G.echantillonner(e);
+      if (!ps[0].ferme) return G.epaissir(e, ep, this.signeCote(ps[0].pts, p));
+      const o = this.calculDecalage(e, ep, p, C);
+      return o && { type: 'region', contours: G.contoursPourExtrusion([e, o]) };
+    });
+    if (n?.meta?.cintre) this.note = `Panneau cintré : développé ${n.meta.developpe} mm`;
   }
   async booleen(op) {
-    const ents = await this.demanderSelection(`${op} : sélectionne les contours fermés (le 1er sélectionné est la base)`);
+    let ents;
+    if (op === 'difference' && this.sel.length < 2) {
+      const base = this.sel.length ? this.entite(this.sel[0]) : (await this.demanderEntite('Forme à garder', (e) => G.contoursFermes(e).length)).e;
+      this.sel = [];
+      ents = [base, ...(await this.demanderSelection('Formes à enlever', { multi: true })).filter((e) => e !== base)];
+    } else ents = await this.demanderSelection('Formes fermées', { multi: true, min: 2 });
     const fermes = ents.filter((e) => G.contoursFermes(e).length);
-    if (fermes.length < 2) return this.message('Il faut au moins deux contours fermés');
+    if (fermes.length < 2) { this.note = 'Il faut au moins deux formes fermées'; return; }
     const C = await chargerClipper();
-    const c = new C.Clipper();
-    c.AddPaths(versC(G.contoursFermes(fermes[0])), C.PolyType.ptSubject, true);
-    for (const e of fermes.slice(1)) c.AddPaths(versC(G.contoursFermes(e)), C.PolyType.ptClip, true);
-    const sol = new C.Paths();
-    c.Execute({ union: C.ClipType.ctUnion, difference: C.ClipType.ctDifference, intersection: C.ClipType.ctIntersection }[op], sol, C.PolyFillType.pftNonZero, C.PolyFillType.pftNonZero);
+    const T = { union: C.ClipType.ctUnion, difference: C.ClipType.ctDifference, intersection: C.ClipType.ctIntersection }[op];
+    // une par une : l'intersection de trois formes est bien leur partie commune
+    let sol = versC(G.contoursPourExtrusion([fermes[0]]));
+    for (const e of fermes.slice(1)) sol = this.clip(C, T, sol, versC(G.contoursPourExtrusion([e])));
     this.memoriser();
     const ids = new Set(fermes.map((e) => e.id));
     this.etat.entites = this.etat.entites.filter((e) => !ids.has(e.id));
     this.sel = sol.length ? [this.ajouter({ type: 'region', contours: depuisC(sol) }).id] : [];
   }
+  clip(C, type, sujet, outil) {
+    const c = new C.Clipper(), s = new C.Paths();
+    if (sujet.length) c.AddPaths(sujet, C.PolyType.ptSubject, true);
+    if (outil.length) c.AddPaths(outil, C.PolyType.ptClip, true);
+    c.Execute(type, s, C.PolyFillType.pftNonZero, C.PolyFillType.pftNonZero);
+    return s;
+  }
+  // CurveBoolean : on sélectionne les courbes fermées, puis on clique les zones à garder
+  async cmd_courbebool() {
+    const ents = (await this.demanderSelection('Courbes fermées', { multi: true, min: 2 })).filter((e) => G.contoursFermes(e).length);
+    if (ents.length < 2) { this.note = 'Il faut au moins deux courbes fermées'; return; }
+    const C = await chargerClipper();
+    const formes = ents.map((e) => ({ cs: G.contoursFermes(e), p: versC(G.contoursPourExtrusion([e])) }));
+    const dans = (f, p) => f.cs.filter((c) => G.dedans(p, c)).length % 2 === 1;
+    const zone = (p) => {
+      const oui = formes.filter((f) => dans(f, p)), non = formes.filter((f) => !dans(f, p));
+      if (!oui.length) return null;
+      let z = oui[0].p;
+      for (const f of oui.slice(1)) z = this.clip(C, C.ClipType.ctIntersection, z, f.p);
+      for (const f of non) z = this.clip(C, C.ClipType.ctDifference, z, f.p);
+      // seulement le morceau sous la souris, avec ses trous
+      const cs = depuisC(z), ext = cs.filter((c) => G.aire(c) > 0 && G.dedans(p, c)).sort((a, b) => G.aire(a) - G.aire(b))[0];
+      return ext ? versC([ext, ...cs.filter((c) => G.aire(c) < 0 && G.dedans(c[0], ext))]) : z;
+    };
+    let garde = [];
+    const region = (z) => (z?.length ? { type: 'region', contours: depuisC(z) } : null);
+    this.sel = [];
+    for (;;) {
+      this.apercuPlein = true;
+      this.apercu = (p) => [region(garde), region(zone(p))];
+      let p;
+      try { p = await this.demanderPoint('Clique les zones à garder, puis Entrée', { finEntree: true, brut: true }); } finally { this.apercuPlein = false; }
+      if (p === null) break;
+      const z = zone(p);
+      if (z) garde = this.clip(C, C.ClipType.ctUnion, garde, z);
+    }
+    if (!garde.length) return;
+    this.memoriser();
+    const ids = new Set(ents.map((e) => e.id));
+    this.etat.entites = this.etat.entites.filter((e) => !ids.has(e.id));
+    this.sel = [this.ajouter(region(garde)).id];
+  }
+  async cmd_points() { this.pointsActifs = !this.pointsActifs; }
+  async cmd_toutsel() { this.sel = this.etat.entites.map((e) => e.id); }
+  async cmd_zoom() { this.zoomEtendu(); }
   cmd_union() { return this.booleen('union'); }
   cmd_difference() { return this.booleen('difference'); }
   cmd_intersection() { return this.booleen('intersection'); }
@@ -4533,7 +4924,7 @@ class EditeurCAD {
     return best;
   }
   poignees() {
-    if (this.sel.length !== 1 || this.attente) return [];
+    if (!this.pointsActifs || this.sel.length !== 1 || this.attente) return [];
     const e = this.entite(this.sel[0]);
     if (!e) return [];
     if (e.type === 'ligne') return [['a', e.a], ['b', e.b]];
@@ -4567,21 +4958,22 @@ class EditeurCAD {
       if (ev.button === 2 || ev.button === 1) { this.glisse = { pan: true, cx: ev.clientX, cy: ev.clientY, x: this.vue.x, y: this.vue.y }; return; }
       const a = this.attente;
       const acc = this.accrocher(brut, ev.shiftKey);
-      if (a?.type === 'point') { this.dernier = acc.pt; return this.resoudre(acc.pt); }
+      if (a?.type === 'nombre') return;
+      this.accroche = acc;
+      if (a?.type === 'point') { const pt = a.options.brut ? brut : acc.pt; this.dernier = pt; return this.resoudre(pt); }
       if (a?.type === 'entite') { const e = this.toucher(brut); if (e && a.options.filtre(e)) return this.resoudre({ e, pt: brut }); this.message('Clique sur une forme'); return; }
       // poignées
       const tol = 7 * this.mmParPx;
       const g = !a && this.poignees().find(([, p]) => Math.hypot(p[0] - brut[0], p[1] - brut[1]) < tol);
       if (g) { this.memoriser(); this.glisse = { poignee: g[0], e: this.entite(this.sel[0]) }; return; }
       const e = this.toucher(brut);
-      if (e) {
-        if (ev.shiftKey || ev.ctrlKey) this.sel = this.sel.includes(e.id) ? this.sel.filter((x) => x !== e.id) : [...this.sel, e.id];
-        else if (!this.sel.includes(e.id)) this.sel = [e.id];
+      // sur un contour, ou dans une forme déjà sélectionnée : clic-glisser déplace. Ailleurs, même dans une forme pleine : fenêtre de sélection
+      const surContour = e && G.segments(e).some((s) => distSeg(brut, s) < 8 * this.mmParPx);
+      if (e && !a && !ev.shiftKey && !ev.ctrlKey && (surContour || this.sel.includes(e.id))) {
+        if (!this.sel.includes(e.id)) this.sel = [e.id];
         this.dessiner(); this.onSelection?.(this.selectionnees());
-        if (a?.type === 'selection' && !ev.shiftKey && !ev.ctrlKey) return this.resoudre(true);
-        // glisser une forme sélectionnée = la déplacer (Ctrl ou Alt en relâchant = copie), avec accrochages
-        if (!a && this.sel.includes(e.id)) this.glisse = { deplacer: true, depart: acc.pt, ents: this.selectionnees(), x0: ev.clientX, y0: ev.clientY };
-      } else this.glisse = { boite: brut, fin: brut };
+        this.glisse = { deplacer: true, depart: acc.pt, ents: this.selectionnees(), x0: ev.clientX, y0: ev.clientY, seul: e.id };
+      } else this.glisse = { boite: brut, fin: brut, x0: ev.clientX, y0: ev.clientY, ent: e };
     });
     // le curseur n'est suivi que dans la zone de dessin : aller taper dans la barre de commande ne change pas la direction
     const suivre = (ev) => {
@@ -4590,6 +4982,7 @@ class EditeurCAD {
       if (!dansZone && !this.glisse) return;
       const brut = this.pointEcran(ev);
       this.curseur = brut;
+      this.maj = ev.shiftKey;
       const gl = this.glisse;
       const base = gl?.deplacer ? gl.depart : this.attente?.options?.base;
       this.accroche = this.accrocher(brut, ev.shiftKey, gl?.deplacer ? gl.ents.map((x) => x.id) : null);
@@ -4602,32 +4995,53 @@ class EditeurCAD {
       this.dessiner();
     };
     window.addEventListener('pointermove', suivre);
+    // Maj enfoncée ou relâchée sans bouger la souris : l'ortho réagit tout de suite
+    for (const type of ['keydown', 'keyup']) window.addEventListener(type, (ev) => {
+      if (ev.key !== 'Shift' || !this.svg.clientWidth || (!this.attente && !this.glisse?.deplacer)) return;
+      this.maj = type === 'keydown';
+      this.accroche = this.accrocher(this.curseur, this.maj, this.glisse?.deplacer ? this.glisse.ents.map((x) => x.id) : null);
+      if (this.glisse?.deplacer) this.glisse.fin = this.accroche.pt;
+      this.dessiner();
+    });
     window.addEventListener('pointerup', (ev) => {
       const gl = this.glisse;
       this.glisse = null;
       if (!gl) return;
       if (gl.poignee !== undefined) this.valider();
+      // clic droit bref = Entrée (comme Rhino)
+      if (gl.pan && ev.button === 2 && Math.hypot(ev.clientX - gl.cx, ev.clientY - gl.cy) < 4) return this.validerSaisie();
       if (gl.deplacer && gl.fin && Math.hypot(ev.clientX - gl.x0, ev.clientY - gl.y0) > 3) {
         const f = G.translation(gl.fin[0] - gl.depart[0], gl.fin[1] - gl.depart[1]);
         this.memoriser();
         if (ev.ctrlKey || ev.altKey) this.sel = gl.ents.map((e) => this.ajouter(G.transformer(e, f, { conserveRect: true })).id);
-        else for (const e of gl.ents) { const t = G.transformer(e, f, { conserveRect: true }); Object.keys(e).forEach((k) => k !== 'id' && delete e[k]); Object.assign(e, t, { id: e.id }); }
+        else for (const e of gl.ents) this.remplacer(e, G.transformer(e, f, { conserveRect: true }));
         this.valider();
-      }
+      } else if (gl.deplacer) { this.sel = [gl.seul]; this.valider(); }
       if (gl.boite) {
         const [a, b] = [gl.boite, gl.fin];
-        if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 4 * this.mmParPx) { if (!this.attente || this.attente.type === 'selection') { this.sel = []; this.valider(); } }
-        else {
-          // de gauche à droite : objets entièrement dedans ; de droite à gauche : objets touchés (comme Rhino)
+        const att = this.attente;
+        const multi = att?.type === 'selection' && att.options.multi;
+        // Maj ajoute, Ctrl enlève (comme Rhino)
+        const combiner = (ids) => {
+          if (ev.ctrlKey) this.sel = this.sel.filter((x) => !ids.includes(x));
+          else if (ev.shiftKey || multi) this.sel = [...new Set([...this.sel, ...ids])];
+          else this.sel = ids;
+        };
+        if (Math.hypot(ev.clientX - gl.x0, ev.clientY - gl.y0) < 4) {
+          if (gl.ent && ev.shiftKey && this.sel.includes(gl.ent.id)) this.sel = this.sel.filter((x) => x !== gl.ent.id);
+          else combiner(gl.ent ? [gl.ent.id] : []);
+        } else {
+          // de gauche à droite : objets entièrement dedans ; de droite à gauche : tout ce que la fenêtre touche
           const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
-          const croisee = b[0] < a[0];
-          this.sel = this.etat.entites.filter((e) => {
-            const bb = G.boite(e);
-            return croisee ? bb.x1 >= x0 && bb.x0 <= x1 && bb.y1 >= y0 && bb.y0 <= y1 : bb.x0 >= x0 && bb.x1 <= x1 && bb.y0 >= y0 && bb.y1 <= y1;
-          }).map((e) => e.id);
-          this.valider();
-          if (this.attente?.type === 'selection' && this.sel.length) this.resoudre(true);
+          const croisee = b[0] < a[0], bords = [[[x0, y0], [x1, y0]], [[x1, y0], [x1, y1]], [[x1, y1], [x0, y1]], [[x0, y1], [x0, y0]]];
+          const dans = ([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+          combiner(this.etat.entites.filter((e) => {
+            const segs = G.segments(e);
+            return croisee ? segs.some((s) => dans(s[0]) || dans(s[1]) || bords.some((c) => G.intersectionSegments(s, c))) : segs.every((s) => dans(s[0]) && dans(s[1]));
+          }).map((e) => e.id));
         }
+        this.valider();
+        if (att?.type === 'selection' && !multi && this.sel.length && !ev.shiftKey && !ev.ctrlKey) this.resoudre(true);
       }
       this.dessiner();
     });
@@ -4638,24 +5052,37 @@ class EditeurCAD {
       this.vue.x = x - (x - this.vue.x) * f; this.vue.y = -y - (-y - this.vue.y) * f; this.vue.w *= f;
       this.dessiner();
     }, { passive: false });
+    this.saisie.addEventListener('input', () => this.proposer());
+    this.saisie.addEventListener('blur', () => setTimeout(() => this.fermerPropositions(), 150));
+    this.liste.addEventListener('pointerdown', (ev) => {
+      const d = ev.target.closest('[data-k]');
+      ev.preventDefault();
+      if (d) { this.choixProp = this.propositions.indexOf(d.dataset.k); this.validerSaisie(); }
+    });
     this.saisie.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') { const t = this.saisie.value; this.saisie.value = ''; this.interpreterSaisie(t); ev.preventDefault(); }
-      if (ev.key === 'Escape') { this.saisie.value = ''; this.echap(); }
+      const n = this.propositions.length;
+      if (ev.key === 'Enter') { this.validerSaisie(); ev.preventDefault(); }
+      else if (n && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) { this.choixProp = (this.choixProp + (ev.key === 'ArrowDown' ? 1 : n - 1)) % n; this.afficherPropositions(); ev.preventDefault(); }
+      else if (n && ev.key === 'Tab') { this.saisie.value = COMMANDES[this.propositions[this.choixProp]][0]; ev.preventDefault(); this.proposer(); }
+      else if (ev.key === 'Escape') { this.saisie.value = ''; this.fermerPropositions(); this.echap(); }
+      else if ((ev.key === 'Delete' || ev.key === 'Backspace') && !this.saisie.value && this.sel.length && !this.attente) { this.lancer('supprimer'); ev.preventDefault(); }
     });
   }
   echap() {
     if (this.attente) { this.attente.rejeter(new Annule()); this.attente = null; this.apercu = null; this.inviteRepos(); }
-    else { this.sel = []; this.onSelection?.([]); }
+    else { this.sel = []; this.pointsActifs = false; this.onSelection?.([]); }
     this.dessiner();
   }
   // touche pressée hors du champ de saisie : on l'envoie dans la ligne de commande (comme Rhino)
   clavier(ev) {
     if (ev.key === 'Escape') return this.echap();
     if (ev.key === 'F8') { this.reglages.ortho = !this.reglages.ortho; this.onChange?.('reglages'); this.dessiner(); ev.preventDefault(); return; }
+    if (ev.key === 'F10' || ev.key === 'F11') { this.pointsActifs = ev.key === 'F10'; this.dessiner(); ev.preventDefault(); return; }
+    if ((ev.key === 'a' || ev.key === 'A') && ev.ctrlKey) { this.lancer('toutsel'); ev.preventDefault(); return; }
     if ((ev.key === 'z' || ev.key === 'Z') && ev.ctrlKey) { this.annuler(); ev.preventDefault(); return; }
     if ((ev.key === 'Delete' || ev.key === 'Backspace') && this.sel.length && !this.attente) { this.lancer('supprimer'); ev.preventDefault(); return; }
-    if (ev.key === 'Enter' && !this.attente) { if (this.derniereCommande) this.lancer(this.derniereCommande); return; }
-    if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) { ev.preventDefault(); this.saisie.focus(); this.saisie.value += ev.key; }
+    if (ev.key === 'Enter') { ev.preventDefault(); return this.validerSaisie(); }
+    if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) { ev.preventDefault(); this.saisie.focus(); this.saisie.value += ev.key; this.proposer(); }
   }
 
   zoomEtendu() {
@@ -4699,7 +5126,7 @@ class EditeurCAD {
     // aperçu de la commande en cours
     if (this.apercu && this.accroche) {
       const ap = [].concat(this.apercu(this.accroche.pt) || []);
-      for (const e of ap) if (e) s += `<path d="${this.chemin(e)}" fill="none" stroke="#b5652d" stroke-width="${1.5 * k}" stroke-dasharray="${6 * k} ${4 * k}"/>`;
+      for (const e of ap) if (e) s += `<path d="${this.chemin(e)}" fill="${this.apercuPlein ? 'rgba(232,140,60,.45)' : 'none'}" fill-rule="evenodd" stroke="#b5652d" stroke-width="${1.5 * k}" stroke-dasharray="${6 * k} ${4 * k}"/>`;
     }
     // poignées
     for (const [, p] of this.poignees()) s += `<rect x="${p[0] - 4 * k}" y="${-p[1] - 4 * k}" width="${8 * k}" height="${8 * k}" fill="#fff" stroke="#d2691e" stroke-width="${1.5 * k}"/>`;
@@ -4720,7 +5147,16 @@ class EditeurCAD {
         s += `<rect x="${x - t}" y="${-y - t}" width="${2 * t}" height="${2 * t}" fill="none" stroke="#2f6fb3" stroke-width="${1.6 * k}"/>`;
         s += `<text x="${x + t * 1.4}" y="${-y - t * 1.2}" font-size="${11 * k}" fill="#2f6fb3" font-family="Inter, sans-serif">${{ fin: 'Fin', milieu: 'Milieu', centre: 'Centre', quadrant: 'Quad', intersection: 'Int', perpendiculaire: 'Perp', tangente: 'Tan', proche: 'Proche', point: 'Point', depart: 'Départ — fermer' }[acc.type] || ''}</text>`;
       }
-      const base = this.attente?.options?.base;
+      const o = this.attente?.options || {}, base = gl?.deplacer ? gl.depart : o.base;
+      // rotation et arc : ligne de référence et ouverture de l'angle
+      if (o.angulaire) {
+        const l = Math.hypot(x - base[0], y - base[1]), ray = Math.min(l * 0.5, 60 * k), a = tourne(Math.atan2(y - base[1], x - base[0]) - o.angleRef), pts = [];
+        for (let i = 0; i <= 32; i++) { const b = o.angleRef + (a * i) / 32; pts.push(`${base[0] + ray * Math.cos(b)},${-(base[1] + ray * Math.sin(b))}`); }
+        s += `<line x1="${base[0]}" y1="${-base[1]}" x2="${base[0] + l * Math.cos(o.angleRef)}" y2="${-(base[1] + l * Math.sin(o.angleRef))}" stroke="#2f6fb3" stroke-width="${0.8 * k}" stroke-dasharray="${4 * k} ${3 * k}"/><polyline points="${pts.join(' ')}" fill="none" stroke="#2f6fb3" stroke-width="${1.2 * k}"/>`;
+      }
+      // mesure en direct, à côté de la souris
+      const info = this.attente?.type !== 'entite' && (o.infos ? o.infos(acc.pt) : base ? `${fmt(Math.hypot(x - base[0], y - base[1]))}  ·  ${fmt(Math.atan2(y - base[1], x - base[0]) / DEG)}°` : '');
+      if (info) s += `<text class="cad-mesure" x="${x + 14 * k}" y="${-y + 24 * k}" font-size="${13 * k}" font-weight="600" fill="#24221f" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="#fbfaf8" stroke-width="${4 * k}">${info}</text>`;
       if (base) s += `<line x1="${base[0]}" y1="${-base[1]}" x2="${x}" y2="${-y}" stroke="#2f6fb3" stroke-width="${0.8 * k}" opacity=".5"/>`;
     }
     svg.innerHTML = s;
@@ -4737,7 +5173,7 @@ class EditeurCAD {
     return texte((b.x0 + b.x1) / 2, b.y1 + 10 * k, t);
   }
 }
-return { ACCROCHAGES, COMMANDES, BARRE, ICONES, EditeurCAD };
+return { ACCROCHAGES, COMMANDES, NOMS, BARRE, ICONES, EditeurCAD };
 })();
 
 const __m_main = (() => {
@@ -4799,7 +5235,7 @@ preparerProjet();
 const matsChoisissables = () => Object.entries(MATERIAUX).filter(([, v]) => !v.feuille);
 let sel = { moduleId: projet.modules[0]?.id || null, pieceId: null };
 let plat, lignes, quinc, boite, onglet = '3d';
-const optionsPlan = { portee: 'projet', format: 'A3', orientation: 'paysage', facades: true, echelle: 0, nomenclature: true };
+const optionsPlan = { portee: 'projet', format: 'A3', orientation: 'paysage', facades: true, echelle: 0, nomenclature: false };
 
 const vue = new Visionneuse($('#canvas-3d'));
 const sauver = () => { try { localStorage.setItem(CLE, JSON.stringify(projet)); } catch {} };
@@ -4846,6 +5282,15 @@ function afficherInspecteur() {
   const box = $('#inspecteur');
   box.innerHTML = '';
   const m = moduleSel();
+  if (sel.multi) {
+    const c = document.createElement('div');
+    c.className = 'carte';
+    c.innerHTML = `<div class="carte-titre"><b>${sel.multi.length} meubles sélectionnés</b></div><div class="ligne-btn"><button class="btn-mini" data-a="dup">⧉ Dupliquer</button><button class="btn-mini danger" data-a="del">✕ Supprimer</button></div>
+      <div class="note" style="margin-top:8px">✥ Déplacer et les distances tapées au clavier s’appliquent à toute la sélection.</div>`;
+    c.querySelector('[data-a=dup]').onclick = dupliquerSel;
+    c.querySelector('[data-a=del]').onclick = supprimerSel;
+    box.appendChild(c);
+  }
   if (m && sel.pieceId) {
     const pan = genererModule(m).panneaux.find((p) => p.id === sel.pieceId);
     if (pan) box.appendChild(cartePiece(m, pan));
@@ -5026,7 +5471,32 @@ $('#sel-aligner').onchange = (e) => {
 function finAligner() { modeAligner = null; $('#aide').classList.remove('alerte'); $('#aide').textContent = AIDE; }
 const AIDE = $('#aide').textContent;
 
-vue.onSelection = (s) => {
+// ---------- Sélection multiple : fenêtre à la souris, ou Maj / Ctrl + clic
+const idsSel = () => (sel.multi?.length ? sel.multi : sel.moduleId ? [sel.moduleId] : []);
+const choisirPlusieurs = (ids) => choisir({ moduleId: ids[0] || null, pieceId: null, multi: ids.length > 1 ? ids : undefined });
+vue.onFenetre = (ids, e) => {
+  if (modeAligner) return;
+  const avant = idsSel();
+  choisirPlusieurs(e.ctrlKey ? avant.filter((x) => !ids.includes(x)) : e.shiftKey ? [...new Set([...avant, ...ids])] : ids);
+};
+function dupliquerSel() {
+  const ids = idsSel();
+  if (ids.length < 2) { const n = dupliquer(projet, ids[0]); return choisir({ moduleId: n.id, pieceId: null }); }
+  const bs = plat.modules.filter(({ module }) => ids.includes(module.id)).map(({ module, gen }) => boiteModule(module, gen));
+  const pas = Math.max(...bs.map((b) => b.x1)) - Math.min(...bs.map((b) => b.x0));
+  choisirPlusieurs(ids.map((id) => {
+    const o = projet.modules.find((m) => m.id === id), n = dupliquer(projet, id);
+    n.position = [o.position[0] + pas, o.position[1], o.position[2]];
+    return n.id;
+  }));
+}
+function supprimerSel() {
+  const ids = idsSel();
+  if (!ids.length || !confirm(ids.length > 1 ? `Supprimer ${ids.length} meubles ?` : `Supprimer ${ids[0]} ?`)) return;
+  ids.forEach((id) => supprimer(projet, id));
+  choisir({ moduleId: null, pieceId: null });
+}
+vue.onSelection = (s, e) => {
   if (modeAligner) {
     if (s.moduleId && s.moduleId !== sel.moduleId) {
       const m = moduleSel(), ref = projet.modules.find((x) => x.id === s.moduleId);
@@ -5035,6 +5505,10 @@ vue.onSelection = (s) => {
       recalculer(true);
     }
     return;
+  }
+  if (s.moduleId && (e?.shiftKey || e?.ctrlKey)) {
+    const ids = idsSel();
+    return choisirPlusieurs(ids.includes(s.moduleId) ? ids.filter((x) => x !== s.moduleId) : e.ctrlKey && !e.shiftKey ? ids : [...ids, s.moduleId]);
   }
   if (s.moduleId || !vue.modeDeplacement) choisir(s);
 };
@@ -5120,13 +5594,17 @@ $('#vcb-val').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     const d = parseFloat(e.target.value.replace(',', '.'));
     if (isNaN(d) || !sel.moduleId) return;
-    let m = moduleSel();
-    if (e.ctrlKey) { m = dupliquer(projet, m.id); m.position = [...moduleSel().position]; sel.moduleId = m.id; }
-    if (axeVcb === 'r') m.rotation = ((((m.rotation || 0) + d) % 360) + 360) % 360;
-    else m.position[{ x: 0, y: 1, z: 2 }[axeVcb]] += d;
-    if (m.position[1] < 0) m.position[1] = 0;
+    let ids = idsSel();
+    // Ctrl + Entrée : déplace une copie
+    if (e.ctrlKey) ids = ids.map((id) => { const p = [...projet.modules.find((m) => m.id === id).position], n = dupliquer(projet, id); n.position = p; return n.id; });
+    const ms = projet.modules.filter((m) => ids.includes(m.id));
+    const dy = axeVcb === 'y' ? Math.max(d, -Math.min(...ms.map((m) => m.position[1]))) : 0;
+    for (const m of ms) {
+      if (axeVcb === 'r') m.rotation = ((((m.rotation || 0) + d) % 360) + 360) % 360;
+      else m.position[{ x: 0, y: 1, z: 2 }[axeVcb]] += axeVcb === 'y' ? dy : d;
+    }
     e.target.value = ''; e.target.blur();
-    choisir({ moduleId: m.id, pieceId: null });
+    choisirPlusieurs(ids);
   }
 });
 document.addEventListener('keydown', (e) => {
@@ -5150,8 +5628,12 @@ vue.onVue = majDispo;
 vue.onDeplacement = (id, pos, fin) => {
   const m = projet.modules.find((x) => x.id === id);
   if (!m) return null;
-  const p = aimanter(projet, id, pos);
-  p[1] = Math.max(0, p[1]);
+  const suite = projet.modules.filter((x) => sel.multi?.includes(x.id) && x.id !== id);
+  // le groupe s'aimante aux autres meubles, pas à lui-même
+  const p = aimanter(suite.length ? { ...projet, modules: projet.modules.filter((x) => !suite.includes(x)) } : projet, id, pos);
+  p[1] = Math.max(0, p[1], ...suite.map((x) => m.position[1] - x.position[1]));
+  const delta = p.map((v, i) => v - m.position[i]);
+  for (const x of suite) { x.position = x.position.map((v, i) => v + delta[i]); vue.groupes[x.id]?.position.set(...x.position); }
   m.position = p;
   document.querySelectorAll('[data-pos]').forEach((inp) => (inp.value = p[+inp.dataset.pos]));
   if (fin) recalculer(false);
@@ -5284,13 +5766,51 @@ document.addEventListener('keydown', (e) => {
     else if (outil) choisirOutil(null);
     else choisir({ moduleId: null, pieceId: null });
   }
-  if (e.key.toLowerCase() === 'd' && e.ctrlKey && sel.moduleId) { e.preventDefault(); const n = dupliquer(projet, sel.moduleId); choisir({ moduleId: n.id, pieceId: null }); }
+  if (e.key.toLowerCase() === 'd' && e.ctrlKey && sel.moduleId) { e.preventDefault(); dupliquerSel(); }
+  if (e.key === 'Delete' && onglet === '3d' && sel.moduleId) supprimerSel();
   if (e.key.toLowerCase() === 'g' && !e.ctrlKey && onglet === '3d') $('#btn-deplacer').click();
   if (e.key.toLowerCase() === 't' && !e.ctrlKey && onglet === '3d') $('#btn-tourner').click();
 });
 
 // ---------- Plans
-let imagePlan = null, feuilleCourante = null;
+const CLE_SIGNATURE = 'atelier-signature';
+let signatureImage = null;
+try { signatureImage = localStorage.getItem(CLE_SIGNATURE); } catch {}
+function changerSignature(url) {
+  signatureImage = url || null;
+  try { if (url) localStorage.setItem(CLE_SIGNATURE, url); else localStorage.removeItem(CLE_SIGNATURE); } catch {}
+}
+// Image de signature (fond noir, blanc ou transparent) → trait noir sur fond transparent, recadré au plus juste
+async function lireSignature(fichier) {
+  const img = await createImageBitmap(fichier);
+  const k = Math.min(1, 900 / Math.max(img.width, img.height)), w = Math.round(img.width * k), h = Math.round(img.height * k);
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(img, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h), p = d.data;
+  const lum = (i) => (p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11) / 255;
+  const coins = [0, (w - 1) * 4, (h - 1) * w * 4, (h * w - 1) * 4];
+  const transparent = coins.some((i) => p[i + 3] < 128), sombre = coins.reduce((s, i) => s + lum(i), 0) / 4 < 0.5;
+  const b = { x0: w, y0: h, x1: -1, y1: -1 };
+  for (let i = 0; i < p.length; i += 4) {
+    let a = transparent ? p[i + 3] / 255 : sombre ? lum(i) : 1 - lum(i);
+    a = Math.max(0, Math.min(1, (a - 0.15) / 0.7));
+    p[i] = p[i + 1] = p[i + 2] = 20; p[i + 3] = Math.round(a * 255);
+    if (a > 0.3) { const px = (i / 4) % w, py = Math.floor(i / 4 / w); b.x0 = Math.min(b.x0, px); b.x1 = Math.max(b.x1, px); b.y0 = Math.min(b.y0, py); b.y1 = Math.max(b.y1, py); }
+  }
+  if (b.x1 < 0) throw new Error('aucun trait trouvé dans cette image');
+  x.putImageData(d, 0, 0);
+  const r = Object.assign(document.createElement('canvas'), { width: b.x1 - b.x0 + 1, height: b.y1 - b.y0 + 1 });
+  r.getContext('2d').drawImage(c, -b.x0, -b.y0);
+  return r.toDataURL('image/png');
+}
+let imagePlan = null, imagePerso = false, feuilleCourante = null;
+const imagesModules = new Map();
+function imagePour(portee) {
+  if (portee === 'projet' && imagePerso) return { url: imagePlan, ratio: 14 / 9 };
+  const cle = portee + JSON.stringify(portee === 'projet' ? projet.modules : projet.modules.find((m) => m.id === portee)) + [...vue.masques] + [...vue.modulesCaches] + [...vue.matsCaches] + vue.mode + vue.eclate;
+  if (!imagesModules.has(cle)) { if (imagesModules.size > 40) imagesModules.clear(); imagesModules.set(cle, vue.captureCadree(portee === 'projet' ? null : [portee])); }
+  return imagesModules.get(cle);
+}
 const zoom = { z: 1, x: 20, y: 20 };
 let outil = null, clicsCote = [];
 const cleFeuille = () => optionsPlan.portee;
@@ -5306,10 +5826,13 @@ function panneauPlans() {
       <div class="champ"><label>Échelle</label><select id="pl-echelle"><option value="0">Automatique</option>${[2, 5, 10, 15, 20, 25, 50].map((e) => `<option value="${e}" ${optionsPlan.echelle === e ? 'selected' : ''}>1:${e}</option>`).join('')}</select></div>
       <label class="champ-case"><input type="checkbox" id="pl-nom" ${optionsPlan.nomenclature ? 'checked' : ''}> Nomenclature</label>
       <label class="champ-case"><input type="checkbox" id="pl-facades" ${optionsPlan.facades ? 'checked' : ''}> Façades (implantation)</label>
-      <div class="ligne-btn"><button class="btn-mini" id="pl-photo">📷 Reprendre la perspective</button></div>
+      <label class="champ-case"><input type="checkbox" id="pl-persp" ${optionsPlan.perspective !== false ? 'checked' : ''}> Perspective</label>
+      <div class="ligne-btn"><button class="btn-mini" id="pl-photo" title="Implantation : remplace la perspective cadrée automatiquement par l’angle actuel de la vue 3D">📷 Perspective depuis la vue 3D</button></div>
       <div class="note" style="margin-top:6px">La feuille « Fabrication » d’un meuble donne la vue de face sans façade avec repères, les coupes A-A et B-B hachurées, la porte vue de l’intérieur avec ses usinages et un détail agrandi de la charnière. Les pièces masquées dans la 3D disparaissent aussi des plans.</div>
     </div>
-    <div class="carte"><h2>Cartouche</h2>${champs.map(([k, l]) => `<div class="champ"><label>${l}</label><input type="text" data-cart="${k}" value="${(c[k] || '').replace(/"/g, '&quot;')}"></div>`).join('')}</div>
+    <div class="carte"><h2>Cartouche</h2>
+      <div class="ligne-btn" style="margin-bottom:8px"><button class="btn-mini" id="pl-sig">✎ ${signatureImage ? 'Changer ma signature' : 'Ajouter ma signature (image)'}</button>${signatureImage ? '<button class="btn-mini danger" id="pl-sig-x">✕ Retirer</button>' : ''}<input type="file" id="pl-sig-f" accept="image/*" hidden></div>
+      ${champs.map(([k, l]) => `<div class="champ"><label>${l}</label><input type="text" data-cart="${k}" value="${(c[k] || '').replace(/"/g, '&quot;')}"></div>`).join('')}</div>
     <div class="ligne-btn">
       <button class="btn btn-plein" id="pl-imprimer">Imprimer / PDF</button>
       <button class="btn" id="pl-dossier" title="Implantation + une feuille de fabrication par meuble">Imprimer le dossier complet</button>
@@ -5323,7 +5846,14 @@ function panneauPlans() {
   $('#pl-echelle').onchange = (e) => { optionsPlan.echelle = +e.target.value; dessinerPlan(); };
   $('#pl-nom').onchange = (e) => { optionsPlan.nomenclature = e.target.checked; dessinerPlan(); };
   $('#pl-facades').onchange = (e) => { optionsPlan.facades = e.target.checked; dessinerPlan(); };
-  $('#pl-photo').onclick = () => { imagePlan = vue.capture(1400, 900); dessinerPlan(); };
+  $('#pl-photo').onclick = () => { imagePlan = vue.capture(1400, 900); imagePerso = true; dessinerPlan(); };
+  $('#pl-persp').onchange = (e) => { optionsPlan.perspective = e.target.checked; dessinerPlan(); };
+  $('#pl-sig').onclick = () => $('#pl-sig-f').click();
+  $('#pl-sig-f').onchange = async (e) => {
+    try { changerSignature(await lireSignature(e.target.files[0])); } catch (err) { alert('Signature illisible : ' + err.message); }
+    panneauPlans(); dessinerPlan();
+  };
+  if ($('#pl-sig-x')) $('#pl-sig-x').onclick = () => { changerSignature(null); panneauPlans(); dessinerPlan(); };
   document.querySelectorAll('[data-cart]').forEach((i) => (i.oninput = () => { projet.cartouche[i.dataset.cart] = i.value; sauver(); dessinerPlan(); }));
   $('#pl-imprimer').onclick = () => imprimer([optionsPlan.portee]);
   $('#pl-dossier').onclick = () => imprimer(['projet', ...projet.modules.map((m) => m.id)]);
@@ -5339,9 +5869,9 @@ function feuillePour(portee, numero) {
     platF = aplatir(copie); platF.lignesFiche = lignes;
   }
   return genererFeuille({
-    plat: platF, lignes, cartouche: projet.cartouche,
+    plat: platF, lignes, cartouche: { ...projet.cartouche, signatureImage },
     options: {
-      ...optionsPlan, moduleId: portee === 'projet' ? null : portee, image: portee === 'projet' ? imagePlan : null,
+      ...optionsPlan, moduleId: portee === 'projet' ? null : portee, image: optionsPlan.perspective === false ? null : imagePour(portee),
       cotesManuelles: projet.cotesManuelles[portee] || [], masques: [...vue.masques], feuille: numero || '1/1',
     },
   });
@@ -5731,7 +6261,7 @@ function initCAD() {
 }
 document.addEventListener('keydown', (e) => {
   if (onglet !== 'dessin' || !cad) return;
-  if (e.key === 'F8') return cad.clavier(e);
+  if (['F8', 'F10', 'F11'].includes(e.key)) return cad.clavier(e);
   if (e.target.matches('input, select, textarea') && e.target.id !== 'cad-saisie') return;
   if (e.target.id === 'cad-saisie' && !(e.ctrlKey && (e.key === 'z' || e.key === 'Z'))) return;
   cad.clavier(e);
@@ -5771,9 +6301,8 @@ function panneauDessin() {
       <button class="btn btn-plein" id="ex-go" ${fermes.length ? '' : 'disabled'}>Extruder la sélection</button>
       <div class="note" style="margin-top:6px">Sélectionne des contours fermés (un contour dans un autre = un trou). Banque d’accueil : trace la courbe de façade vue de dessus, « Épaissir » de 19 mm, puis extrusion en hauteur ; la fiche de débit donne le développé du panneau cintré.</div>
     </div>
-    <div class="carte"><h2>Saisie au clavier</h2><div class="note" style="line-height:1.6">
-      <b>x;y</b> point absolu · <b>@dx;dy</b> relatif · <b>@d&lt;a</b> distance + angle · <b>600</b> distance dans la direction du curseur · <b>&lt;45</b> bloque l’angle<br>
-      Raccourcis : L ligne · PL polyligne · A arc · C cercle · R rectangle · CI courbe · O décaler · F congé · M déplacer · RO rotation · Entrée répète la dernière commande · Échap annule · Ctrl+Z · F8 ortho</div></div>`;
+    <div class="carte"><h2>Souris et clavier</h2><div class="note" style="line-height:1.6">
+    Fenêtre vers la droite : ce qui est dedans. Vers la gauche : ce qu’elle touche. Maj ajoute, Ctrl enlève.<br>Clic droit = Entrée · Maj ou F8 = ortho · F10 = points de contrôle<br><b>600</b> longueur · <b>600,400</b> cotes ou point · <b>@dx,dy</b> relatif · <b>@800&lt;45</b> longueur et angle · <b>&lt;45</b> bloque l’angle</div></div>`;
   document.querySelectorAll('[data-ep]').forEach((i) => (i.onchange = () => {
     const v = parseFloat(i.value); if (isNaN(v)) return;
     cad.memoriser();
@@ -5994,7 +6523,7 @@ const sauverTout = () => {
   sauverStandards(); sauverReglagesCAD();
 };
 const lireSetups = () => { try { return JSON.parse(localStorage.getItem(CLE_SETUPS) || '{}'); } catch { return {}; } };
-const instantane = () => JSON.parse(JSON.stringify({ standards, reglagesCAD, traits: TRAITS, vue3d: reglages3D, biblio: projet.biblio, cartouche: { signature: projet.cartouche.signature, societe: projet.cartouche.societe, dessine: projet.cartouche.dessine } }));
+const instantane = () => JSON.parse(JSON.stringify({ standards, reglagesCAD, traits: TRAITS, vue3d: reglages3D, signatureImage, biblio: projet.biblio, cartouche: { signature: projet.cartouche.signature, societe: projet.cartouche.societe, dessine: projet.cartouche.dessine } }));
 function chargerSetup(s) {
   standards = { defauts: {}, construction: {}, ...(s.standards || {}) };
   Object.assign(reglagesCAD, s.reglagesCAD || {});
@@ -6002,6 +6531,7 @@ function chargerSetup(s) {
   Object.assign(reglages3D, s.vue3d || {});
   if (s.biblio) { projet.biblio = s.biblio; appliquerBibliotheque(projet.biblio); }
   if (s.cartouche) Object.assign(projet.cartouche, s.cartouche);
+  if (s.signatureImage) changerSignature(s.signatureImage);
   appliquerStandards(); appliquerReglages3D(); sauverTout(); recalculer(true);
 }
 function afficherReglages() {
@@ -6212,7 +6742,6 @@ function changerOnglet(o) {
   $('#btn-deplacer').disabled = $('#btn-hd').disabled = o !== '3d';
   if (o !== 'plans' && outil) choisirOutil(null);
   if (o === 'plans') {
-    if (!imagePlan) imagePlan = vue.capture(1400, 900);
     panneauPlans();
     dessinerPlan(true);
   }
@@ -6327,7 +6856,7 @@ if (q.has('testcad')) setTimeout(async () => {
   cad.vue = { x: -400, y: -1400, w: 3200, h: 1600 }; cad.dessiner();
   const att = () => new Promise((r) => setTimeout(r, 25));
   const ecran = (x, y) => { const p = svg.createSVGPoint(); p.x = x; p.y = -y; const s = p.matrixTransform(svg.getScreenCTM()); return [s.x, s.y]; };
-  const ev = (type, x, y, o = {}) => { const [cx, cy] = ecran(x, y); svg.dispatchEvent(new PointerEvent(type, { clientX: cx + (o.px || 0), clientY: cy + (o.py || 0), button: 0, bubbles: true, ctrlKey: !!o.ctrl })); };
+  const ev = (type, x, y, o = {}) => { const [cx, cy] = ecran(x, y); const X = cx + (o.px || 0), Y = cy + (o.py || 0); (document.elementFromPoint(X, Y) || svg).dispatchEvent(new PointerEvent(type, { clientX: X, clientY: Y, button: o.b || 0, bubbles: true, ctrlKey: !!o.ctrl, shiftKey: !!o.maj })); };
   const bouger = async (x, y, o) => { ev('pointermove', x, y, o); await att(); };
   const clic = async (x, y, o) => { await bouger(x, y, o); ev('pointerdown', x, y, o); ev('pointerup', x, y, o); await att(); };
   const outil = async (c) => { $(`#cad-barre [data-cmd="${c}"]`).click(); await att(); };
@@ -6401,11 +6930,114 @@ if (q.has('testcad')) setTimeout(async () => {
     const n = JSON.stringify(E());
     cad.annuler(); await att();
     ok('Ctrl+Z annule le chanfrein', JSON.stringify(E()) !== n && E().find((e) => e.id === R.id).type === 'rect');
+    // ---- V6
+    const vide = async (...ents) => { await echap(); await echap(); projet.esquisse.entites = []; cad.sel = []; return ents.map((e) => cad.ajouter(e)); };
+    const glisser = async (a, b, o) => { await bouger(...a, o); ev('pointerdown', ...a, o); await att(); await bouger((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, o); await bouger(...b, o); ev('pointerup', ...b, o); await att(); };
+    const B = (e) => { const b = cad.constructor.boite(e); return [b.x0, b.y0, b.x1, b.y1].map(r1).join(','); };
+    const par = (id) => E().find((e) => e.id === id);
+    const mesure = () => svg.querySelector('.cad-mesure')?.textContent || '';
+    const rect = (x, y, w, h) => ({ type: 'rect', x, y, w, h });
+    // fenêtres
+    let [a, b] = await vide(rect(0, 0, 400, 400), rect(600, 0, 400, 400));
+    await glisser([-100, -100], [700, 500]); ok('fenêtre vers la droite : seulement ce qui est dedans', cad.sel.join() === a.id, cad.sel.join());
+    await glisser([700, 500], [300, -100]); ok('fenêtre vers la gauche : tout ce qu’elle touche', cad.sel.length === 2, cad.sel.join());
+    await echap(); await glisser([300, 200], [700, 300]); ok('fenêtre commencée dans une forme pleine, vers la droite : rien', cad.sel.length === 0 && B(a) === '0,0,400,400', cad.sel.join());
+    await glisser([300, 300], [100, 100]); ok('fenêtre dans le vide d’un contour : rien', cad.sel.length === 0);
+    await clic(200, 200); await clic(800, 200, { maj: true }); ok('Maj + clic ajoute', cad.sel.length === 2);
+    await clic(800, 200, { ctrl: true }); ok('Ctrl + clic enlève', cad.sel.join() === a.id, cad.sel.join());
+    // déplacement depuis le point cliqué
+    [a, b] = await vide(rect(0, 0, 400, 300), rect(1000, 600, 200, 200));
+    await clic(200, 100); await outil('deplacer'); await clic(0, 300, { px: 3, py: 2 }); await clic(1000, 600, { px: -3, py: 3 });
+    ok('déplacer : coin haut gauche cliqué posé sur un autre coin', B(a) === '1000,300,1400,600', B(a));
+    await echap(); await echap(); await clic(1200, 450); await outil('copier'); await clic(1000, 300); await bouger(1000, 0); await taper('500'); await entree();
+    ok('copier : depuis un coin, distance tapée', E().length === 3 && B(E()[2]) === '1000,-200,1400,100', E()[2] && B(E()[2]));
+    [a, b] = await vide(rect(0, 0, 400, 300), rect(1000, 600, 200, 200));
+    await glisser([0, 300], [1000, 600]); ok('glisser par un coin : ce coin s’accroche à la cible', B(a) === '1000,300,1400,600', B(a));
+    // rotation
+    [a] = await vide(rect(0, 0, 400, 200));
+    await clic(200, 100); await outil('rotation'); await clic(0, 0); await clic(700, 0); await bouger(300, 600, { maj: true });
+    ok('rotation : Maj bloque à 90°, angle affiché', mesure() === '90°', mesure());
+    await clic(300, 600, { maj: true }); ok('rotation : le clic applique les 90°', B(a) === '-200,0,0,400' && a.type === 'rect', B(a));
+    [a] = await vide(rect(0, 0, 400, 200));
+    await clic(200, 100); await outil('rotation'); await clic(0, 0); await clic(700, 0); await bouger(700, 404); const lu = mesure(); await clic(700, 404);
+    const an = (Math.atan2(a.pts[1][1], a.pts[1][0]) * 180) / Math.PI; ok('rotation libre : angle affiché = angle appliqué', lu === r1(an).toString().replace('.', ',') + '°', `${lu} / ${an}`);
+    [a] = await vide(rect(0, 0, 400, 200));
+    await clic(200, 100); await outil('rotation'); await clic(0, 0); await taper('37'); const a37 = (Math.atan2(a.pts[1][1], a.pts[1][0]) * 180) / Math.PI;
+    ok('rotation : 37 tapé', Math.abs(a37 - 37) < 1e-6, a37);
+    [a] = await vide(rect(0, 0, 400, 200));
+    await clic(200, 100); await outil('rotation'); await clic(0, 0); await taper('C'); await taper('90'); ok('rotation : option Copier', E().length === 2 && B(a) === '0,0,400,200');
+    // ortho depuis un point hors grille
+    await vide(); reglagesCAD.ortho = false; await outil('ligne'); await taper('13.7,21.3'); await bouger(503, 60, { maj: true }); await clic(503, 60, { maj: true }); await entree();
+    ok('ligne : Maj = horizontale exacte même hors grille', E()[0]?.a[1] === E()[0]?.b[1] && E()[0].b[0] > 400, JSON.stringify(E()[0]));
+    // arcs
+    const bal = (e) => r1((((e.a1 - e.a0 + 4 * Math.PI) % (2 * Math.PI)) * 180) / Math.PI);
+    await vide(); await outil('arccentre'); await clic(0, 0); await clic(300, 0); await bouger(200, 200); ok('arc par centre : angle affiché', mesure().startsWith('45°'), mesure()); await taper('120');
+    ok('arc par centre : 120° tapés', E()[0]?.type === 'arc' && bal(E()[0]) === 120 && r1(E()[0].r) === 300, JSON.stringify(E()[0]));
+    await vide(); await outil('arccentre'); await clic(0, 0); await clic(300, 0); await bouger(200, -200); await clic(0, -500); ok('arc par centre : sens horaire au clic, 90°', bal(E()[0]) === 90 && r1(E()[0].a1) === 0, JSON.stringify(E()[0]));
+    await vide(); await outil('arc'); await clic(0, 0); await clic(600, 0); await bouger(300, 200); await taper('180'); ok('arc départ-fin : 180° tapés', bal(E()[0]) === 180 && r1(E()[0].r) === 300 && r1(E()[0].c[1]) === 0, JSON.stringify(E()[0]));
+    await vide(); await outil('arc'); await clic(0, 0); await clic(600, 0); await bouger(300, 100); await taper('R500'); ok('arc départ-fin : R500 tapé', r1(E()[0].r) === 500, JSON.stringify(E()[0]));
+    await vide(); await outil('arc'); await clic(0, 0); await clic(600, 0); await clic(300, 300); ok('arc départ-fin : point au clic', r1(E()[0].r) === 300);
+    // décalage
+    const dec = async (e, n, p) => { const [x] = await vide(e); await outil('decaler'); await att(); await clic(...x._clic || [0, 0]); if (n) await taper(String(n)); await bouger(...p); const apercu = svg.querySelectorAll('path[stroke-dasharray]').length; await clic(...p); return [E()[1], apercu]; };
+    let [d, ap] = await dec({ ...rect(0, 0, 400, 200), _clic: [100, 0] }, 35, [700, 100]); ok('décalage : rectangle vers l’extérieur, 35 tapé, aperçu', d && B(d) === '-35,-35,435,235' && ap > 1, d && B(d));
+    [d] = await dec({ ...rect(0, 0, 400, 200), _clic: [100, 0] }, 0, [200, 100]); ok('décalage : vers l’intérieur, distance gardée', d && B(d) === '35,35,365,165', d && B(d));
+    [d] = await dec({ type: 'poly', ferme: true, pts: [[0, 0], [600, 0], [600, 400], [300, 400], [300, 200], [0, 200]], _clic: [100, 0] }, 20, [900, 100]); ok('décalage : polygone en L, angles vifs', d && B(d) === '-20,-20,620,420' && d.pts.length === 6, d && B(d) + ' ' + d.pts?.length);
+    [d] = await dec({ type: 'cercle', cx: 500, cy: 500, r: 200, _clic: [700, 500] }, 50, [500, 500]); ok('décalage : cercle vers l’intérieur', d?.r === 150, d?.r);
+    [d] = await dec({ type: 'ligne', a: [0, 0], b: [500, 0], _clic: [200, 0] }, 60, [200, 300]); ok('décalage : ligne', d && r1(d.a[1]) === 60 && r1(d.b[1]) === 60, JSON.stringify(d));
+    [d] = await dec({ type: 'poly', ferme: false, pts: [[0, 0], [500, 0], [500, 400]], _clic: [200, 0] }, 60, [200, 300]); ok('décalage : polyligne ouverte', d && JSON.stringify(d.pts.map((p) => p.map(r1))) === '[[0,60],[440,60],[440,400]]', JSON.stringify(d?.pts));
+    await vide({ type: 'arc', c: [0, 0], r: 1000, a0: 0.5, a1: 2.5 }); await outil('epaissir'); await att(); await clic(0, 1000); await taper('21'); await clic(0, 1300);
+    ok('épaissir : arc de 21 mm vers l’extérieur', E()[1]?.meta?.ep === 21 && Math.abs(E()[1].meta.developpe - 2021) <= 2, JSON.stringify(E()[1]?.meta && [E()[1].meta.ep, E()[1].meta.developpe]));
+    await vide(rect(0, 0, 400, 200)); await outil('epaissir'); await att(); await clic(100, 0); await clic(700, 100); ok('épaissir : forme fermée = cadre', E()[1]?.contours?.length === 2, E()[1]?.contours?.length);
+    // propositions de commandes
+    await vide(rect(0, 0, 400, 400), rect(200, 200, 400, 400));
+    inp.focus(); inp.value = 'curve boolé'; inp.dispatchEvent(new Event('input', { bubbles: true }));
+    ok('« curve boolé » propose CurveBoolean', $('.cad-propositions div.on')?.dataset.k === 'courbebool', [...document.querySelectorAll('.cad-propositions div')].map((x) => x.textContent).join(' / '));
+    if (q.get('testcad') === '2') return;
+    await entree(); await clic(100, 0); await clic(600, 500); await entree(); await att();
+    await clic(300, 300); await clic(100, 100); await entree();
+    ok('CurveBoolean : deux zones cliquées', E().length === 1 && B(E()[0]) === '0,0,400,400', E().map(B).join(' | '));
+    await vide(rect(0, 0, 400, 400), rect(200, 200, 400, 400)); await outil('union'); await clic(100, 0); await clic(600, 500); await entree(); await att();
+    ok('union sans présélection', E().length === 1 && B(E()[0]) === '0,0,600,600', E().map(B).join(' | '));
+    await vide(rect(0, 0, 400, 400), rect(200, 200, 400, 400)); await outil('difference'); await clic(100, 0); await clic(600, 500); await entree(); await att();
+    ok('différence : on garde la première', E().length === 1 && B(E()[0]) === '0,0,400,400' && E()[0].contours[0].length === 6);
+    // clic droit = Entrée
+    await vide(); await outil('ligne'); await clic(0, 0); await clic(300, 0); await bouger(400, 200); ev('pointerdown', 400, 200, { b: 2 }); ev('pointerup', 400, 200, { b: 2 }); await att();
+    ok('clic droit termine la ligne', E().length === 1 && !cad.attente);
+    // image finale : rotation en cours
+    [a] = await vide(rect(0, 0, 800, 400)); await clic(400, 200); await outil('rotation'); await clic(0, 0); await clic(1200, 0); await bouger(1000, 577);
+    console.log('TESTCAD ' + res.join(' | ')); $('#cad-invite').title = 'fini'; return;
   } catch (err) { res.push('ERREUR ' + err.message + ' ' + err.stack); }
   cad.sel = []; cad.zoomEtendu();
   console.log('TESTCAD ' + res.join(' | '));
   $('#cad-invite').textContent = res.filter((r) => r.startsWith('OK')).length + '/' + res.length + ' tests OK';
 }, 500);
+if (q.has('testfen')) setTimeout(async () => {
+  // Fenêtre de sélection dans la vue 3D de dessus, puis déplacement du groupe
+  changerOnglet('3d'); vue.setDisposition('4');
+  await new Promise((r) => setTimeout(r, 400));
+  const v = vue.vues.find((x) => x.type === 'dessus') || vue.vues[0], r = v.div.getBoundingClientRect(), res = [];
+  const pos = (id, dx) => { const { module: m, gen } = plat.modules.find((x) => x.module.id === id), b = boiteModule(m, gen); return [[b.x0, b.z0], [b.x1, b.z1]].map(([x, z]) => { const p = vue.groupes[id].parent.localToWorld(vue.groupes[id].position.clone().set(x, 0, z)).project(v.camera); return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]; }); };
+  const tirer = async (a, b, o = {}) => { const e = (t, p) => (document.elementFromPoint(...p) || v.div).dispatchEvent(new PointerEvent(t, { clientX: p[0], clientY: p[1], button: 0, pointerId: 1, bubbles: true, ...o })); e('pointermove', a); e('pointerdown', a); e('pointermove', b); if (o.arret) return; e('pointerup', b); await new Promise((r2) => setTimeout(r2, 60)); };
+  const ok = (n, c, d) => res.push(`${c ? 'OK ' : 'ECHEC '}${n} (${d})`);
+  try {
+    const p1 = pos('M1'), p3 = pos('M3'), tout = Object.keys(vue.groupes).map((i) => pos(i)).flat();
+    const x0 = Math.min(...tout.map((p) => p[0])) - 12, x1 = Math.max(...tout.map((p) => p[0])) + 12, y0 = Math.min(...tout.map((p) => p[1])) - 25, y1 = Math.max(...tout.map((p) => p[1])) + 25;
+    const milieu3 = (p3[0][0] + p3[1][0]) / 2, xm1 = (p1[0][0] + p1[1][0]) / 2;
+    await tirer([x0, y0], [milieu3, y1]); ok('3D dessus, vers la droite : M3 à moitié dedans est exclu', !idsSel().includes('M3') && idsSel().includes('M1'), idsSel().join());
+    await tirer([x1, y1], [milieu3, y0]); ok('3D dessus, vers la gauche : M3 touché', idsSel().join() === 'M3', idsSel().join());
+    await tirer([xm1, y0], [x0, y1], { shiftKey: true }); ok('3D : Maj ajoute', idsSel().join() === 'M3,M1', idsSel().join());
+    const av = projet.modules.map((m) => m.position[0]); axeVcb = 'x'; $('#vcb-val').value = '100'; $('#vcb-val').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    ok('3D : 100 tapés déplacent toute la sélection', projet.modules.every((m, i) => m.position[0] - av[i] === (['M1', 'M3'].includes(m.id) ? 100 : 0)), projet.modules.map((m, i) => m.position[0] - av[i]).join());
+  } catch (err) { res.push('ERREUR ' + err.stack); }
+  console.log('TESTCAD ' + res.join(' | '));
+}, 500);
+if (q.has('testsig')) {
+  // Signature de test : trait blanc sur fond noir, comme une photo
+  const c = Object.assign(document.createElement('canvas'), { width: 600, height: 600 }), x = c.getContext('2d');
+  x.fillRect(0, 0, 600, 600); x.strokeStyle = '#fff'; x.lineWidth = 16; x.beginPath(); x.moveTo(180, 450); x.bezierCurveTo(200, 80, 420, 80, 300, 500); x.stroke();
+  c.toBlob(async (b) => { signatureImage = await lireSignature(b); dessinerPlan(); });
+}
+if (q.has('nom')) optionsPlan.nomenclature = true;
 if (q.has('portee')) optionsPlan.portee = q.get('portee');
 if (q.has('format')) optionsPlan.format = q.get('format');
 if (q.has('orient')) optionsPlan.orientation = q.get('orient');

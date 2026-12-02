@@ -215,7 +215,7 @@ class Vue {
       for (const [x, o] of [[xa, xb], [xb, xa]]) s += extremite(x, y, Math.sign(o - x), 0, T);
       const court = Math.abs(xb - xa) < 7;
       const xt = court ? Math.max(xa, xb) + 4 : (xa + xb) / 2;
-      s += `<text x="${r2(xt)}" y="${r2(y - 0.9)}" class="tc${man}" text-anchor="middle">${val}</text>`;
+      s += `<text x="${r2(xt)}" y="${r2(y - 0.9 - (court && c.etage ? 2.7 : 0))}" class="tc${man}" text-anchor="middle">${val}</text>`;
     } else {
       const x = X(c.pos), ya = Y(c.a[1]), yb = Y(c.b[1]);
       for (const [y, u] of [[ya, c.a[0]], [yb, c.b[0]]]) {
@@ -225,8 +225,9 @@ class Vue {
       s += `<line x1="${r2(x)}" y1="${r2(Math.min(ya, yb) - 1.5)}" x2="${r2(x)}" y2="${r2(Math.max(ya, yb) + 1.5)}" class="cl${man}"/>`;
       for (const [y, o] of [[ya, yb], [yb, ya]]) s += extremite(x, y, 0, Math.sign(o - y), T);
       const court = Math.abs(yb - ya) < 7;
+      const dec = 0.9 + (court && c.etage ? 2.7 : 0); // cotes serrées : une sur deux décalée
       const yt = court ? Math.min(ya, yb) - 3 : (ya + yb) / 2;
-      s += `<text x="${r2(x - 0.9)}" y="${r2(yt)}" class="tc${man}" text-anchor="middle" transform="rotate(-90 ${r2(x - 0.9)} ${r2(yt)})">${val}</text>`;
+      s += `<text x="${r2(x - dec)}" y="${r2(yt)}" class="tc${man}" text-anchor="middle" transform="rotate(-90 ${r2(x - dec)} ${r2(yt)})">${val}</text>`;
     }
     return s;
   }
@@ -236,8 +237,8 @@ class Vue {
     const pos = { cote, ecart }; // résolu au dessin, quand l'échelle est connue
     for (let i = 0; i < vs.length - 1; i++) {
       if (vs[i + 1] - vs[i] < 0.5) continue;
-      if (sens === 'h') this.cotes.push({ a: [vs[i], attache ?? (cote === 'bas' ? this.ext.v0 : this.ext.v1)], b: [vs[i + 1], attache ?? (cote === 'bas' ? this.ext.v0 : this.ext.v1)], pos, sens });
-      else this.cotes.push({ a: [attache ?? (cote === 'gauche' ? this.ext.u0 : this.ext.u1), vs[i]], b: [attache ?? (cote === 'gauche' ? this.ext.u0 : this.ext.u1), vs[i + 1]], pos, sens });
+      if (sens === 'h') this.cotes.push({ a: [vs[i], attache ?? (cote === 'bas' ? this.ext.v0 : this.ext.v1)], b: [vs[i + 1], attache ?? (cote === 'bas' ? this.ext.v0 : this.ext.v1)], pos, sens, etage: i % 2 });
+      else this.cotes.push({ a: [attache ?? (cote === 'gauche' ? this.ext.u0 : this.ext.u1), vs[i]], b: [attache ?? (cote === 'gauche' ? this.ext.u0 : this.ext.u1), vs[i + 1]], pos, sens, etage: i % 2 });
     }
   }
 }
@@ -266,28 +267,23 @@ function symboleProjection(x, y) {
 }
 
 function cartouche(c, ca, x1, y1, echelle, format, feuille) {
-  const W = 180, Hc = 27, x0 = x1 - W, y0 = y1 - Hc;
+  const W = 180, Hc = 27, x0 = x1 - W, y0 = y1 - Hc, S = 24;
   let s = `<rect x="${x0}" y="${y0}" width="${W}" height="${Hc}" fill="#fff" class="cadre"/>`;
   const caseT = (x, y, w, h, lab, val, cls = 'val') => {
     s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" class="case"/><text x="${x + 1.2}" y="${y + 2.4}" class="lab">${lab}</text>`;
     s += `<text x="${x + 1.2}" y="${y + h - 1.8}" class="${cls}">${esc(val)}</text>`;
   };
-  s += `<rect x="${x0}" y="${y0}" width="50" height="9" class="case"/>`;
-  s += `<text x="${x0 + 2}" y="${y0 + 6.6}" class="signature">${esc(ca.signature ?? 'Maxence')}</text>`;
-  s += `<text x="${x0 + 49}" y="${y0 + 8}" class="lab" text-anchor="end">${esc(ca.societe)}</text>`;
-  caseT(x0 + 50, y0, 130, 9, 'TITRE', ca.designation, 'grand');
-  caseT(x0, y0 + 9, 45, 9, 'PROJET', ca.projet);
-  caseT(x0 + 45, y0 + 9, 40, 9, 'CLIENT', ca.client || '—');
-  caseT(x0 + 85, y0 + 9, 45, 9, 'N° DE DOCUMENT', ca.numero);
-  caseT(x0 + 130, y0 + 9, 20, 9, 'INDICE', ca.indice);
-  caseT(x0 + 150, y0 + 9, 30, 9, 'FEUILLE', feuille);
-  caseT(x0, y0 + 18, 30, 9, 'DESSINÉ', ca.dessine);
-  caseT(x0 + 30, y0 + 18, 30, 9, 'VÉRIFIÉ', ca.verifie || '—');
-  caseT(x0 + 60, y0 + 18, 30, 9, 'DATE', ca.date);
-  caseT(x0 + 90, y0 + 18, 25, 9, 'ÉCHELLE', echelle);
-  caseT(x0 + 115, y0 + 18, 17, 9, 'FORMAT', format);
-  s += `<rect x="${x0 + 132}" y="${y0 + 18}" width="48" height="9" class="case"/><text x="${x0 + 133.2}" y="${y0 + 20.4}" class="lab">PROJECTION · COTES EN mm</text>`;
-  s += symboleProjection(x0 + 140, y0 + 20.8);
+  const rang = (y, cases) => { let x = x0 + S; for (const [w, lab, val, cls] of cases) { caseT(x, y, w, 9, lab, val, cls); x += w; } };
+  // la signature occupe toute la hauteur du cartouche
+  s += `<rect x="${x0}" y="${y0}" width="${S}" height="${Hc}" class="case"/>`;
+  s += ca.signatureImage
+    ? `<image href="${ca.signatureImage}" x="${x0 + 1.5}" y="${y0 + 1.5}" width="${S - 3}" height="${Hc - 3}" preserveAspectRatio="xMidYMid meet"/>`
+    : `<text x="${x0 + S / 2}" y="${y0 + 15.5}" class="signature" text-anchor="middle">${esc(ca.signature ?? 'Maxence')}</text>`;
+  rang(y0, [[112, 'TITRE', ca.designation, 'grand'], [44, 'ÉTABLISSEMENT', ca.societe]]);
+  rang(y0 + 9, [[40, 'PROJET', ca.projet], [36, 'CLIENT', ca.client || '—'], [36, 'N° DE DOCUMENT', ca.numero], [18, 'INDICE', ca.indice], [26, 'FEUILLE', feuille]]);
+  rang(y0 + 18, [[25, 'DESSINÉ', ca.dessine], [25, 'VÉRIFIÉ', ca.verifie || '—'], [24, 'DATE', ca.date], [20, 'ÉCHELLE', echelle], [25, 'FORMAT', format]]);
+  s += `<rect x="${x0 + S + 119}" y="${y0 + 18}" width="37" height="9" class="case"/><text x="${x0 + S + 120.2}" y="${y0 + 20.4}" class="lab">PROJECTION · COTES EN mm</text>`;
+  s += symboleProjection(x0 + S + 130, y0 + 20.8);
   return { s, haut: y0, gauche: x0, largeur: W };
 }
 
@@ -323,21 +319,86 @@ function legende(cles, xg, yb, W) {
   return { s, haut: y0 - 1 };
 }
 
-// Rangement des vues en lignes, en évitant le bloc cartouche + nomenclature (angle inférieur droit).
+// Rangement des vues : on essaie tous les ordres et on garde celui où les vues se correspondent (projection européenne)
+// et occupent le mieux la feuille, sans jamais passer sur le bloc cartouche + nomenclature + légende.
+const GAP = 5;
+const chevauche = (a, b, g = 0) => a.x < b.x + b.w + g - 1e-6 && b.x < a.x + a.w + g - 1e-6 && a.y < b.y + b.h + g - 1e-6 && b.y < a.y + a.h + g - 1e-6;
+function permutations(l) { return l.length < 2 ? [l] : l.flatMap((x, i) => permutations([...l.slice(0, i), ...l.slice(i + 1)]).map((r) => [x, ...r])); }
 function ranger(vues, zone, bloc, k) {
-  const gap = 6;
-  let x = zone.x0 + 4, y = zone.y0 + 4, hLigne = 0;
-  const places = [];
-  for (const v of vues) {
-    const w = v.largeur * (v.k || k) + v.marges.g + v.marges.d;
-    const h = v.hauteur * (v.k || k) + v.marges.h + v.marges.b;
-    const limite = (yy, hh) => (yy + hh > bloc.y0 - 2 ? bloc.x0 - gap : zone.x1 - 4);
-    if (x + w > limite(y, h) && x > zone.x0 + 4) { x = zone.x0 + 4; y += hLigne + gap; hLigne = 0; }
-    if (x + w > limite(y, h) || y + h > zone.y1 - 4) return null;
-    places.push({ v, x, y, w, h });
-    x += w + gap; hLigne = Math.max(hLigne, h);
+  const X0 = zone.x0 + 4, Y0 = zone.y0 + 3, X1 = zone.x1 - 4, Y1 = zone.y1 - 4;
+  const obstacle = { x: bloc.x0, y: bloc.y0, w: 1e4, h: 1e4 };
+  const tailles = vues.map((v) => ({ v, w: v.largeur * (v.k || k) + v.marges.g + v.marges.d, h: v.hauteur * (v.k || k) + v.marges.h + v.marges.b }));
+  if (tailles.some((b) => b.w > X1 - X0 || b.h > Y1 - Y0)) return null;
+  if (tailles.reduce((s, b) => s + b.w * b.h, 0) > (X1 - X0) * (Y1 - Y0) - (X1 - bloc.x0) * Math.max(0, Y1 - bloc.y0)) return null;
+  let meilleur = null, note = -Infinity;
+  const ordres = tailles.length > 6 ? [tailles] : permutations(tailles.slice(1)).map((r) => [tailles[0], ...r]);
+  for (const ordre of ordres) for (const parColonne of [false, true]) {
+    const places = [];
+    for (const b of ordre) {
+      const xs = [X0, ...places.map((p) => p.x + p.w + GAP), ...places.map((p) => p.x)], ys = [Y0, ...places.map((p) => p.y + p.h + GAP), ...places.map((p) => p.y)];
+      let ici = null;
+      for (const x of xs) for (const y of ys) {
+        const c = { ...b, x, y };
+        if (x + b.w > X1 + 1e-6 || y + b.h > Y1 + 1e-6 || chevauche(c, obstacle, 2) || places.some((p) => chevauche(c, p, GAP))) continue;
+        const d = parColonne ? x * 1e4 + y : y * 1e4 + x;
+        if (!ici || d < ici.d) ici = { ...c, d };
+      }
+      if (!ici) break;
+      places.push(ici);
+    }
+    if (places.length < ordre.length) continue;
+    const de = (id) => places.find((p) => p.v.id === id), f = de('face');
+    let n = 0;
+    for (const id of ['gauche', 'coupeA']) if (de(id) && f && de(id).y === f.y && de(id).x > f.x) n += 10;
+    for (const id of ['dessus', 'coupeB']) if (de(id) && f && de(id).x === f.x && de(id).y > f.y) n += 10;
+    n -= Math.max(...places.map((p) => p.x + p.w)) / 100;
+    if (n > note) { note = n; meilleur = places; }
   }
-  return places;
+  return meilleur;
+}
+// Plus grand rectangle libre, au format de l'image, pour la perspective
+function placeImage(places, zone, bloc, ratio, maxW) {
+  const X0 = zone.x0 + 4, Y0 = zone.y0 + 3, X1 = zone.x1 - 4, Y1 = zone.y1 - 4, titre = 6;
+  const obs = [...places, { x: bloc.x0, y: bloc.y0, w: 1e4, h: 1e4 }];
+  const xs = [X0, ...places.map((p) => p.x + p.w + GAP)], ys = [Y0, ...places.map((p) => p.y + p.h + GAP)];
+  const xe = [X1, bloc.x0 - GAP, ...places.map((p) => p.x - GAP)], ye = [Y1, bloc.y0 - GAP, ...places.map((p) => p.y - GAP)];
+  let m = null;
+  for (const x of xs) for (const y of ys) for (const xf of xe) for (const yf of ye) {
+    const w = Math.min(xf - x, (yf - y - titre) * ratio, maxW);
+    if (w < 40 || (m && w <= m.w + 1e-6)) continue;
+    const c = { x, y, w, h: w / ratio + titre };
+    if (!obs.some((o) => chevauche(c, o))) m = c;
+  }
+  return m;
+}
+// Répartit le blanc restant entre les vues ; celles qui sont alignées restent alignées
+function aerer(places, zone, bloc) {
+  const axe = (p, t, p2, t2, debut, fin, limiteBloc, hors) => {
+    const groupes = [...new Set(places.map((q) => q[p]))].sort((a, b) => a - b).map((v) => ({ v, l: places.filter((q) => q[p] === v), av: [], ap: [] }));
+    for (const A of groupes) for (const B of groupes) {
+      if (A === B) continue;
+      let ec = null;
+      for (const a of A.l) for (const b of B.l) if (a[p] + a[t] <= b[p] + 1e-6 && (p === 'x' || a[p2] < b[p2] + b[t2] && b[p2] < a[p2] + a[t2])) ec = Math.max(ec ?? 0, a[t] + GAP);
+      if (ec !== null) { B.av.push([A, ec]); A.ap.push([B, ec]); }
+    }
+    for (const g of groupes) { g.bas = Math.max(debut, ...g.av.map(([a, e]) => a.bas + e)); g.rang = Math.max(0, ...g.av.map(([a]) => a.rang + 1)); }
+    for (const g of [...groupes].reverse()) {
+      g.haut = Math.min(...g.l.map((q) => (hors(q) ? fin : Math.min(fin, limiteBloc)) - q[t]), ...g.ap.map(([b, e]) => b.haut - e));
+      g.reste = Math.max(0, ...g.ap.map(([b]) => b.reste + 1));
+    }
+    const pos = new Map();
+    for (const g of groupes) for (const q of g.l) pos.set(q, g.bas + Math.max(0, g.haut - g.bas) * ((g.rang + 1) / (g.rang + g.reste + 2)));
+    return pos;
+  };
+  // une vue est soit au-dessus du bloc, soit à sa gauche : elle garde ce côté
+  const dessus = new Map(places.map((q) => [q, q.x + q.w > bloc.x0 - 2]));
+  const px = axe('x', 'w', 'y', 'h', zone.x0 + 4, zone.x1 - 4, bloc.x0 - GAP, (q) => dessus.get(q));
+  // les écarts verticaux se calculent avec les nouvelles positions horizontales
+  const py = axe('y', 'h', 'x', 'w', zone.y0 + 3, zone.y1 - 4, bloc.y0 - 3, (q) => !dessus.get(q));
+  const avant = places.map((q) => [q, q.x, q.y]);
+  for (const q of places) { q.x = px.get(q); q.y = py.get(q); }
+  const libre = { x: bloc.x0, y: bloc.y0, w: 1e4, h: 1e4 };
+  if (places.some((a, i) => chevauche(a, libre) || places.some((b, j) => j > i && chevauche(a, b)))) for (const [q, x, y] of avant) { q.x = x; q.y = y; }
 }
 
 // ---------- Feuilles
@@ -371,19 +432,31 @@ export function genererFeuille({ plat, lignes, cartouche: ca, options }) {
   const leg = legende(clesHach, cart.gauche, nom.haut - 1, W);
   const bloc = { x0: cart.gauche, y0: leg.haut };
 
-  // Échelle : la plus grande échelle normalisée qui permet de tout ranger
-  const principales = vues.filter((v) => !v.fixe);
-  let den = options.echelle || 0, places = null;
-  boucle: for (const d of den ? [den] : ECHELLES) {
+  // Échelle : la plus grande échelle normalisée qui permet de tout ranger (celle demandée, si elle tient)
+  const dessins = vues.filter((v) => !v.image), image = vues.find((v) => v.image);
+  let den = 0, places = null;
+  boucle: for (const d of ECHELLES.filter((e) => e >= (options.echelle || 0))) {
     // les détails gardent leur propre échelle : on essaie 1:2 puis 1:5 puis 1:10
     for (const kd of [1 / 2, 1 / 5, 1 / 10]) {
-      for (const v of vues) if (v.fixe) v.k = v.fixe(kd);
-      places = ranger(vues, zone, bloc, 1 / d);
+      for (const v of dessins) if (v.fixe) v.k = v.fixe(kd);
+      places = ranger(dessins, zone, bloc, 1 / d);
       if (places) { den = d; break boucle; }
-      if (!vues.some((v) => v.fixe)) break;
+      if (!dessins.some((v) => v.fixe)) break;
     }
   }
-  if (!places) { den = den || 100; for (const v of vues) if (v.fixe) v.k = v.fixe(1 / den); places = ranger(vues, zone, { x0: zone.x1, y0: zone.y1 }, 1 / den) || []; }
+  if (!places) { den = options.echelle || 100; places = []; }
+  if (image) {
+    const ou = placeImage(places, zone, bloc, image.ratio, Math.min(170, 150 * image.ratio));
+    if (ou) places.push({ v: image, ...ou });
+  }
+  aerer(places, zone, bloc);
+  // la perspective n'a pas d'alignement à tenir : on la centre dans la hauteur libre
+  const im = places.find((p) => p.v.image);
+  if (im) {
+    const autres = [...places.filter((p) => p !== im), { x: bloc.x0, y: bloc.y0, w: 1e4, h: 1e4 }].filter((o) => o.x < im.x + im.w && im.x < o.x + o.w);
+    const y0 = Math.max(zone.y0 + 3, ...autres.filter((o) => o.y < im.y).map((o) => o.y + o.h + GAP)), y1 = Math.min(zone.y1 - 4, ...autres.filter((o) => o.y > im.y).map((o) => o.y - GAP));
+    im.y = Math.max(y0, (y0 + y1 - im.h) / 2);
+  }
   const k = 1 / den;
 
   let corps = '';
@@ -391,7 +464,7 @@ export function genererFeuille({ plat, lignes, cartouche: ca, options }) {
   for (const p of places) {
     const v = p.v, kv = v.k || k;
     if (v.image) {
-      corps += `<image href="${v.image}" x="${p.x}" y="${p.y + v.marges.h}" width="${p.w}" height="${p.h - v.marges.h}" preserveAspectRatio="xMidYMid meet"/>`;
+      corps += `<image href="${v.image}" x="${r2(p.x)}" y="${r2(p.y + 6)}" width="${r2(p.w)}" height="${r2(p.h - 6)}" preserveAspectRatio="xMidYMid meet"/>`;
       corps += `<text x="${p.x}" y="${p.y + 3.5}" class="titre">${v.titre}</text>`;
       continue;
     }
@@ -417,14 +490,15 @@ export function genererFeuille({ plat, lignes, cartouche: ca, options }) {
   const cartF = cartouche(null, caF, zone.x1, zone.y1, `1:${den}`, format, options.feuille || '1/1');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L} ${H}" width="${L}mm" height="${H}mm" font-family="Arial, Helvetica, sans-serif">
 ${styleFeuille()}${DEFS}${sCadre}${corps}${leg.s}${nom.s}${cartF.s}</svg>`;
-  return { svg, vues: meta, L, H, echelle: den };
+  const boites = places.map((p) => ({ id: p.v.id, x: p.x, y: p.y, w: p.w, h: p.h }));
+  return { svg, vues: meta, L, H, echelle: den, boites, bloc, zone };
 }
 
 // ---------- Implantation : face, gauche, dessus, perspective
 function vuesImplantation(plat, filtre, options) {
   const bs = boitesModele(plat, (p) => filtre(p) && (options.facades !== false || p.categorie !== 'facade'));
   if (!bs.length) return [];
-  const marges = { g: 16, d: 16, h: 7, b: 20 };
+  const marges = { g: 16, d: 16, h: 12, b: 20 };
   const face = new Vue({ id: 'face', titre: 'ÉLÉVATION', axes: 'face', boites: bs, sol: true });
   const xs = [], xsH = [];
   for (const { module: m } of plat.modules) {
@@ -439,7 +513,7 @@ function vuesImplantation(plat, filtre, options) {
   for (const { module: m, gen } of plat.modules) if (filtre({ moduleId: m.id, id: '' })) ys.push(m.position[1], m.position[1] + gen.encombrement.hauteur);
   face.chaine(ys, 'v', 'droite', 7);
   face.chaine([0, face.ext.v1], 'v', 'gauche', 7);
-  face.marges = { ...marges, h: xsH.length ? 14 : 7 };
+  face.marges = { ...marges, h: 15 };
 
   const dessus = new Vue({ id: 'dessus', titre: 'VUE DE DESSUS', axes: 'dessus', boites: bs });
   dessus.murVisible = true;
@@ -463,10 +537,10 @@ function vuesImplantation(plat, filtre, options) {
   gauche.ext.u0 = Math.min(gauche.ext.u0, 0) - 45;
   gauche.chaine([0, gauche.ext.u1], 'h', 'bas', 7);
   gauche.chaine([0, gauche.ext.v1], 'v', 'droite', 7);
-  gauche.marges = { ...marges };
+  gauche.marges = { ...marges, h: 15 }; // même hauteur que l'élévation : les deux sols sont sur la même ligne
 
   const vues = [face, gauche, dessus];
-  if (options.image) vues.push({ id: 'persp', titre: 'PERSPECTIVE', image: options.image, largeur: 0, hauteur: 0, k: 1, marges: { g: 0, d: 110, h: 6, b: 60 }, items: [] });
+  if (options.image) vues.push({ id: 'persp', titre: 'PERSPECTIVE', image: options.image.url, ratio: options.image.ratio, items: [] });
   return vues;
 }
 
@@ -475,7 +549,7 @@ function vuesFabrication(plat, mp, filtre, options) {
   const m = mp.module, gen = mp.gen, p = m.params;
   const [ox, oy, oz] = m.position;
   const e = p.ep, W = p.largeur, H = p.hauteur, P = p.profondeur, y0 = gen.encombrement.y0;
-  const marges = { g: 18, d: 18, h: 9, b: 20 };
+  const marges = { g: 18, d: 18, h: 14, b: 20 };
   const repereDe = {};
   plat.lignesFiche?.forEach((l) => l.ids.forEach((id) => (repereDe[id] = l.repere.split('-')[1])));
 
@@ -602,12 +676,13 @@ function vuesFabrication(plat, mp, filtre, options) {
     det.fixe = (kd) => kd;
     const zP0 = zAvC + 2, zP1 = zAvC + 2 + (p.epPorte || 21);
     det.cotes.push({ a: [sgn * zAvC, cv - 30], b: [sgn * zP0, cv - 30], pos: cv - 46, sens: 'h' });
-    det.cotes.push({ a: [sgn * zP0, cv - 30], b: [sgn * zP1, cv - 30], pos: cv - 46, sens: 'h' });
+    det.cotes.push({ a: [sgn * zP0, cv - 30], b: [sgn * zP1, cv - 30], pos: cv - 46, sens: 'h', etage: 1 });
     det.cotes.push({ a: [sgn * zAvC, cv + 30], b: [sgn * (zAvC - 37), cv + 30], pos: cv + 44, sens: 'h' });
     det.marges = { g: 6, d: 6, h: 8, b: 6 };
     // repère du détail sur la coupe A-A
     coupeA.extra.push((v) => `<circle cx="${r2(v.X(cu))}" cy="${r2(v.Y(cv))}" r="${r2(R * v.k)}" class="detail" stroke-dasharray="1.5 .8"/><text x="${r2(v.X(cu) + R * v.k * 0.75)}" y="${r2(v.Y(cv) - R * v.k * 0.75)}" class="lettre">C</text>`);
     vues.push(det);
   }
+  if (options.image) vues.push({ id: 'persp', titre: 'PERSPECTIVE', image: options.image.url, ratio: options.image.ratio, items: [] });
   return vues;
 }

@@ -56,7 +56,7 @@ preparerProjet();
 const matsChoisissables = () => Object.entries(MATERIAUX).filter(([, v]) => !v.feuille);
 let sel = { moduleId: projet.modules[0]?.id || null, pieceId: null };
 let plat, lignes, quinc, boite, onglet = '3d';
-const optionsPlan = { portee: 'projet', format: 'A3', orientation: 'paysage', facades: true, echelle: 0, nomenclature: true };
+const optionsPlan = { portee: 'projet', format: 'A3', orientation: 'paysage', facades: true, echelle: 0, nomenclature: false };
 
 const vue = new Visionneuse($('#canvas-3d'));
 const sauver = () => { try { localStorage.setItem(CLE, JSON.stringify(projet)); } catch {} };
@@ -103,6 +103,15 @@ function afficherInspecteur() {
   const box = $('#inspecteur');
   box.innerHTML = '';
   const m = moduleSel();
+  if (sel.multi) {
+    const c = document.createElement('div');
+    c.className = 'carte';
+    c.innerHTML = `<div class="carte-titre"><b>${sel.multi.length} meubles sélectionnés</b></div><div class="ligne-btn"><button class="btn-mini" data-a="dup">⧉ Dupliquer</button><button class="btn-mini danger" data-a="del">✕ Supprimer</button></div>
+      <div class="note" style="margin-top:8px">✥ Déplacer et les distances tapées au clavier s’appliquent à toute la sélection.</div>`;
+    c.querySelector('[data-a=dup]').onclick = dupliquerSel;
+    c.querySelector('[data-a=del]').onclick = supprimerSel;
+    box.appendChild(c);
+  }
   if (m && sel.pieceId) {
     const pan = genererModule(m).panneaux.find((p) => p.id === sel.pieceId);
     if (pan) box.appendChild(cartePiece(m, pan));
@@ -283,7 +292,32 @@ $('#sel-aligner').onchange = (e) => {
 function finAligner() { modeAligner = null; $('#aide').classList.remove('alerte'); $('#aide').textContent = AIDE; }
 const AIDE = $('#aide').textContent;
 
-vue.onSelection = (s) => {
+// ---------- Sélection multiple : fenêtre à la souris, ou Maj / Ctrl + clic
+const idsSel = () => (sel.multi?.length ? sel.multi : sel.moduleId ? [sel.moduleId] : []);
+const choisirPlusieurs = (ids) => choisir({ moduleId: ids[0] || null, pieceId: null, multi: ids.length > 1 ? ids : undefined });
+vue.onFenetre = (ids, e) => {
+  if (modeAligner) return;
+  const avant = idsSel();
+  choisirPlusieurs(e.ctrlKey ? avant.filter((x) => !ids.includes(x)) : e.shiftKey ? [...new Set([...avant, ...ids])] : ids);
+};
+function dupliquerSel() {
+  const ids = idsSel();
+  if (ids.length < 2) { const n = dupliquer(projet, ids[0]); return choisir({ moduleId: n.id, pieceId: null }); }
+  const bs = plat.modules.filter(({ module }) => ids.includes(module.id)).map(({ module, gen }) => boiteModule(module, gen));
+  const pas = Math.max(...bs.map((b) => b.x1)) - Math.min(...bs.map((b) => b.x0));
+  choisirPlusieurs(ids.map((id) => {
+    const o = projet.modules.find((m) => m.id === id), n = dupliquer(projet, id);
+    n.position = [o.position[0] + pas, o.position[1], o.position[2]];
+    return n.id;
+  }));
+}
+function supprimerSel() {
+  const ids = idsSel();
+  if (!ids.length || !confirm(ids.length > 1 ? `Supprimer ${ids.length} meubles ?` : `Supprimer ${ids[0]} ?`)) return;
+  ids.forEach((id) => supprimer(projet, id));
+  choisir({ moduleId: null, pieceId: null });
+}
+vue.onSelection = (s, e) => {
   if (modeAligner) {
     if (s.moduleId && s.moduleId !== sel.moduleId) {
       const m = moduleSel(), ref = projet.modules.find((x) => x.id === s.moduleId);
@@ -292,6 +326,10 @@ vue.onSelection = (s) => {
       recalculer(true);
     }
     return;
+  }
+  if (s.moduleId && (e?.shiftKey || e?.ctrlKey)) {
+    const ids = idsSel();
+    return choisirPlusieurs(ids.includes(s.moduleId) ? ids.filter((x) => x !== s.moduleId) : e.ctrlKey && !e.shiftKey ? ids : [...ids, s.moduleId]);
   }
   if (s.moduleId || !vue.modeDeplacement) choisir(s);
 };
@@ -377,13 +415,17 @@ $('#vcb-val').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     const d = parseFloat(e.target.value.replace(',', '.'));
     if (isNaN(d) || !sel.moduleId) return;
-    let m = moduleSel();
-    if (e.ctrlKey) { m = dupliquer(projet, m.id); m.position = [...moduleSel().position]; sel.moduleId = m.id; }
-    if (axeVcb === 'r') m.rotation = ((((m.rotation || 0) + d) % 360) + 360) % 360;
-    else m.position[{ x: 0, y: 1, z: 2 }[axeVcb]] += d;
-    if (m.position[1] < 0) m.position[1] = 0;
+    let ids = idsSel();
+    // Ctrl + Entrée : déplace une copie
+    if (e.ctrlKey) ids = ids.map((id) => { const p = [...projet.modules.find((m) => m.id === id).position], n = dupliquer(projet, id); n.position = p; return n.id; });
+    const ms = projet.modules.filter((m) => ids.includes(m.id));
+    const dy = axeVcb === 'y' ? Math.max(d, -Math.min(...ms.map((m) => m.position[1]))) : 0;
+    for (const m of ms) {
+      if (axeVcb === 'r') m.rotation = ((((m.rotation || 0) + d) % 360) + 360) % 360;
+      else m.position[{ x: 0, y: 1, z: 2 }[axeVcb]] += axeVcb === 'y' ? dy : d;
+    }
     e.target.value = ''; e.target.blur();
-    choisir({ moduleId: m.id, pieceId: null });
+    choisirPlusieurs(ids);
   }
 });
 document.addEventListener('keydown', (e) => {
@@ -407,8 +449,12 @@ vue.onVue = majDispo;
 vue.onDeplacement = (id, pos, fin) => {
   const m = projet.modules.find((x) => x.id === id);
   if (!m) return null;
-  const p = aimanter(projet, id, pos);
-  p[1] = Math.max(0, p[1]);
+  const suite = projet.modules.filter((x) => sel.multi?.includes(x.id) && x.id !== id);
+  // le groupe s'aimante aux autres meubles, pas à lui-même
+  const p = aimanter(suite.length ? { ...projet, modules: projet.modules.filter((x) => !suite.includes(x)) } : projet, id, pos);
+  p[1] = Math.max(0, p[1], ...suite.map((x) => m.position[1] - x.position[1]));
+  const delta = p.map((v, i) => v - m.position[i]);
+  for (const x of suite) { x.position = x.position.map((v, i) => v + delta[i]); vue.groupes[x.id]?.position.set(...x.position); }
   m.position = p;
   document.querySelectorAll('[data-pos]').forEach((inp) => (inp.value = p[+inp.dataset.pos]));
   if (fin) recalculer(false);
@@ -541,13 +587,51 @@ document.addEventListener('keydown', (e) => {
     else if (outil) choisirOutil(null);
     else choisir({ moduleId: null, pieceId: null });
   }
-  if (e.key.toLowerCase() === 'd' && e.ctrlKey && sel.moduleId) { e.preventDefault(); const n = dupliquer(projet, sel.moduleId); choisir({ moduleId: n.id, pieceId: null }); }
+  if (e.key.toLowerCase() === 'd' && e.ctrlKey && sel.moduleId) { e.preventDefault(); dupliquerSel(); }
+  if (e.key === 'Delete' && onglet === '3d' && sel.moduleId) supprimerSel();
   if (e.key.toLowerCase() === 'g' && !e.ctrlKey && onglet === '3d') $('#btn-deplacer').click();
   if (e.key.toLowerCase() === 't' && !e.ctrlKey && onglet === '3d') $('#btn-tourner').click();
 });
 
 // ---------- Plans
-let imagePlan = null, feuilleCourante = null;
+const CLE_SIGNATURE = 'atelier-signature';
+let signatureImage = null;
+try { signatureImage = localStorage.getItem(CLE_SIGNATURE); } catch {}
+function changerSignature(url) {
+  signatureImage = url || null;
+  try { if (url) localStorage.setItem(CLE_SIGNATURE, url); else localStorage.removeItem(CLE_SIGNATURE); } catch {}
+}
+// Image de signature (fond noir, blanc ou transparent) → trait noir sur fond transparent, recadré au plus juste
+async function lireSignature(fichier) {
+  const img = await createImageBitmap(fichier);
+  const k = Math.min(1, 900 / Math.max(img.width, img.height)), w = Math.round(img.width * k), h = Math.round(img.height * k);
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(img, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h), p = d.data;
+  const lum = (i) => (p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11) / 255;
+  const coins = [0, (w - 1) * 4, (h - 1) * w * 4, (h * w - 1) * 4];
+  const transparent = coins.some((i) => p[i + 3] < 128), sombre = coins.reduce((s, i) => s + lum(i), 0) / 4 < 0.5;
+  const b = { x0: w, y0: h, x1: -1, y1: -1 };
+  for (let i = 0; i < p.length; i += 4) {
+    let a = transparent ? p[i + 3] / 255 : sombre ? lum(i) : 1 - lum(i);
+    a = Math.max(0, Math.min(1, (a - 0.15) / 0.7));
+    p[i] = p[i + 1] = p[i + 2] = 20; p[i + 3] = Math.round(a * 255);
+    if (a > 0.3) { const px = (i / 4) % w, py = Math.floor(i / 4 / w); b.x0 = Math.min(b.x0, px); b.x1 = Math.max(b.x1, px); b.y0 = Math.min(b.y0, py); b.y1 = Math.max(b.y1, py); }
+  }
+  if (b.x1 < 0) throw new Error('aucun trait trouvé dans cette image');
+  x.putImageData(d, 0, 0);
+  const r = Object.assign(document.createElement('canvas'), { width: b.x1 - b.x0 + 1, height: b.y1 - b.y0 + 1 });
+  r.getContext('2d').drawImage(c, -b.x0, -b.y0);
+  return r.toDataURL('image/png');
+}
+let imagePlan = null, imagePerso = false, feuilleCourante = null;
+const imagesModules = new Map();
+function imagePour(portee) {
+  if (portee === 'projet' && imagePerso) return { url: imagePlan, ratio: 14 / 9 };
+  const cle = portee + JSON.stringify(portee === 'projet' ? projet.modules : projet.modules.find((m) => m.id === portee)) + [...vue.masques] + [...vue.modulesCaches] + [...vue.matsCaches] + vue.mode + vue.eclate;
+  if (!imagesModules.has(cle)) { if (imagesModules.size > 40) imagesModules.clear(); imagesModules.set(cle, vue.captureCadree(portee === 'projet' ? null : [portee])); }
+  return imagesModules.get(cle);
+}
 const zoom = { z: 1, x: 20, y: 20 };
 let outil = null, clicsCote = [];
 const cleFeuille = () => optionsPlan.portee;
@@ -563,10 +647,13 @@ function panneauPlans() {
       <div class="champ"><label>Échelle</label><select id="pl-echelle"><option value="0">Automatique</option>${[2, 5, 10, 15, 20, 25, 50].map((e) => `<option value="${e}" ${optionsPlan.echelle === e ? 'selected' : ''}>1:${e}</option>`).join('')}</select></div>
       <label class="champ-case"><input type="checkbox" id="pl-nom" ${optionsPlan.nomenclature ? 'checked' : ''}> Nomenclature</label>
       <label class="champ-case"><input type="checkbox" id="pl-facades" ${optionsPlan.facades ? 'checked' : ''}> Façades (implantation)</label>
-      <div class="ligne-btn"><button class="btn-mini" id="pl-photo">📷 Reprendre la perspective</button></div>
+      <label class="champ-case"><input type="checkbox" id="pl-persp" ${optionsPlan.perspective !== false ? 'checked' : ''}> Perspective</label>
+      <div class="ligne-btn"><button class="btn-mini" id="pl-photo" title="Implantation : remplace la perspective cadrée automatiquement par l’angle actuel de la vue 3D">📷 Perspective depuis la vue 3D</button></div>
       <div class="note" style="margin-top:6px">La feuille « Fabrication » d’un meuble donne la vue de face sans façade avec repères, les coupes A-A et B-B hachurées, la porte vue de l’intérieur avec ses usinages et un détail agrandi de la charnière. Les pièces masquées dans la 3D disparaissent aussi des plans.</div>
     </div>
-    <div class="carte"><h2>Cartouche</h2>${champs.map(([k, l]) => `<div class="champ"><label>${l}</label><input type="text" data-cart="${k}" value="${(c[k] || '').replace(/"/g, '&quot;')}"></div>`).join('')}</div>
+    <div class="carte"><h2>Cartouche</h2>
+      <div class="ligne-btn" style="margin-bottom:8px"><button class="btn-mini" id="pl-sig">✎ ${signatureImage ? 'Changer ma signature' : 'Ajouter ma signature (image)'}</button>${signatureImage ? '<button class="btn-mini danger" id="pl-sig-x">✕ Retirer</button>' : ''}<input type="file" id="pl-sig-f" accept="image/*" hidden></div>
+      ${champs.map(([k, l]) => `<div class="champ"><label>${l}</label><input type="text" data-cart="${k}" value="${(c[k] || '').replace(/"/g, '&quot;')}"></div>`).join('')}</div>
     <div class="ligne-btn">
       <button class="btn btn-plein" id="pl-imprimer">Imprimer / PDF</button>
       <button class="btn" id="pl-dossier" title="Implantation + une feuille de fabrication par meuble">Imprimer le dossier complet</button>
@@ -580,7 +667,14 @@ function panneauPlans() {
   $('#pl-echelle').onchange = (e) => { optionsPlan.echelle = +e.target.value; dessinerPlan(); };
   $('#pl-nom').onchange = (e) => { optionsPlan.nomenclature = e.target.checked; dessinerPlan(); };
   $('#pl-facades').onchange = (e) => { optionsPlan.facades = e.target.checked; dessinerPlan(); };
-  $('#pl-photo').onclick = () => { imagePlan = vue.capture(1400, 900); dessinerPlan(); };
+  $('#pl-photo').onclick = () => { imagePlan = vue.capture(1400, 900); imagePerso = true; dessinerPlan(); };
+  $('#pl-persp').onchange = (e) => { optionsPlan.perspective = e.target.checked; dessinerPlan(); };
+  $('#pl-sig').onclick = () => $('#pl-sig-f').click();
+  $('#pl-sig-f').onchange = async (e) => {
+    try { changerSignature(await lireSignature(e.target.files[0])); } catch (err) { alert('Signature illisible : ' + err.message); }
+    panneauPlans(); dessinerPlan();
+  };
+  if ($('#pl-sig-x')) $('#pl-sig-x').onclick = () => { changerSignature(null); panneauPlans(); dessinerPlan(); };
   document.querySelectorAll('[data-cart]').forEach((i) => (i.oninput = () => { projet.cartouche[i.dataset.cart] = i.value; sauver(); dessinerPlan(); }));
   $('#pl-imprimer').onclick = () => imprimer([optionsPlan.portee]);
   $('#pl-dossier').onclick = () => imprimer(['projet', ...projet.modules.map((m) => m.id)]);
@@ -596,9 +690,9 @@ function feuillePour(portee, numero) {
     platF = aplatir(copie); platF.lignesFiche = lignes;
   }
   return genererFeuille({
-    plat: platF, lignes, cartouche: projet.cartouche,
+    plat: platF, lignes, cartouche: { ...projet.cartouche, signatureImage },
     options: {
-      ...optionsPlan, moduleId: portee === 'projet' ? null : portee, image: portee === 'projet' ? imagePlan : null,
+      ...optionsPlan, moduleId: portee === 'projet' ? null : portee, image: optionsPlan.perspective === false ? null : imagePour(portee),
       cotesManuelles: projet.cotesManuelles[portee] || [], masques: [...vue.masques], feuille: numero || '1/1',
     },
   });
@@ -988,7 +1082,7 @@ function initCAD() {
 }
 document.addEventListener('keydown', (e) => {
   if (onglet !== 'dessin' || !cad) return;
-  if (e.key === 'F8') return cad.clavier(e);
+  if (['F8', 'F10', 'F11'].includes(e.key)) return cad.clavier(e);
   if (e.target.matches('input, select, textarea') && e.target.id !== 'cad-saisie') return;
   if (e.target.id === 'cad-saisie' && !(e.ctrlKey && (e.key === 'z' || e.key === 'Z'))) return;
   cad.clavier(e);
@@ -1028,9 +1122,8 @@ function panneauDessin() {
       <button class="btn btn-plein" id="ex-go" ${fermes.length ? '' : 'disabled'}>Extruder la sélection</button>
       <div class="note" style="margin-top:6px">Sélectionne des contours fermés (un contour dans un autre = un trou). Banque d’accueil : trace la courbe de façade vue de dessus, « Épaissir » de 19 mm, puis extrusion en hauteur ; la fiche de débit donne le développé du panneau cintré.</div>
     </div>
-    <div class="carte"><h2>Saisie au clavier</h2><div class="note" style="line-height:1.6">
-      <b>x;y</b> point absolu · <b>@dx;dy</b> relatif · <b>@d&lt;a</b> distance + angle · <b>600</b> distance dans la direction du curseur · <b>&lt;45</b> bloque l’angle<br>
-      Raccourcis : L ligne · PL polyligne · A arc · C cercle · R rectangle · CI courbe · O décaler · F congé · M déplacer · RO rotation · Entrée répète la dernière commande · Échap annule · Ctrl+Z · F8 ortho</div></div>`;
+    <div class="carte"><h2>Souris et clavier</h2><div class="note" style="line-height:1.6">
+    Fenêtre vers la droite : ce qui est dedans. Vers la gauche : ce qu’elle touche. Maj ajoute, Ctrl enlève.<br>Clic droit = Entrée · Maj ou F8 = ortho · F10 = points de contrôle<br><b>600</b> longueur · <b>600,400</b> cotes ou point · <b>@dx,dy</b> relatif · <b>@800&lt;45</b> longueur et angle · <b>&lt;45</b> bloque l’angle</div></div>`;
   document.querySelectorAll('[data-ep]').forEach((i) => (i.onchange = () => {
     const v = parseFloat(i.value); if (isNaN(v)) return;
     cad.memoriser();
@@ -1251,7 +1344,7 @@ const sauverTout = () => {
   sauverStandards(); sauverReglagesCAD();
 };
 const lireSetups = () => { try { return JSON.parse(localStorage.getItem(CLE_SETUPS) || '{}'); } catch { return {}; } };
-const instantane = () => JSON.parse(JSON.stringify({ standards, reglagesCAD, traits: TRAITS, vue3d: reglages3D, biblio: projet.biblio, cartouche: { signature: projet.cartouche.signature, societe: projet.cartouche.societe, dessine: projet.cartouche.dessine } }));
+const instantane = () => JSON.parse(JSON.stringify({ standards, reglagesCAD, traits: TRAITS, vue3d: reglages3D, signatureImage, biblio: projet.biblio, cartouche: { signature: projet.cartouche.signature, societe: projet.cartouche.societe, dessine: projet.cartouche.dessine } }));
 function chargerSetup(s) {
   standards = { defauts: {}, construction: {}, ...(s.standards || {}) };
   Object.assign(reglagesCAD, s.reglagesCAD || {});
@@ -1259,6 +1352,7 @@ function chargerSetup(s) {
   Object.assign(reglages3D, s.vue3d || {});
   if (s.biblio) { projet.biblio = s.biblio; appliquerBibliotheque(projet.biblio); }
   if (s.cartouche) Object.assign(projet.cartouche, s.cartouche);
+  if (s.signatureImage) changerSignature(s.signatureImage);
   appliquerStandards(); appliquerReglages3D(); sauverTout(); recalculer(true);
 }
 function afficherReglages() {
@@ -1469,7 +1563,6 @@ function changerOnglet(o) {
   $('#btn-deplacer').disabled = $('#btn-hd').disabled = o !== '3d';
   if (o !== 'plans' && outil) choisirOutil(null);
   if (o === 'plans') {
-    if (!imagePlan) imagePlan = vue.capture(1400, 900);
     panneauPlans();
     dessinerPlan(true);
   }
@@ -1584,7 +1677,7 @@ if (q.has('testcad')) setTimeout(async () => {
   cad.vue = { x: -400, y: -1400, w: 3200, h: 1600 }; cad.dessiner();
   const att = () => new Promise((r) => setTimeout(r, 25));
   const ecran = (x, y) => { const p = svg.createSVGPoint(); p.x = x; p.y = -y; const s = p.matrixTransform(svg.getScreenCTM()); return [s.x, s.y]; };
-  const ev = (type, x, y, o = {}) => { const [cx, cy] = ecran(x, y); svg.dispatchEvent(new PointerEvent(type, { clientX: cx + (o.px || 0), clientY: cy + (o.py || 0), button: 0, bubbles: true, ctrlKey: !!o.ctrl })); };
+  const ev = (type, x, y, o = {}) => { const [cx, cy] = ecran(x, y); const X = cx + (o.px || 0), Y = cy + (o.py || 0); (document.elementFromPoint(X, Y) || svg).dispatchEvent(new PointerEvent(type, { clientX: X, clientY: Y, button: o.b || 0, bubbles: true, ctrlKey: !!o.ctrl, shiftKey: !!o.maj })); };
   const bouger = async (x, y, o) => { ev('pointermove', x, y, o); await att(); };
   const clic = async (x, y, o) => { await bouger(x, y, o); ev('pointerdown', x, y, o); ev('pointerup', x, y, o); await att(); };
   const outil = async (c) => { $(`#cad-barre [data-cmd="${c}"]`).click(); await att(); };
@@ -1658,11 +1751,114 @@ if (q.has('testcad')) setTimeout(async () => {
     const n = JSON.stringify(E());
     cad.annuler(); await att();
     ok('Ctrl+Z annule le chanfrein', JSON.stringify(E()) !== n && E().find((e) => e.id === R.id).type === 'rect');
+    // ---- V6
+    const vide = async (...ents) => { await echap(); await echap(); projet.esquisse.entites = []; cad.sel = []; return ents.map((e) => cad.ajouter(e)); };
+    const glisser = async (a, b, o) => { await bouger(...a, o); ev('pointerdown', ...a, o); await att(); await bouger((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, o); await bouger(...b, o); ev('pointerup', ...b, o); await att(); };
+    const B = (e) => { const b = cad.constructor.boite(e); return [b.x0, b.y0, b.x1, b.y1].map(r1).join(','); };
+    const par = (id) => E().find((e) => e.id === id);
+    const mesure = () => svg.querySelector('.cad-mesure')?.textContent || '';
+    const rect = (x, y, w, h) => ({ type: 'rect', x, y, w, h });
+    // fenêtres
+    let [a, b] = await vide(rect(0, 0, 400, 400), rect(600, 0, 400, 400));
+    await glisser([-100, -100], [700, 500]); ok('fenêtre vers la droite : seulement ce qui est dedans', cad.sel.join() === a.id, cad.sel.join());
+    await glisser([700, 500], [300, -100]); ok('fenêtre vers la gauche : tout ce qu’elle touche', cad.sel.length === 2, cad.sel.join());
+    await echap(); await glisser([300, 200], [700, 300]); ok('fenêtre commencée dans une forme pleine, vers la droite : rien', cad.sel.length === 0 && B(a) === '0,0,400,400', cad.sel.join());
+    await glisser([300, 300], [100, 100]); ok('fenêtre dans le vide d’un contour : rien', cad.sel.length === 0);
+    await clic(200, 200); await clic(800, 200, { maj: true }); ok('Maj + clic ajoute', cad.sel.length === 2);
+    await clic(800, 200, { ctrl: true }); ok('Ctrl + clic enlève', cad.sel.join() === a.id, cad.sel.join());
+    // déplacement depuis le point cliqué
+    [a, b] = await vide(rect(0, 0, 400, 300), rect(1000, 600, 200, 200));
+    await clic(200, 100); await outil('deplacer'); await clic(0, 300, { px: 3, py: 2 }); await clic(1000, 600, { px: -3, py: 3 });
+    ok('déplacer : coin haut gauche cliqué posé sur un autre coin', B(a) === '1000,300,1400,600', B(a));
+    await echap(); await echap(); await clic(1200, 450); await outil('copier'); await clic(1000, 300); await bouger(1000, 0); await taper('500'); await entree();
+    ok('copier : depuis un coin, distance tapée', E().length === 3 && B(E()[2]) === '1000,-200,1400,100', E()[2] && B(E()[2]));
+    [a, b] = await vide(rect(0, 0, 400, 300), rect(1000, 600, 200, 200));
+    await glisser([0, 300], [1000, 600]); ok('glisser par un coin : ce coin s’accroche à la cible', B(a) === '1000,300,1400,600', B(a));
+    // rotation
+    [a] = await vide(rect(0, 0, 400, 200));
+    await clic(200, 100); await outil('rotation'); await clic(0, 0); await clic(700, 0); await bouger(300, 600, { maj: true });
+    ok('rotation : Maj bloque à 90°, angle affiché', mesure() === '90°', mesure());
+    await clic(300, 600, { maj: true }); ok('rotation : le clic applique les 90°', B(a) === '-200,0,0,400' && a.type === 'rect', B(a));
+    [a] = await vide(rect(0, 0, 400, 200));
+    await clic(200, 100); await outil('rotation'); await clic(0, 0); await clic(700, 0); await bouger(700, 404); const lu = mesure(); await clic(700, 404);
+    const an = (Math.atan2(a.pts[1][1], a.pts[1][0]) * 180) / Math.PI; ok('rotation libre : angle affiché = angle appliqué', lu === r1(an).toString().replace('.', ',') + '°', `${lu} / ${an}`);
+    [a] = await vide(rect(0, 0, 400, 200));
+    await clic(200, 100); await outil('rotation'); await clic(0, 0); await taper('37'); const a37 = (Math.atan2(a.pts[1][1], a.pts[1][0]) * 180) / Math.PI;
+    ok('rotation : 37 tapé', Math.abs(a37 - 37) < 1e-6, a37);
+    [a] = await vide(rect(0, 0, 400, 200));
+    await clic(200, 100); await outil('rotation'); await clic(0, 0); await taper('C'); await taper('90'); ok('rotation : option Copier', E().length === 2 && B(a) === '0,0,400,200');
+    // ortho depuis un point hors grille
+    await vide(); reglagesCAD.ortho = false; await outil('ligne'); await taper('13.7,21.3'); await bouger(503, 60, { maj: true }); await clic(503, 60, { maj: true }); await entree();
+    ok('ligne : Maj = horizontale exacte même hors grille', E()[0]?.a[1] === E()[0]?.b[1] && E()[0].b[0] > 400, JSON.stringify(E()[0]));
+    // arcs
+    const bal = (e) => r1((((e.a1 - e.a0 + 4 * Math.PI) % (2 * Math.PI)) * 180) / Math.PI);
+    await vide(); await outil('arccentre'); await clic(0, 0); await clic(300, 0); await bouger(200, 200); ok('arc par centre : angle affiché', mesure().startsWith('45°'), mesure()); await taper('120');
+    ok('arc par centre : 120° tapés', E()[0]?.type === 'arc' && bal(E()[0]) === 120 && r1(E()[0].r) === 300, JSON.stringify(E()[0]));
+    await vide(); await outil('arccentre'); await clic(0, 0); await clic(300, 0); await bouger(200, -200); await clic(0, -500); ok('arc par centre : sens horaire au clic, 90°', bal(E()[0]) === 90 && r1(E()[0].a1) === 0, JSON.stringify(E()[0]));
+    await vide(); await outil('arc'); await clic(0, 0); await clic(600, 0); await bouger(300, 200); await taper('180'); ok('arc départ-fin : 180° tapés', bal(E()[0]) === 180 && r1(E()[0].r) === 300 && r1(E()[0].c[1]) === 0, JSON.stringify(E()[0]));
+    await vide(); await outil('arc'); await clic(0, 0); await clic(600, 0); await bouger(300, 100); await taper('R500'); ok('arc départ-fin : R500 tapé', r1(E()[0].r) === 500, JSON.stringify(E()[0]));
+    await vide(); await outil('arc'); await clic(0, 0); await clic(600, 0); await clic(300, 300); ok('arc départ-fin : point au clic', r1(E()[0].r) === 300);
+    // décalage
+    const dec = async (e, n, p) => { const [x] = await vide(e); await outil('decaler'); await att(); await clic(...x._clic || [0, 0]); if (n) await taper(String(n)); await bouger(...p); const apercu = svg.querySelectorAll('path[stroke-dasharray]').length; await clic(...p); return [E()[1], apercu]; };
+    let [d, ap] = await dec({ ...rect(0, 0, 400, 200), _clic: [100, 0] }, 35, [700, 100]); ok('décalage : rectangle vers l’extérieur, 35 tapé, aperçu', d && B(d) === '-35,-35,435,235' && ap > 1, d && B(d));
+    [d] = await dec({ ...rect(0, 0, 400, 200), _clic: [100, 0] }, 0, [200, 100]); ok('décalage : vers l’intérieur, distance gardée', d && B(d) === '35,35,365,165', d && B(d));
+    [d] = await dec({ type: 'poly', ferme: true, pts: [[0, 0], [600, 0], [600, 400], [300, 400], [300, 200], [0, 200]], _clic: [100, 0] }, 20, [900, 100]); ok('décalage : polygone en L, angles vifs', d && B(d) === '-20,-20,620,420' && d.pts.length === 6, d && B(d) + ' ' + d.pts?.length);
+    [d] = await dec({ type: 'cercle', cx: 500, cy: 500, r: 200, _clic: [700, 500] }, 50, [500, 500]); ok('décalage : cercle vers l’intérieur', d?.r === 150, d?.r);
+    [d] = await dec({ type: 'ligne', a: [0, 0], b: [500, 0], _clic: [200, 0] }, 60, [200, 300]); ok('décalage : ligne', d && r1(d.a[1]) === 60 && r1(d.b[1]) === 60, JSON.stringify(d));
+    [d] = await dec({ type: 'poly', ferme: false, pts: [[0, 0], [500, 0], [500, 400]], _clic: [200, 0] }, 60, [200, 300]); ok('décalage : polyligne ouverte', d && JSON.stringify(d.pts.map((p) => p.map(r1))) === '[[0,60],[440,60],[440,400]]', JSON.stringify(d?.pts));
+    await vide({ type: 'arc', c: [0, 0], r: 1000, a0: 0.5, a1: 2.5 }); await outil('epaissir'); await att(); await clic(0, 1000); await taper('21'); await clic(0, 1300);
+    ok('épaissir : arc de 21 mm vers l’extérieur', E()[1]?.meta?.ep === 21 && Math.abs(E()[1].meta.developpe - 2021) <= 2, JSON.stringify(E()[1]?.meta && [E()[1].meta.ep, E()[1].meta.developpe]));
+    await vide(rect(0, 0, 400, 200)); await outil('epaissir'); await att(); await clic(100, 0); await clic(700, 100); ok('épaissir : forme fermée = cadre', E()[1]?.contours?.length === 2, E()[1]?.contours?.length);
+    // propositions de commandes
+    await vide(rect(0, 0, 400, 400), rect(200, 200, 400, 400));
+    inp.focus(); inp.value = 'curve boolé'; inp.dispatchEvent(new Event('input', { bubbles: true }));
+    ok('« curve boolé » propose CurveBoolean', $('.cad-propositions div.on')?.dataset.k === 'courbebool', [...document.querySelectorAll('.cad-propositions div')].map((x) => x.textContent).join(' / '));
+    if (q.get('testcad') === '2') return;
+    await entree(); await clic(100, 0); await clic(600, 500); await entree(); await att();
+    await clic(300, 300); await clic(100, 100); await entree();
+    ok('CurveBoolean : deux zones cliquées', E().length === 1 && B(E()[0]) === '0,0,400,400', E().map(B).join(' | '));
+    await vide(rect(0, 0, 400, 400), rect(200, 200, 400, 400)); await outil('union'); await clic(100, 0); await clic(600, 500); await entree(); await att();
+    ok('union sans présélection', E().length === 1 && B(E()[0]) === '0,0,600,600', E().map(B).join(' | '));
+    await vide(rect(0, 0, 400, 400), rect(200, 200, 400, 400)); await outil('difference'); await clic(100, 0); await clic(600, 500); await entree(); await att();
+    ok('différence : on garde la première', E().length === 1 && B(E()[0]) === '0,0,400,400' && E()[0].contours[0].length === 6);
+    // clic droit = Entrée
+    await vide(); await outil('ligne'); await clic(0, 0); await clic(300, 0); await bouger(400, 200); ev('pointerdown', 400, 200, { b: 2 }); ev('pointerup', 400, 200, { b: 2 }); await att();
+    ok('clic droit termine la ligne', E().length === 1 && !cad.attente);
+    // image finale : rotation en cours
+    [a] = await vide(rect(0, 0, 800, 400)); await clic(400, 200); await outil('rotation'); await clic(0, 0); await clic(1200, 0); await bouger(1000, 577);
+    console.log('TESTCAD ' + res.join(' | ')); $('#cad-invite').title = 'fini'; return;
   } catch (err) { res.push('ERREUR ' + err.message + ' ' + err.stack); }
   cad.sel = []; cad.zoomEtendu();
   console.log('TESTCAD ' + res.join(' | '));
   $('#cad-invite').textContent = res.filter((r) => r.startsWith('OK')).length + '/' + res.length + ' tests OK';
 }, 500);
+if (q.has('testfen')) setTimeout(async () => {
+  // Fenêtre de sélection dans la vue 3D de dessus, puis déplacement du groupe
+  changerOnglet('3d'); vue.setDisposition('4');
+  await new Promise((r) => setTimeout(r, 400));
+  const v = vue.vues.find((x) => x.type === 'dessus') || vue.vues[0], r = v.div.getBoundingClientRect(), res = [];
+  const pos = (id, dx) => { const { module: m, gen } = plat.modules.find((x) => x.module.id === id), b = boiteModule(m, gen); return [[b.x0, b.z0], [b.x1, b.z1]].map(([x, z]) => { const p = vue.groupes[id].parent.localToWorld(vue.groupes[id].position.clone().set(x, 0, z)).project(v.camera); return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]; }); };
+  const tirer = async (a, b, o = {}) => { const e = (t, p) => (document.elementFromPoint(...p) || v.div).dispatchEvent(new PointerEvent(t, { clientX: p[0], clientY: p[1], button: 0, pointerId: 1, bubbles: true, ...o })); e('pointermove', a); e('pointerdown', a); e('pointermove', b); if (o.arret) return; e('pointerup', b); await new Promise((r2) => setTimeout(r2, 60)); };
+  const ok = (n, c, d) => res.push(`${c ? 'OK ' : 'ECHEC '}${n} (${d})`);
+  try {
+    const p1 = pos('M1'), p3 = pos('M3'), tout = Object.keys(vue.groupes).map((i) => pos(i)).flat();
+    const x0 = Math.min(...tout.map((p) => p[0])) - 12, x1 = Math.max(...tout.map((p) => p[0])) + 12, y0 = Math.min(...tout.map((p) => p[1])) - 25, y1 = Math.max(...tout.map((p) => p[1])) + 25;
+    const milieu3 = (p3[0][0] + p3[1][0]) / 2, xm1 = (p1[0][0] + p1[1][0]) / 2;
+    await tirer([x0, y0], [milieu3, y1]); ok('3D dessus, vers la droite : M3 à moitié dedans est exclu', !idsSel().includes('M3') && idsSel().includes('M1'), idsSel().join());
+    await tirer([x1, y1], [milieu3, y0]); ok('3D dessus, vers la gauche : M3 touché', idsSel().join() === 'M3', idsSel().join());
+    await tirer([xm1, y0], [x0, y1], { shiftKey: true }); ok('3D : Maj ajoute', idsSel().join() === 'M3,M1', idsSel().join());
+    const av = projet.modules.map((m) => m.position[0]); axeVcb = 'x'; $('#vcb-val').value = '100'; $('#vcb-val').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    ok('3D : 100 tapés déplacent toute la sélection', projet.modules.every((m, i) => m.position[0] - av[i] === (['M1', 'M3'].includes(m.id) ? 100 : 0)), projet.modules.map((m, i) => m.position[0] - av[i]).join());
+  } catch (err) { res.push('ERREUR ' + err.stack); }
+  console.log('TESTCAD ' + res.join(' | '));
+}, 500);
+if (q.has('testsig')) {
+  // Signature de test : trait blanc sur fond noir, comme une photo
+  const c = Object.assign(document.createElement('canvas'), { width: 600, height: 600 }), x = c.getContext('2d');
+  x.fillRect(0, 0, 600, 600); x.strokeStyle = '#fff'; x.lineWidth = 16; x.beginPath(); x.moveTo(180, 450); x.bezierCurveTo(200, 80, 420, 80, 300, 500); x.stroke();
+  c.toBlob(async (b) => { signatureImage = await lireSignature(b); dessinerPlan(); });
+}
+if (q.has('nom')) optionsPlan.nomenclature = true;
 if (q.has('portee')) optionsPlan.portee = q.get('portee');
 if (q.has('format')) optionsPlan.format = q.get('format');
 if (q.has('orient')) optionsPlan.orientation = q.get('orient');
