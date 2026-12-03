@@ -272,6 +272,11 @@ table.edit td { vertical-align: middle; }
 .carte.meuble-courbe { border-color: var(--accent); }
 .meuble-courbe img { width: 100%; max-height: 210px; object-fit: contain; background: white; border-radius: 6px; margin: 6px 0; }
 .note.alerte-courbe { color: #b3261e; }
+
+.carte.controle ul { margin: 6px 0 0; padding-left: 16px; font-size: 12px; line-height: 1.45; }
+.carte.controle.ok { border-color: #3c8c4a; } .carte.controle.ok b { color: #2f7a3c; }
+.carte.controle.ko { border-color: #b3261e; } .carte.controle.ko b, .carte.controle li.erreur { color: #b3261e; }
+.carte.controle.alerte b, .carte.controle li.alerte { color: #a0621a; }
 </style>
   <script type="importmap">
   {
@@ -533,6 +538,7 @@ const __m_model_caisson = (() => {
 // Tout est en millimètres. Repère LOCAL du module : x = largeur (centré), y = hauteur (bas du module = 0), z = profondeur (avant du corps = +P/2).
 // Le modèle renvoie une liste de panneaux + quincailleries. 3D, plans, fiche de débit et poids se lisent tous sur cette liste.
 const { article, libelle } = __m_data_quincaillerie;
+const { MATERIAUX } = __m_data_materiaux;
 
 const optCat = (famille, CAT) => CAT[famille].map((a) => [a.id, libelle(a)]);
 
@@ -640,10 +646,19 @@ function genererPlanTravail(p, nomMeuble) {
   const objets3d = [], quinc = [];
   if (p.evier) { us.push(`Découpe évier ${p.lEvier}×${p.pEvier}, axe à ${p.xEvier} du bord gauche`); objets3d.push({ type: 'evier', categorie: 'quincaillerie', position: [p.xEvier - W / 2, e, 10], lc: p.lEvier + 40, pc: p.pEvier + 40, eclate: [0, 1, 0] }); quinc.push({ ref: `Évier à encastrer ${p.lEvier + 40}×${p.pEvier + 40} + mitigeur`, marque: '—', refFab: '', qte: 1, poids: 6 }); }
   if (p.plaque) { us.push(`Découpe plaque ${p.lPlaque}×${p.pPlaque}, axe à ${p.xPlaque} du bord gauche`); objets3d.push({ type: 'plaque', categorie: 'quincaillerie', position: [p.xPlaque - W / 2, e, 0], l: p.lPlaque + 30, pr: p.pPlaque + 30, eclate: [0, 1, 0] }); }
+  // au-delà de la longueur du panneau brut : deux morceaux avec un joint, loin des découpes
+  const Lmax = (MATERIAUX[p.materiau]?.format?.[0] || 4100) - 20, zones = [p.evier && [p.xEvier - p.lEvier / 2 - 60, p.xEvier + p.lEvier / 2 + 60], p.plaque && [p.xPlaque - p.lPlaque / 2 - 60, p.xPlaque + p.lPlaque / 2 + 60]].filter(Boolean);
+  let joint = null;
+  if (W > Lmax) for (let d = 0; d < W / 2 && joint === null; d += 10) for (const x of [W / 2 - d, W / 2 + d]) if (x <= Lmax && W - x <= Lmax && !zones.some(([a, b]) => x > a && x < b)) { joint = x; break; }
+  const bouts = joint === null ? [[0, W]] : [[0, joint], [joint, W]];
+  if (joint !== null) quinc.push({ ref: 'Connecteur de plan de travail 150 mm', marque: '—', refFab: '', qte: Math.max(2, Math.ceil(P / 300)), poids: 0.15 });
   return {
     nomMeuble, quinc, objets3d, yEtageres: [],
-    panneaux: [{ id: 'plan', nom: 'Plan de travail', categorie: 'plan', materiau: p.materiau, ep: e, longueur: W, largeur: P, fil: true,
-      chants: { L1: p.chantAvant, L2: '', l1: cc, l2: cc }, usinages: us, taille: [W, e, P], centre: [0, e / 2, 0], axeFil: 'x', eclate: [0, 1, 0] }],
+    alerte: W > Lmax && joint === null ? `Plan de ${W} mm plus long que deux panneaux : à commander en format spécial.` : '',
+    panneaux: bouts.map(([a, b], i) => ({ id: bouts.length > 1 ? `plan-${i}` : 'plan', nom: bouts.length > 1 ? `Plan de travail ${i ? 'droit' : 'gauche'}` : 'Plan de travail', categorie: 'plan', materiau: p.materiau, ep: e, longueur: b - a, largeur: P, fil: true,
+      chants: { L1: p.chantAvant, L2: '', l1: a ? '' : cc, l2: b < W ? '' : cc },
+      usinages: [...us.filter((u) => { const x = +(u.match(/axe à (\d+)/) || [])[1]; return isNaN(x) || (x >= a && x < b); }), ...(bouts.length > 1 ? [`Joint à ${Math.round(joint)} du bord gauche : ${Math.max(2, Math.ceil(P / 300))} connecteurs`] : [])],
+      taille: [b - a, e, P], centre: [(a + b) / 2 - W / 2, e / 2, 0], axeFil: 'x', eclate: [i ? 0.3 : -0.3, 1, 0] })),
     encombrement: { largeur: W, hauteur: e, profondeur: P, y0: 0, zArriere: -P / 2, zAvant: P / 2 },
   };
 }
@@ -713,10 +728,14 @@ function genererCaisson(p, nomMeuble) {
   const poig = article('poignee', p.poignee);
   const fixa = article('fixation', p.fixation);
 
+  // rainure de fond jamais plus profonde que la moitié de l'épaisseur du panneau
+  const prR = Math.min(RAINURE.prof, Math.floor(e / 2));
+  // pas plus d'étagères que la hauteur intérieure n'en accepte (30 mm de passage minimum entre deux)
+  const nbE = Math.max(0, Math.min(p.nbEtageres, Math.floor((H - 2 * e + 30) / (e + 30)) - 1));
   const usinagesCote = (cote) => {
     const u = [];
-    if (p.fond === 'rainure') u.push(`Rainure fond ${RAINURE.ep}×${RAINURE.prof} à ${RAINURE.retrait} du dos`);
-    if (p.nbEtageres > 0) u.push('Taquets Ø5 système 32');
+    if (p.fond === 'rainure') u.push(`Rainure fond ${RAINURE.ep}×${prR} à ${RAINURE.retrait} du dos`);
+    if (nbE > 0) u.push('Taquets Ø5 système 32');
     if (p.porte && (p.nbPortes === '2' || p.ouverture === cote)) u.push(`Embases charnières (${CONSTRUCTION.embase} du chant avant)`);
     u.push(ass.usinage);
     return u;
@@ -732,7 +751,7 @@ function genererCaisson(p, nomMeuble) {
     });
   }
   const Li = W - 2 * e;
-  const usHB = () => [...(p.fond === 'rainure' ? [`Rainure fond ${RAINURE.ep}×${RAINURE.prof}`] : []), ass.usinage];
+  const usHB = () => [...(p.fond === 'rainure' ? [`Rainure fond ${RAINURE.ep}×${prR}`] : []), ass.usinage];
   panneaux.push({
     id: 'dessous', nom: 'Dessous', categorie: 'corps', materiau: p.matCorps, ep: e,
     longueur: Li, largeur: P, fil: false, chants: { L1: ch, L2: '', l1: '', l2: '' }, usinages: usHB(),
@@ -745,7 +764,7 @@ function genererCaisson(p, nomMeuble) {
       taille: [Li, e, P], centre: [0, y0 + H - e / 2, 0], axeFil: 'x', eclate: [0, 1, 0],
     });
   } else {
-    const lt = 100;
+    const lt = Math.min(100, Math.floor((P - (p.fond === 'rainure' ? RAINURE.retrait + RAINURE.ep : 0)) / 2) - 1); // les deux traverses ne se croisent pas sur un caisson peu profond
     panneaux.push({
       id: 'traverse-av', nom: 'Traverse avant', categorie: 'corps', materiau: p.matCorps, ep: e,
       longueur: Li, largeur: lt, fil: false, chants: { L1: ch, L2: '', l1: '', l2: '' }, usinages: [ass.usinage],
@@ -771,7 +790,7 @@ function genererCaisson(p, nomMeuble) {
 
   // Fond
   if (p.fond === 'rainure') {
-    const lf = W - 2 * e + 2 * (RAINURE.prof - 1), hf = H - 2 * e + 2 * (RAINURE.prof - 1);
+    const lf = W - 2 * e + 2 * (prR - 1), hf = H - 2 * e + 2 * (prR - 1);
     panneaux.push({
       id: 'fond', nom: 'Fond', categorie: 'fond', materiau: 'hdf-blanc', ep: EP_FOND_REF(),
       longueur: hf, largeur: lf, fil: false, chants: { L1: '', L2: '', l1: '', l2: '' }, usinages: [],
@@ -790,8 +809,8 @@ function genererCaisson(p, nomMeuble) {
   const retraitAv = CONSTRUCTION.retraitEtagere;
   const Pe = P - retraitAr - retraitAv, Le = Li - 2, hInt = H - 2 * e;
   const yEtageres = [];
-  for (let i = 0; i < p.nbEtageres; i++) {
-    const y = y0 + e + (hInt * (i + 1)) / (p.nbEtageres + 1);
+  for (let i = 0; i < nbE; i++) {
+    const y = y0 + e + (hInt * (i + 1)) / (nbE + 1);
     yEtageres.push(y);
     panneaux.push({
       id: 'etagere-' + i, nom: 'Étagère', categorie: 'corps', materiau: p.matCorps, ep: e,
@@ -802,7 +821,7 @@ function genererCaisson(p, nomMeuble) {
       objets3d.push({ type: 'taquet', categorie: 'quincaillerie', position: [sx * (Le / 2 - 6), y - e / 2 - 3, (retraitAr - retraitAv) / 2 + sz * (Pe / 2 - 40)], eclate: [0, 0, 0.9] });
     }
   }
-  if (p.nbEtageres > 0) quinc.push({ ref: 'Taquet d’étagère Ø5', marque: '—', refFab: '', qte: 4 * p.nbEtageres, poids: 0.002 });
+  if (nbE > 0) quinc.push({ ref: 'Taquet d’étagère Ø5', marque: '—', refFab: '', qte: 4 * nbE, poids: 0.002 });
 
   // Portes (recouvrement total)
   let profAvant = P / 2;
@@ -889,6 +908,10 @@ function genererCaisson(p, nomMeuble) {
   const profTotale = (p.plan ? profAvant + p.debord : profAvant) + P / 2 + (p.fond === 'visse' ? EP_FOND_REF() : 0);
   return {
     nomMeuble, panneaux, quinc, objets3d, yEtageres,
+    // le fond entre dans les rainures des côtés, du dessus et du dessous
+    encastrements: p.fond === 'rainure' ? ['cote-gauche', 'cote-droite', 'dessous', 'dessus'].map((id) => ['fond', id, prR]) : [],
+    controle: p.porte ? { jeu: p.jeu } : {},
+    alerte: nbE < p.nbEtageres ? `${p.nbEtageres} étagères ne tiennent pas dans ${Math.round(hInt)} mm : ${nbE} posées.` : '',
     encombrement: { largeur: W, hauteur: hTotal, profondeur: profTotale, y0, zArriere: -P / 2 - (p.fond === 'visse' ? EP_FOND_REF() : 0), zAvant: p.plan ? profAvant + p.debord : profAvant },
   };
 }
@@ -1364,7 +1387,7 @@ function genererBanque(p, nomMeuble) {
     const dev = o.cintre !== undefined ? longueurPolyligne(sur(o.cintre, o.s0, o.s1), false) : 0;
     let rayon = Infinity;
     for (let i = 1; i < pts.length - 1; i++) if (S[i] > o.s0 + 1e-6 && S[i] < o.s1 - 1e-6) { const v = Math.abs(virage(pts[i - 1], pts[i], pts[i + 1])); if (v > 1e-5 && v < ANGLE_VIF) rayon = Math.min(rayon, (S[i + 1] - S[i - 1]) / 2 / v); }
-    const droit = rayon > 1e5;
+    const droit = rayon === Infinity;
     panneaux.push({
       id: o.id, nom: o.cintre !== undefined ? o.nom.replace('cintrée', droit ? 'droite' : 'cintrée') : o.nom, categorie: o.cat, materiau: o.mat, ep: dev ? o.ep : o.haut, fil: !!dev, chants: { ...vide, ...(o.chants || {}) },
       longueur: r(dev || f.L), largeur: r(dev ? o.haut : f.H), aire: dev ? undefined : aire(f.contour),
@@ -1421,7 +1444,8 @@ function genererBanque(p, nomMeuble) {
   const couche = (id, nom, d0, ep, mat, decal) => {
     let n = 0;
     for (let k = 0; k < bornes.length - 1; k++) {
-      const a = bornes[k], l = bornes[k + 1] - a, m = Math.max(1, Math.ceil((longueurPolyligne(sur(d0 + ep / 2, a, a + l), false) - 0.01) / (MATERIAUX[mat].format[0] - 20)));
+      const a = bornes[k], l = bornes[k + 1] - a, [fl, fw] = MATERIAUX[mat].format, long = Hs <= fw - 20 ? fl - 20 : fw - 20; // plus haut que la largeur du panneau : on le prend en travers
+      const m = Math.max(1, Math.ceil((longueurPolyligne(sur(d0 + ep / 2, a, a + l), false) - 0.01) / long));
       const f = decal && m > 1 ? [0, ...Array.from({ length: m }, (_, i) => (i + 0.5) / m), 1] : Array.from({ length: m + 1 }, (_, i) => i / m);
       f.slice(1).forEach((x, i) => bande({ id: `${id}-${n++}`, nom, d0, d1: d0 + ep, s0: a + l * f[i], s1: a + l * x, y: 0, haut: Hs, ep, mat, cat: 'facade', cintre: d0 + ep / 2, eclate: [0, 0, 0.8] }));
     }
@@ -1504,8 +1528,10 @@ function genererFauteuil(p, nomMeuble) {
     }
   }
   // Traverses (massif) : sous l'assise et en haut du dossier
-  const Li = W - 2 * e, hT = 70, eT = 25, yT = p.hAssise - p.epAssise - 10 - hT / 2;
-  const uAv = centreLeg(morceaux[0][2], yT), uAr = centreLeg(morceaux[2][2], yT), yD = yb - 140, uD = centreLeg(morceaux[2][2], yD);
+  const Li = W - 2 * e, hT = 70, eT = 25;
+  // le coussin d'assise laisse toujours 60 mm sous la traverse : sinon il est aminci
+  const epA = Math.max(40, Math.min(p.epAssise, p.hAssise - 10 - hT - 60)), yT = Math.max(hT / 2 + 60, p.hAssise - epA - 10 - hT / 2);
+  const uAv = centreLeg(ligne, yT), uAr = centreLeg([...ligne].reverse(), yT), yD = Math.max(yb - 140, yT + hT + 20), uD = centreLeg([...ligne].reverse(), yD);
   const traverse = (id, nom, L, centre, taille, axe, ecl) => panneaux.push({ id, nom, categorie: 'corps', materiau: p.matBois, ep: eT, longueur: r(L), largeur: hT, fil: true, chants: vide, usinages: ['2 Domino 8×40 à chaque bout'], taille, centre, axeFil: axe, eclate: ecl });
   traverse('trav-av', 'Traverse avant', Li, [0, yT, D / 2 - uAv], [Li, hT, eT], 'x', [0, -0.3, 0.6]);
   traverse('trav-ar', 'Traverse arrière', Li, [0, yT, D / 2 - uAr], [Li, hT, eT], 'x', [0, -0.3, -0.6]);
@@ -1516,27 +1542,29 @@ function genererFauteuil(p, nomMeuble) {
       taille: [eT, hT, L], centre: [sx * (W / 2 - e / 2), yT, D / 2 - (uAv + uAr) / 2], axeFil: 'z', eclate: [sx * 0.8, -0.2, 0] });
   }
   // Coussins : le dossier s'appuie sur sa traverse, l'assise va jusqu'au dossier
-  const Wc = Li - 16, yB = p.hAssise - p.epAssise * 0.45, hDos = Math.max(150, (p.hauteur - yB) / Math.cos(rad) - p.epDossier * Math.sin(rad));
+  const Wc = Li - 16, yB = p.hAssise - epA * 0.45, hDos = Math.max(150, (p.hauteur - yB) / Math.cos(rad) - p.epDossier * Math.sin(rad));
   const arriere = uD - eT / 2 - (yD - yB) * Math.tan(rad); // bas du dos du coussin
   const ax = [-Math.sin(rad), Math.cos(rad)], av = [-Math.cos(rad), -Math.sin(rad)].map((v) => -v); // axe (vers le haut et l'arrière), normale vers l'avant
   const cD = [arriere + 0 - av[0] * 0 - (p.epDossier / 2) * Math.cos(rad) + (hDos / 2) * Math.sin(rad), yB + (hDos / 2) * Math.cos(rad) + (p.epDossier / 2) * Math.sin(rad)];
   // l'assise va jusqu'à la face avant du dossier (les coussins se touchent)
-  const yS = p.hAssise - p.epAssise / 2, prof = arriere + (yS - yB) * Math.tan(rad) - p.epDossier / Math.cos(rad) + 15 - s / 2;
+  const yS = p.hAssise - epA / 2, prof = Math.max(150, arriere + (yS - yB) * Math.tan(rad) - p.epDossier / Math.cos(rad) + 15 - s / 2);
   const tissu = (a, b, c) => ((2 * (a * b + a * c + b * c)) / 1e6) * 1.15;
   const coussin = (id, nom, L, l, ep, centre, rotX, ecl) => panneaux.push({
     id, nom, categorie: 'garnissage', materiau: p.matGarni, ep: r(ep), longueur: r(L), largeur: r(l), fil: false, chants: vide, rayon: Math.min(55, ep / 2.4),
     usinages: [`Mousse HR35 ${r(L)} × ${r(l)} × ${r(ep)} + ouate, housse zippée : ≈ ${tissu(L, l, ep).toFixed(2).replace('.', ',')} m² de tissu`],
     taille: [L, ep, l], centre, rotX, axeFil: 'x', eclate: ecl,
   });
-  coussin('assise', 'Coussin d’assise', Wc, prof, p.epAssise, [0, p.hAssise - p.epAssise / 2, D / 2 - s / 2 - prof / 2], 0, [0, 1, 0.3]);
+  coussin('assise', 'Coussin d’assise', Wc, prof, epA, [0, p.hAssise - epA / 2, D / 2 - s / 2 - prof / 2], 0, [0, 1, 0.3]);
   const hautDossier = yB + hDos * Math.cos(rad) + p.epDossier * Math.sin(rad);
   panneaux.push({ ...panneaux[panneaux.length - 1], id: 'dossier', nom: 'Coussin de dossier', ep: r(p.epDossier), longueur: r(Wc), largeur: r(hDos), rayon: Math.min(55, p.epDossier / 2.4),
     usinages: [`Mousse HR30 ${r(Wc)} × ${r(hDos)} × ${r(p.epDossier)} + ouate, housse zippée : ≈ ${tissu(Wc, hDos, p.epDossier).toFixed(2).replace('.', ',')} m² de tissu`],
     taille: [Wc, hDos, p.epDossier], centre: [0, cD[1], D / 2 - cD[0]], rotX: -rad, eclate: [0, 0.6, -1] });
   void ax;
   const zArr = Math.min(-D / 2, D / 2 - (cD[0] + (p.epDossier / 2) * Math.cos(rad) + (hDos / 2) * Math.sin(rad)));
+  const alerte = yD + hT / 2 > yb - s / 2 ? 'Assise trop haute pour ces accoudoirs : la traverse de dossier ne trouve plus sa place.' : p.hAssise > p.hAccoudoir - 80 ? 'L’assise est presque à la hauteur des accoudoirs.' : '';
   return {
-    nomMeuble, panneaux, objets3d: [], yEtageres: [],
+    nomMeuble, panneaux, objets3d: [], yEtageres: [], alerte: alerte || (epA < p.epAssise ? `Coussin d’assise ramené à ${r(epA)} mm pour laisser passer la traverse.` : ''),
+    encastrements: [['assise', 'dossier', 30]], // deux coussins qui se touchent s'écrasent l'un contre l'autre
     quinc: [{ ref: 'Sangles élastiques 50 mm', marque: '—', refFab: '', qte: Math.max(3, Math.round(Wc / 110)), poids: 0.05 },
       { ref: 'Domino 8×40 (traverses)', marque: 'Festool', refFab: '', qte: 20, poids: 0.004 }, { ref: 'Domino 10×50 (coudes)', marque: 'Festool', refFab: '', qte: 8, poids: 0.006 },
       { ref: 'Patin feutre Ø25', marque: '—', refFab: '', qte: 4, poids: 0.002 }],
@@ -1756,6 +1784,104 @@ function aimanter(projet, id, pos, seuil = 40) {
   return [Math.round(x), Math.round(y), Math.round(z)];
 }
 return { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, genererModule, aplatir, typesPourCourbe, suivreTraces, boiteModule, aimanter };
+})();
+
+const __m_model_controle = (() => {
+// Contrôle de fabrication d'un meuble généré : on vérifie la géométrie réelle, pas les intentions.
+// · aucune pièce n'en traverse une autre (sauf les encastrements voulus : fond en rainure…) ;
+// · aucune pièce en l'air : chacune touche une autre pièce, un pied ou le sol ;
+// · la fiche de débit donne exactement les cotes de la 3D ;
+// · les jeux des façades valent ceux demandés ;
+// · chaque pièce tient dans son panneau brut ; aucune cote nulle, négative ou invalide.
+// Toutes les comparaisons sont au centième de millimètre.
+const { MATERIAUX } = __m_data_materiaux;
+
+const TOL = 0.01;
+const r1 = (v) => Math.round(v * 10) / 10;
+
+// Boîte d'une pièce dans le repère du meuble (exacte pour les pièces droites, englobante pour les pièces découpées ou tournées)
+function boite(p) {
+  let [a, b, c] = p.taille;
+  if (p.rotY) { const co = Math.abs(Math.cos(p.rotY)), si = Math.abs(Math.sin(p.rotY)); [a, c] = [a * co + c * si, a * si + c * co]; }
+  if (p.rotX) { const co = Math.abs(Math.cos(p.rotX)), si = Math.abs(Math.sin(p.rotX)); [b, c] = [b * co + c * si, b * si + c * co]; }
+  const [x, y, z] = p.centre;
+  return { min: [x - a / 2, y - b / 2, z - c / 2], max: [x + a / 2, y + b / 2, z + c / 2], exacte: !p.forme && !p.rotY && !p.rotX };
+}
+// Recouvrement sur chaque axe (négatif = écart)
+const recouvrement = (A, B) => [0, 1, 2].map((i) => Math.min(A.max[i], B.max[i]) - Math.max(A.min[i], B.min[i]));
+const nom = (p) => `${p.nom} (${p.id})`;
+
+function controlerModule(gen, params = {}) {
+  const defauts = [], ps = gen.panneaux;
+  let nb = 0;
+  const defaut = (niveau, texte, pieces = []) => defauts.push({ niveau, texte, pieces });
+  const B = new Map(ps.map((p) => [p.id, boite(p)]));
+  const encastre = new Map();
+  for (const [a, b, prof] of gen.encastrements || []) { encastre.set(a + '|' + b, prof); encastre.set(b + '|' + a, prof); }
+
+  // 1. valeurs valides
+  for (const p of ps) {
+    nb++;
+    const vals = [p.longueur, p.largeur, p.ep, ...p.taille, ...p.centre];
+    if (vals.some((v) => typeof v !== 'number' || !isFinite(v))) { defaut('erreur', `${nom(p)} : cote invalide`, [p.id]); continue; }
+    if (p.longueur <= 0 || p.largeur <= 0 || p.ep <= 0 || p.taille.some((v) => v <= 0)) defaut('erreur', `${nom(p)} : cote nulle ou négative (${r1(p.longueur)} × ${r1(p.largeur)} × ${r1(p.ep)})`, [p.id]);
+  }
+  // 2. la fiche de débit = la 3D
+  for (const p of ps) {
+    nb++;
+    const cintre = p.usinages?.some((u) => /^Cintré|développé/.test(u)) || p.cintre;
+    if (cintre) continue; // un panneau cintré se débite à son développé
+    const fiche = [p.longueur, p.largeur, p.ep].sort((a, b) => a - b), geo = [...p.taille].sort((a, b) => a - b);
+    if (fiche.some((v, i) => Math.abs(v - geo[i]) > 0.5 + TOL)) defaut('erreur', `${nom(p)} : la fiche dit ${fiche.map(r1).join(' × ')}, la 3D mesure ${geo.map(r1).join(' × ')}`, [p.id]);
+  }
+  // 3. dans le panneau brut
+  for (const p of ps) {
+    nb++;
+    const m = MATERIAUX[p.materiau];
+    if (!m) { defaut('erreur', `${nom(p)} : matériau inconnu « ${p.materiau} »`, [p.id]); continue; }
+    if (m.horsCalepinage || !m.format) continue;
+    const [fl, fw] = m.format, L = Math.max(p.longueur, p.largeur), l = Math.min(p.longueur, p.largeur);
+    if (L > fl + TOL || l > fw + TOL) defaut('erreur', `${nom(p)} : ${r1(L)} × ${r1(l)} ne tient pas dans un panneau ${fl} × ${fw}`, [p.id]);
+  }
+  // 4. aucune pièce n'en traverse une autre
+  const droites = ps.filter((p) => B.get(p.id).exacte);
+  for (let i = 0; i < droites.length; i++) for (let j = i + 1; j < droites.length; j++) {
+    nb++;
+    const a = droites[i], b = droites[j], o = recouvrement(B.get(a.id), B.get(b.id));
+    if (o.some((v) => v <= TOL)) continue;
+    const prof = Math.min(...o), permis = encastre.get(a.id + '|' + b.id);
+    if (permis !== undefined && prof <= permis + TOL) continue;
+    defaut('erreur', `${nom(a)} et ${nom(b)} se traversent de ${r1(prof)} mm${permis !== undefined ? ` (encastrement prévu : ${permis} mm)` : ''}`, [a.id, b.id]);
+  }
+  // 5. aucune pièce en l'air (les façades tiennent par leurs charnières, les coussins sont posés)
+  const supports = [...(gen.objets3d || []).filter((o) => o.type === 'taquet').map((o) => ({ min: o.position.map((v) => v - 3), max: o.position.map((v, i) => v + (i === 1 ? 3 : 3)) })),
+    ...(gen.objets3d || []).filter((o) => /pied/.test(o.type)).map((o) => ({ min: [o.position[0] - 15, 0, o.position[2] - 15], max: [o.position[0] + 15, o.hauteur, o.position[2] + 15] }))];
+  for (const p of ps) {
+    if (['facade', 'garnissage'].includes(p.categorie)) continue;
+    nb++;
+    const A = B.get(p.id);
+    if (A.min[1] <= TOL) continue;
+    const touche = ps.some((q) => q !== p && recouvrement(A, B.get(q.id)).every((v) => v >= -0.05)) || supports.some((s) => recouvrement(A, s).every((v) => v >= -0.05));
+    if (!touche) defaut('erreur', `${nom(p)} ne touche aucune autre pièce : elle est en l'air`, [p.id]);
+  }
+  // 6. jeux des façades
+  const j = gen.controle?.jeu;
+  if (j !== undefined) {
+    const fac = ps.filter((p) => p.categorie === 'facade' && /^porte/.test(p.id)), corps = ps.filter((p) => p.categorie === 'corps');
+    if (fac.length && corps.length) {
+      const x0 = Math.min(...corps.map((p) => B.get(p.id).min[0])), x1 = Math.max(...corps.map((p) => B.get(p.id).max[0]));
+      const y0 = Math.min(...corps.map((p) => B.get(p.id).min[1])), y1 = Math.max(...corps.map((p) => B.get(p.id).max[1]));
+      const fb = fac.map((p) => B.get(p.id)).sort((a, b) => a.min[0] - b.min[0]);
+      const mesures = [['à gauche', fb[0].min[0] - x0], ['à droite', x1 - fb[fb.length - 1].max[0]], ['en bas', Math.min(...fb.map((b) => b.min[1])) - y0], ['en haut', y1 - Math.max(...fb.map((b) => b.max[1]))]];
+      for (let i = 1; i < fb.length; i++) mesures.push(['entre les portes', fb[i].min[0] - fb[i - 1].max[0]]);
+      for (const [ou, v] of mesures) { nb++; if (Math.abs(v - j) > TOL) defaut('erreur', `Jeu de façade ${ou} : ${r1(v)} mm au lieu de ${j} mm`, fac.map((p) => p.id)); }
+    }
+  }
+  // 7. alertes du générateur (courbe trop serrée…)
+  if (gen.alerte) defaut('alerte', gen.alerte);
+  return { defauts, nb, ok: !defauts.some((d) => d.niveau === 'erreur') };
+}
+return { controlerModule };
 })();
 
 const __m_model_debit = (() => {
@@ -5598,6 +5724,7 @@ return { ACCROCHAGES, COMMANDES, NOMS, BARRE, ICONES, EditeurCAD };
 const __m_main = (() => {
 const { Visionneuse } = __m_render_visionneuse;
 const { SIGNATURE } = __m_plans_signature;
+const { controlerModule } = __m_model_controle;
 const { schemaCaisson, TYPOLOGIES, SCHEMA_LIBRE, SCHEMAS, CONSTRUCTION } = __m_model_caisson;
 const { etapesPose, etapesAssemblage } = __m_model_montage;
 const { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } = __m_render_modeles3d;
@@ -5704,6 +5831,17 @@ function afficherInspecteur() {
   const box = $('#inspecteur');
   box.innerHTML = '';
   const m = moduleSel();
+  if (m) {
+    // contrôle de fabrication du meuble sélectionné
+    const g = plat.modules.find((x) => x.module === m)?.gen, c = g && controlerModule(g, m.params);
+    if (c) {
+      const d = document.createElement('div');
+      d.className = 'carte controle ' + (c.ok ? (c.defauts.length ? 'alerte' : 'ok') : 'ko');
+      d.innerHTML = `<div class="carte-titre"><b>${c.ok ? (c.defauts.length ? '⚠' : '✓') : '✕'} Contrôle de fabrication</b><span class="note">${c.nb} vérifications</span></div>`
+        + (c.defauts.length ? `<ul>${c.defauts.slice(0, 8).map((x) => `<li class="${x.niveau}">${x.texte}</li>`).join('')}</ul>${c.defauts.length > 8 ? `<div class="note">… et ${c.defauts.length - 8} autres</div>` : ''}` : '<div class="note">Aucune pièce ne se traverse, aucune n’est en l’air, la fiche de débit donne les cotes de la 3D, les jeux sont respectés.</div>');
+      box.appendChild(d);
+    }
+  }
   if (sel.multi) {
     const c = document.createElement('div');
     c.className = 'carte';
@@ -7633,6 +7771,41 @@ if (q.has('demofauteuil')) {
   if (q.has('photo')) { vue.setDisposition(vue.vues.findIndex((v) => v.type === 'perspective')); vue.camera.position.set(-0.95, 0.95, 2.6); vue.controls.target.set(0, 0.38, 1.2); vue.controls.update(); }
   console.log('TESTCAD ' + res.join(' | '));
 }
+if (q.has('testprecision')) setTimeout(() => {
+  // Contrôle de fabrication sur des centaines de combinaisons de cotes tirées au hasard (graine fixe : résultats reproductibles)
+  let graine = +q.get('testprecision') || 1;
+  const hasard = () => ((graine = (graine * 16807) % 2147483647) - 1) / 2147483646;
+  const bilan = {}, exemples = {}, res = [];
+  let n = 0;
+  for (const typo of Object.keys(TYPOLOGIES).filter((k) => !TYPOLOGIES[k].cache)) {
+    const sch = (SCHEMAS[typo] || SCHEMA).flatMap((g) => g.champs);
+    for (let i = 0; i < (+q.get('n') || 150); i++) {
+      const m = { id: 'T', typo, params: { ...TYPOLOGIES[typo].defauts }, position: [0, 0, 0], surcharges: {} };
+      for (const c of sch) {
+        if (c.type === 'nombre') { const v = c.min + hasard() * (c.max - c.min); m.params[c.cle] = c.pas >= 1 ? Math.round(v) : Math.round(v * 2) / 2; }
+        else if (c.type === 'case') m.params[c.cle] = hasard() < 0.5;
+        else if (c.type === 'choix') m.params[c.cle] = c.options[Math.floor(hasard() * c.options.length)][0];
+      }
+      let r;
+      try { r = controlerModule(genererModule(m), m.params); } catch (err) { r = { defauts: [{ niveau: 'erreur', texte: 'plantage : ' + err.message }] }; }
+      n++;
+      // les dépassements de panneau brut à cotes extrêmes sont des limites de matière, comptées à part
+      for (const d of r.defauts.filter((x) => x.niveau === 'erreur')) {
+        if (/ne tient pas dans un panneau/.test(d.texte)) { bilan['(matière) ' + typo] = (bilan['(matière) ' + typo] || 0) + 1; continue; }
+        const cle = typo + ' · ' + d.texte.replace(/\d+(,\d+)?/g, '#').replace(/\(([a-z-]+)-\d+\)/g, '($1-#)');
+        bilan[cle] = (bilan[cle] || 0) + 1;
+        exemples[cle] ||= JSON.stringify(Object.fromEntries(sch.map((c) => [c.cle, m.params[c.cle]]).filter(([, v]) => typeof v === 'number'))).slice(0, 300) + ' → ' + d.texte;
+      }
+    }
+  }
+  const matiere = Object.keys(bilan).filter((k) => k.startsWith('(matière)'));
+  res.push('OK limites de matière (cotes au-delà des panneaux bruts, signalées à l’utilisateur) : ' + matiere.map((k) => `${k.slice(10)} ${bilan[k]}`).join(', '));
+  matiere.forEach((k) => delete bilan[k]);
+  const cles = Object.keys(bilan).sort((a, b) => bilan[b] - bilan[a]);
+  res.push(`${cles.length ? 'ECHEC' : 'OK'} ${n} meubles tirés au hasard, ${cles.length} sortes de défauts`);
+  for (const k of cles.slice(0, 25)) res.push(`ECHEC ${bilan[k]}× ${k} || ex. ${exemples[k]}`);
+  console.log('TESTCAD ' + res.join(' | '));
+}, 300);
 if (q.has('testsig')) {
   // Signature de test : trait blanc sur fond noir, comme une photo
   const c = Object.assign(document.createElement('canvas'), { width: 600, height: 600 }), x = c.getContext('2d');

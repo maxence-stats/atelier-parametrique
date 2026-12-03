@@ -44,8 +44,10 @@ export function genererFauteuil(p, nomMeuble) {
     }
   }
   // Traverses (massif) : sous l'assise et en haut du dossier
-  const Li = W - 2 * e, hT = 70, eT = 25, yT = p.hAssise - p.epAssise - 10 - hT / 2;
-  const uAv = centreLeg(morceaux[0][2], yT), uAr = centreLeg(morceaux[2][2], yT), yD = yb - 140, uD = centreLeg(morceaux[2][2], yD);
+  const Li = W - 2 * e, hT = 70, eT = 25;
+  // le coussin d'assise laisse toujours 60 mm sous la traverse : sinon il est aminci
+  const epA = Math.max(40, Math.min(p.epAssise, p.hAssise - 10 - hT - 60)), yT = Math.max(hT / 2 + 60, p.hAssise - epA - 10 - hT / 2);
+  const uAv = centreLeg(ligne, yT), uAr = centreLeg([...ligne].reverse(), yT), yD = Math.max(yb - 140, yT + hT + 20), uD = centreLeg([...ligne].reverse(), yD);
   const traverse = (id, nom, L, centre, taille, axe, ecl) => panneaux.push({ id, nom, categorie: 'corps', materiau: p.matBois, ep: eT, longueur: r(L), largeur: hT, fil: true, chants: vide, usinages: ['2 Domino 8×40 à chaque bout'], taille, centre, axeFil: axe, eclate: ecl });
   traverse('trav-av', 'Traverse avant', Li, [0, yT, D / 2 - uAv], [Li, hT, eT], 'x', [0, -0.3, 0.6]);
   traverse('trav-ar', 'Traverse arrière', Li, [0, yT, D / 2 - uAr], [Li, hT, eT], 'x', [0, -0.3, -0.6]);
@@ -56,27 +58,29 @@ export function genererFauteuil(p, nomMeuble) {
       taille: [eT, hT, L], centre: [sx * (W / 2 - e / 2), yT, D / 2 - (uAv + uAr) / 2], axeFil: 'z', eclate: [sx * 0.8, -0.2, 0] });
   }
   // Coussins : le dossier s'appuie sur sa traverse, l'assise va jusqu'au dossier
-  const Wc = Li - 16, yB = p.hAssise - p.epAssise * 0.45, hDos = Math.max(150, (p.hauteur - yB) / Math.cos(rad) - p.epDossier * Math.sin(rad));
+  const Wc = Li - 16, yB = p.hAssise - epA * 0.45, hDos = Math.max(150, (p.hauteur - yB) / Math.cos(rad) - p.epDossier * Math.sin(rad));
   const arriere = uD - eT / 2 - (yD - yB) * Math.tan(rad); // bas du dos du coussin
   const ax = [-Math.sin(rad), Math.cos(rad)], av = [-Math.cos(rad), -Math.sin(rad)].map((v) => -v); // axe (vers le haut et l'arrière), normale vers l'avant
   const cD = [arriere + 0 - av[0] * 0 - (p.epDossier / 2) * Math.cos(rad) + (hDos / 2) * Math.sin(rad), yB + (hDos / 2) * Math.cos(rad) + (p.epDossier / 2) * Math.sin(rad)];
   // l'assise va jusqu'à la face avant du dossier (les coussins se touchent)
-  const yS = p.hAssise - p.epAssise / 2, prof = arriere + (yS - yB) * Math.tan(rad) - p.epDossier / Math.cos(rad) + 15 - s / 2;
+  const yS = p.hAssise - epA / 2, prof = Math.max(150, arriere + (yS - yB) * Math.tan(rad) - p.epDossier / Math.cos(rad) + 15 - s / 2);
   const tissu = (a, b, c) => ((2 * (a * b + a * c + b * c)) / 1e6) * 1.15;
   const coussin = (id, nom, L, l, ep, centre, rotX, ecl) => panneaux.push({
     id, nom, categorie: 'garnissage', materiau: p.matGarni, ep: r(ep), longueur: r(L), largeur: r(l), fil: false, chants: vide, rayon: Math.min(55, ep / 2.4),
     usinages: [`Mousse HR35 ${r(L)} × ${r(l)} × ${r(ep)} + ouate, housse zippée : ≈ ${tissu(L, l, ep).toFixed(2).replace('.', ',')} m² de tissu`],
     taille: [L, ep, l], centre, rotX, axeFil: 'x', eclate: ecl,
   });
-  coussin('assise', 'Coussin d’assise', Wc, prof, p.epAssise, [0, p.hAssise - p.epAssise / 2, D / 2 - s / 2 - prof / 2], 0, [0, 1, 0.3]);
+  coussin('assise', 'Coussin d’assise', Wc, prof, epA, [0, p.hAssise - epA / 2, D / 2 - s / 2 - prof / 2], 0, [0, 1, 0.3]);
   const hautDossier = yB + hDos * Math.cos(rad) + p.epDossier * Math.sin(rad);
   panneaux.push({ ...panneaux[panneaux.length - 1], id: 'dossier', nom: 'Coussin de dossier', ep: r(p.epDossier), longueur: r(Wc), largeur: r(hDos), rayon: Math.min(55, p.epDossier / 2.4),
     usinages: [`Mousse HR30 ${r(Wc)} × ${r(hDos)} × ${r(p.epDossier)} + ouate, housse zippée : ≈ ${tissu(Wc, hDos, p.epDossier).toFixed(2).replace('.', ',')} m² de tissu`],
     taille: [Wc, hDos, p.epDossier], centre: [0, cD[1], D / 2 - cD[0]], rotX: -rad, eclate: [0, 0.6, -1] });
   void ax;
   const zArr = Math.min(-D / 2, D / 2 - (cD[0] + (p.epDossier / 2) * Math.cos(rad) + (hDos / 2) * Math.sin(rad)));
+  const alerte = yD + hT / 2 > yb - s / 2 ? 'Assise trop haute pour ces accoudoirs : la traverse de dossier ne trouve plus sa place.' : p.hAssise > p.hAccoudoir - 80 ? 'L’assise est presque à la hauteur des accoudoirs.' : '';
   return {
-    nomMeuble, panneaux, objets3d: [], yEtageres: [],
+    nomMeuble, panneaux, objets3d: [], yEtageres: [], alerte: alerte || (epA < p.epAssise ? `Coussin d’assise ramené à ${r(epA)} mm pour laisser passer la traverse.` : ''),
+    encastrements: [['assise', 'dossier', 30]], // deux coussins qui se touchent s'écrasent l'un contre l'autre
     quinc: [{ ref: 'Sangles élastiques 50 mm', marque: '—', refFab: '', qte: Math.max(3, Math.round(Wc / 110)), poids: 0.05 },
       { ref: 'Domino 8×40 (traverses)', marque: 'Festool', refFab: '', qte: 20, poids: 0.004 }, { ref: 'Domino 10×50 (coudes)', marque: 'Festool', refFab: '', qte: 8, poids: 0.006 },
       { ref: 'Patin feutre Ø25', marque: '—', refFab: '', qte: 4, poids: 0.002 }],

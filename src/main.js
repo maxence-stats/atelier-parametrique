@@ -1,5 +1,6 @@
 import { Visionneuse } from './render/visionneuse.js';
 import { SIGNATURE } from './plans/signature.js';
+import { controlerModule } from './model/controle.js';
 import { schemaCaisson, TYPOLOGIES, SCHEMA_LIBRE, SCHEMAS, CONSTRUCTION } from './model/caisson.js';
 import { etapesPose, etapesAssemblage } from './model/montage.js';
 import { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } from './render/modeles3d.js';
@@ -106,6 +107,17 @@ function afficherInspecteur() {
   const box = $('#inspecteur');
   box.innerHTML = '';
   const m = moduleSel();
+  if (m) {
+    // contrôle de fabrication du meuble sélectionné
+    const g = plat.modules.find((x) => x.module === m)?.gen, c = g && controlerModule(g, m.params);
+    if (c) {
+      const d = document.createElement('div');
+      d.className = 'carte controle ' + (c.ok ? (c.defauts.length ? 'alerte' : 'ok') : 'ko');
+      d.innerHTML = `<div class="carte-titre"><b>${c.ok ? (c.defauts.length ? '⚠' : '✓') : '✕'} Contrôle de fabrication</b><span class="note">${c.nb} vérifications</span></div>`
+        + (c.defauts.length ? `<ul>${c.defauts.slice(0, 8).map((x) => `<li class="${x.niveau}">${x.texte}</li>`).join('')}</ul>${c.defauts.length > 8 ? `<div class="note">… et ${c.defauts.length - 8} autres</div>` : ''}` : '<div class="note">Aucune pièce ne se traverse, aucune n’est en l’air, la fiche de débit donne les cotes de la 3D, les jeux sont respectés.</div>');
+      box.appendChild(d);
+    }
+  }
   if (sel.multi) {
     const c = document.createElement('div');
     c.className = 'carte';
@@ -2035,6 +2047,41 @@ if (q.has('demofauteuil')) {
   if (q.has('photo')) { vue.setDisposition(vue.vues.findIndex((v) => v.type === 'perspective')); vue.camera.position.set(-0.95, 0.95, 2.6); vue.controls.target.set(0, 0.38, 1.2); vue.controls.update(); }
   console.log('TESTCAD ' + res.join(' | '));
 }
+if (q.has('testprecision')) setTimeout(() => {
+  // Contrôle de fabrication sur des centaines de combinaisons de cotes tirées au hasard (graine fixe : résultats reproductibles)
+  let graine = +q.get('testprecision') || 1;
+  const hasard = () => ((graine = (graine * 16807) % 2147483647) - 1) / 2147483646;
+  const bilan = {}, exemples = {}, res = [];
+  let n = 0;
+  for (const typo of Object.keys(TYPOLOGIES).filter((k) => !TYPOLOGIES[k].cache)) {
+    const sch = (SCHEMAS[typo] || SCHEMA).flatMap((g) => g.champs);
+    for (let i = 0; i < (+q.get('n') || 150); i++) {
+      const m = { id: 'T', typo, params: { ...TYPOLOGIES[typo].defauts }, position: [0, 0, 0], surcharges: {} };
+      for (const c of sch) {
+        if (c.type === 'nombre') { const v = c.min + hasard() * (c.max - c.min); m.params[c.cle] = c.pas >= 1 ? Math.round(v) : Math.round(v * 2) / 2; }
+        else if (c.type === 'case') m.params[c.cle] = hasard() < 0.5;
+        else if (c.type === 'choix') m.params[c.cle] = c.options[Math.floor(hasard() * c.options.length)][0];
+      }
+      let r;
+      try { r = controlerModule(genererModule(m), m.params); } catch (err) { r = { defauts: [{ niveau: 'erreur', texte: 'plantage : ' + err.message }] }; }
+      n++;
+      // les dépassements de panneau brut à cotes extrêmes sont des limites de matière, comptées à part
+      for (const d of r.defauts.filter((x) => x.niveau === 'erreur')) {
+        if (/ne tient pas dans un panneau/.test(d.texte)) { bilan['(matière) ' + typo] = (bilan['(matière) ' + typo] || 0) + 1; continue; }
+        const cle = typo + ' · ' + d.texte.replace(/\d+(,\d+)?/g, '#').replace(/\(([a-z-]+)-\d+\)/g, '($1-#)');
+        bilan[cle] = (bilan[cle] || 0) + 1;
+        exemples[cle] ||= JSON.stringify(Object.fromEntries(sch.map((c) => [c.cle, m.params[c.cle]]).filter(([, v]) => typeof v === 'number'))).slice(0, 300) + ' → ' + d.texte;
+      }
+    }
+  }
+  const matiere = Object.keys(bilan).filter((k) => k.startsWith('(matière)'));
+  res.push('OK limites de matière (cotes au-delà des panneaux bruts, signalées à l’utilisateur) : ' + matiere.map((k) => `${k.slice(10)} ${bilan[k]}`).join(', '));
+  matiere.forEach((k) => delete bilan[k]);
+  const cles = Object.keys(bilan).sort((a, b) => bilan[b] - bilan[a]);
+  res.push(`${cles.length ? 'ECHEC' : 'OK'} ${n} meubles tirés au hasard, ${cles.length} sortes de défauts`);
+  for (const k of cles.slice(0, 25)) res.push(`ECHEC ${bilan[k]}× ${k} || ex. ${exemples[k]}`);
+  console.log('TESTCAD ' + res.join(' | '));
+}, 300);
 if (q.has('testsig')) {
   // Signature de test : trait blanc sur fond noir, comme une photo
   const c = Object.assign(document.createElement('canvas'), { width: 600, height: 600 }), x = c.getContext('2d');

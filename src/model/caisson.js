@@ -2,6 +2,7 @@
 // Tout est en millimètres. Repère LOCAL du module : x = largeur (centré), y = hauteur (bas du module = 0), z = profondeur (avant du corps = +P/2).
 // Le modèle renvoie une liste de panneaux + quincailleries. 3D, plans, fiche de débit et poids se lisent tous sur cette liste.
 import { article, libelle } from '../data/quincaillerie.js';
+import { MATERIAUX } from '../data/materiaux.js';
 
 const optCat = (famille, CAT) => CAT[famille].map((a) => [a.id, libelle(a)]);
 
@@ -109,10 +110,19 @@ export function genererPlanTravail(p, nomMeuble) {
   const objets3d = [], quinc = [];
   if (p.evier) { us.push(`Découpe évier ${p.lEvier}×${p.pEvier}, axe à ${p.xEvier} du bord gauche`); objets3d.push({ type: 'evier', categorie: 'quincaillerie', position: [p.xEvier - W / 2, e, 10], lc: p.lEvier + 40, pc: p.pEvier + 40, eclate: [0, 1, 0] }); quinc.push({ ref: `Évier à encastrer ${p.lEvier + 40}×${p.pEvier + 40} + mitigeur`, marque: '—', refFab: '', qte: 1, poids: 6 }); }
   if (p.plaque) { us.push(`Découpe plaque ${p.lPlaque}×${p.pPlaque}, axe à ${p.xPlaque} du bord gauche`); objets3d.push({ type: 'plaque', categorie: 'quincaillerie', position: [p.xPlaque - W / 2, e, 0], l: p.lPlaque + 30, pr: p.pPlaque + 30, eclate: [0, 1, 0] }); }
+  // au-delà de la longueur du panneau brut : deux morceaux avec un joint, loin des découpes
+  const Lmax = (MATERIAUX[p.materiau]?.format?.[0] || 4100) - 20, zones = [p.evier && [p.xEvier - p.lEvier / 2 - 60, p.xEvier + p.lEvier / 2 + 60], p.plaque && [p.xPlaque - p.lPlaque / 2 - 60, p.xPlaque + p.lPlaque / 2 + 60]].filter(Boolean);
+  let joint = null;
+  if (W > Lmax) for (let d = 0; d < W / 2 && joint === null; d += 10) for (const x of [W / 2 - d, W / 2 + d]) if (x <= Lmax && W - x <= Lmax && !zones.some(([a, b]) => x > a && x < b)) { joint = x; break; }
+  const bouts = joint === null ? [[0, W]] : [[0, joint], [joint, W]];
+  if (joint !== null) quinc.push({ ref: 'Connecteur de plan de travail 150 mm', marque: '—', refFab: '', qte: Math.max(2, Math.ceil(P / 300)), poids: 0.15 });
   return {
     nomMeuble, quinc, objets3d, yEtageres: [],
-    panneaux: [{ id: 'plan', nom: 'Plan de travail', categorie: 'plan', materiau: p.materiau, ep: e, longueur: W, largeur: P, fil: true,
-      chants: { L1: p.chantAvant, L2: '', l1: cc, l2: cc }, usinages: us, taille: [W, e, P], centre: [0, e / 2, 0], axeFil: 'x', eclate: [0, 1, 0] }],
+    alerte: W > Lmax && joint === null ? `Plan de ${W} mm plus long que deux panneaux : à commander en format spécial.` : '',
+    panneaux: bouts.map(([a, b], i) => ({ id: bouts.length > 1 ? `plan-${i}` : 'plan', nom: bouts.length > 1 ? `Plan de travail ${i ? 'droit' : 'gauche'}` : 'Plan de travail', categorie: 'plan', materiau: p.materiau, ep: e, longueur: b - a, largeur: P, fil: true,
+      chants: { L1: p.chantAvant, L2: '', l1: a ? '' : cc, l2: b < W ? '' : cc },
+      usinages: [...us.filter((u) => { const x = +(u.match(/axe à (\d+)/) || [])[1]; return isNaN(x) || (x >= a && x < b); }), ...(bouts.length > 1 ? [`Joint à ${Math.round(joint)} du bord gauche : ${Math.max(2, Math.ceil(P / 300))} connecteurs`] : [])],
+      taille: [b - a, e, P], centre: [(a + b) / 2 - W / 2, e / 2, 0], axeFil: 'x', eclate: [i ? 0.3 : -0.3, 1, 0] })),
     encombrement: { largeur: W, hauteur: e, profondeur: P, y0: 0, zArriere: -P / 2, zAvant: P / 2 },
   };
 }
@@ -182,10 +192,14 @@ export function genererCaisson(p, nomMeuble) {
   const poig = article('poignee', p.poignee);
   const fixa = article('fixation', p.fixation);
 
+  // rainure de fond jamais plus profonde que la moitié de l'épaisseur du panneau
+  const prR = Math.min(RAINURE.prof, Math.floor(e / 2));
+  // pas plus d'étagères que la hauteur intérieure n'en accepte (30 mm de passage minimum entre deux)
+  const nbE = Math.max(0, Math.min(p.nbEtageres, Math.floor((H - 2 * e + 30) / (e + 30)) - 1));
   const usinagesCote = (cote) => {
     const u = [];
-    if (p.fond === 'rainure') u.push(`Rainure fond ${RAINURE.ep}×${RAINURE.prof} à ${RAINURE.retrait} du dos`);
-    if (p.nbEtageres > 0) u.push('Taquets Ø5 système 32');
+    if (p.fond === 'rainure') u.push(`Rainure fond ${RAINURE.ep}×${prR} à ${RAINURE.retrait} du dos`);
+    if (nbE > 0) u.push('Taquets Ø5 système 32');
     if (p.porte && (p.nbPortes === '2' || p.ouverture === cote)) u.push(`Embases charnières (${CONSTRUCTION.embase} du chant avant)`);
     u.push(ass.usinage);
     return u;
@@ -201,7 +215,7 @@ export function genererCaisson(p, nomMeuble) {
     });
   }
   const Li = W - 2 * e;
-  const usHB = () => [...(p.fond === 'rainure' ? [`Rainure fond ${RAINURE.ep}×${RAINURE.prof}`] : []), ass.usinage];
+  const usHB = () => [...(p.fond === 'rainure' ? [`Rainure fond ${RAINURE.ep}×${prR}`] : []), ass.usinage];
   panneaux.push({
     id: 'dessous', nom: 'Dessous', categorie: 'corps', materiau: p.matCorps, ep: e,
     longueur: Li, largeur: P, fil: false, chants: { L1: ch, L2: '', l1: '', l2: '' }, usinages: usHB(),
@@ -214,7 +228,7 @@ export function genererCaisson(p, nomMeuble) {
       taille: [Li, e, P], centre: [0, y0 + H - e / 2, 0], axeFil: 'x', eclate: [0, 1, 0],
     });
   } else {
-    const lt = 100;
+    const lt = Math.min(100, Math.floor((P - (p.fond === 'rainure' ? RAINURE.retrait + RAINURE.ep : 0)) / 2) - 1); // les deux traverses ne se croisent pas sur un caisson peu profond
     panneaux.push({
       id: 'traverse-av', nom: 'Traverse avant', categorie: 'corps', materiau: p.matCorps, ep: e,
       longueur: Li, largeur: lt, fil: false, chants: { L1: ch, L2: '', l1: '', l2: '' }, usinages: [ass.usinage],
@@ -240,7 +254,7 @@ export function genererCaisson(p, nomMeuble) {
 
   // Fond
   if (p.fond === 'rainure') {
-    const lf = W - 2 * e + 2 * (RAINURE.prof - 1), hf = H - 2 * e + 2 * (RAINURE.prof - 1);
+    const lf = W - 2 * e + 2 * (prR - 1), hf = H - 2 * e + 2 * (prR - 1);
     panneaux.push({
       id: 'fond', nom: 'Fond', categorie: 'fond', materiau: 'hdf-blanc', ep: EP_FOND_REF(),
       longueur: hf, largeur: lf, fil: false, chants: { L1: '', L2: '', l1: '', l2: '' }, usinages: [],
@@ -259,8 +273,8 @@ export function genererCaisson(p, nomMeuble) {
   const retraitAv = CONSTRUCTION.retraitEtagere;
   const Pe = P - retraitAr - retraitAv, Le = Li - 2, hInt = H - 2 * e;
   const yEtageres = [];
-  for (let i = 0; i < p.nbEtageres; i++) {
-    const y = y0 + e + (hInt * (i + 1)) / (p.nbEtageres + 1);
+  for (let i = 0; i < nbE; i++) {
+    const y = y0 + e + (hInt * (i + 1)) / (nbE + 1);
     yEtageres.push(y);
     panneaux.push({
       id: 'etagere-' + i, nom: 'Étagère', categorie: 'corps', materiau: p.matCorps, ep: e,
@@ -271,7 +285,7 @@ export function genererCaisson(p, nomMeuble) {
       objets3d.push({ type: 'taquet', categorie: 'quincaillerie', position: [sx * (Le / 2 - 6), y - e / 2 - 3, (retraitAr - retraitAv) / 2 + sz * (Pe / 2 - 40)], eclate: [0, 0, 0.9] });
     }
   }
-  if (p.nbEtageres > 0) quinc.push({ ref: 'Taquet d’étagère Ø5', marque: '—', refFab: '', qte: 4 * p.nbEtageres, poids: 0.002 });
+  if (nbE > 0) quinc.push({ ref: 'Taquet d’étagère Ø5', marque: '—', refFab: '', qte: 4 * nbE, poids: 0.002 });
 
   // Portes (recouvrement total)
   let profAvant = P / 2;
@@ -358,6 +372,10 @@ export function genererCaisson(p, nomMeuble) {
   const profTotale = (p.plan ? profAvant + p.debord : profAvant) + P / 2 + (p.fond === 'visse' ? EP_FOND_REF() : 0);
   return {
     nomMeuble, panneaux, quinc, objets3d, yEtageres,
+    // le fond entre dans les rainures des côtés, du dessus et du dessous
+    encastrements: p.fond === 'rainure' ? ['cote-gauche', 'cote-droite', 'dessous', 'dessus'].map((id) => ['fond', id, prR]) : [],
+    controle: p.porte ? { jeu: p.jeu } : {},
+    alerte: nbE < p.nbEtageres ? `${p.nbEtageres} étagères ne tiennent pas dans ${Math.round(hInt)} mm : ${nbE} posées.` : '',
     encombrement: { largeur: W, hauteur: hTotal, profondeur: profTotale, y0, zArriere: -P / 2 - (p.fond === 'visse' ? EP_FOND_REF() : 0), zAvant: p.plan ? profAvant + p.debord : profAvant },
   };
 }

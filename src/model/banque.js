@@ -115,7 +115,7 @@ export function genererBanque(p, nomMeuble) {
     const dev = o.cintre !== undefined ? longueurPolyligne(sur(o.cintre, o.s0, o.s1), false) : 0;
     let rayon = Infinity;
     for (let i = 1; i < pts.length - 1; i++) if (S[i] > o.s0 + 1e-6 && S[i] < o.s1 - 1e-6) { const v = Math.abs(virage(pts[i - 1], pts[i], pts[i + 1])); if (v > 1e-5 && v < ANGLE_VIF) rayon = Math.min(rayon, (S[i + 1] - S[i - 1]) / 2 / v); }
-    const droit = rayon > 1e5;
+    const droit = rayon === Infinity;
     panneaux.push({
       id: o.id, nom: o.cintre !== undefined ? o.nom.replace('cintrée', droit ? 'droite' : 'cintrée') : o.nom, categorie: o.cat, materiau: o.mat, ep: dev ? o.ep : o.haut, fil: !!dev, chants: { ...vide, ...(o.chants || {}) },
       longueur: r(dev || f.L), largeur: r(dev ? o.haut : f.H), aire: dev ? undefined : aire(f.contour),
@@ -172,7 +172,8 @@ export function genererBanque(p, nomMeuble) {
   const couche = (id, nom, d0, ep, mat, decal) => {
     let n = 0;
     for (let k = 0; k < bornes.length - 1; k++) {
-      const a = bornes[k], l = bornes[k + 1] - a, m = Math.max(1, Math.ceil((longueurPolyligne(sur(d0 + ep / 2, a, a + l), false) - 0.01) / (MATERIAUX[mat].format[0] - 20)));
+      const a = bornes[k], l = bornes[k + 1] - a, [fl, fw] = MATERIAUX[mat].format, long = Hs <= fw - 20 ? fl - 20 : fw - 20; // plus haut que la largeur du panneau : on le prend en travers
+      const m = Math.max(1, Math.ceil((longueurPolyligne(sur(d0 + ep / 2, a, a + l), false) - 0.01) / long));
       const f = decal && m > 1 ? [0, ...Array.from({ length: m }, (_, i) => (i + 0.5) / m), 1] : Array.from({ length: m + 1 }, (_, i) => i / m);
       f.slice(1).forEach((x, i) => bande({ id: `${id}-${n++}`, nom, d0, d1: d0 + ep, s0: a + l * f[i], s1: a + l * x, y: 0, haut: Hs, ep, mat, cat: 'facade', cintre: d0 + ep / 2, eclate: [0, 0, 0.8] }));
     }

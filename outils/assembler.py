@@ -17,6 +17,7 @@ ORDRE = [
     "src/model/banque.js",
     "src/model/fauteuil.js",
     "src/model/projet.js",
+    "src/model/controle.js",
     "src/model/debit.js",
     "src/model/calepinage.js",
     "src/model/chargement.js",
