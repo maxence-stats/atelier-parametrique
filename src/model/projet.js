@@ -2,6 +2,7 @@
 import { TYPOLOGIES, POSE_Y, genererCaisson, genererLibre, genererPlanTravail, genererPanneau } from './caisson.js';
 import { genererBanque } from './banque.js';
 import { genererFauteuil } from './fauteuil.js';
+import { genererClaireVoie, genererTable } from './briques.js';
 import { echantillonner, contoursFermes, contoursPourExtrusion, boite, longueurPolyligne } from '../cad/geometrie.js';
 
 export function nouveauProjet() {
@@ -86,6 +87,8 @@ export function genererModule(m) {
   const res = m.typo === 'libre' ? genererLibre(m.params, `${m.id} · ${m.params.nom || t.nom}`)
     : m.typo === 'plan-travail' ? genererPlanTravail(m.params, `${m.id} · Plan de travail ${m.params.largeur}`)
     : m.typo === 'panneau' ? genererPanneau(m.params, `${m.id} · ${m.params.nom} ${m.params.hauteur}`)
+    : m.typo === 'claire-voie' ? genererClaireVoie(m.params, `${m.id} · Claire-voie ${m.params.largeur}`)
+    : m.typo === 'table' ? genererTable(m.params, `${m.id} · Table ${m.params.largeur} × ${m.params.profondeur}`)
     : m.typo === 'fauteuil' ? genererFauteuil(m.params, `${m.id} · Fauteuil ${m.params.largeur}`)
     : m.typo === 'banque' ? genererBanque(m.params, `${m.id} · Banque d’accueil ${m.params.largeur}`)
     : genererCaisson({ ...m.params, __typo: m.typo }, `${m.id} · ${t.nom} ${m.params.largeur}`);
@@ -96,10 +99,39 @@ export function genererModule(m) {
 }
 
 // Tous les panneaux et objets du projet, en coordonnées « pièce » (mm).
+// Copies d'une brique répétée : même réglages, positions calculées (en ligne ou le long d'une courbe du Dessin)
+export function instances(projet, m) {
+  const R = m.reseau;
+  if (!R?.actif || R.nb < 2) return [m];
+  const out = [m], copie = (k, dp, drot) => ({ ...m, id: `${m.id}.${k + 1}`, ref: m.id, position: m.position.map((v, i) => v + dp[i]), rotation: ((((m.rotation || 0) + drot) % 360) + 360) % 360 });
+  if (R.axe !== 'courbe') {
+    const pas = R.mode === 'repartir' ? R.longueur / (R.nb - 1) : R.pas, i = { x: 0, y: 1, z: 2 }[R.axe];
+    for (let k = 1; k < R.nb; k++) { const d = [0, 0, 0]; d[i] = k * pas; out.push(copie(k, d, 0)); }
+    return out;
+  }
+  const e = (projet.esquisse?.entites || []).find((x) => x.id === R.courbe), t = e && echantillonner(e)[0];
+  if (!t) return out;
+  const pts = t.ferme ? [...t.pts, t.pts[0]] : t.pts, L = longueurPolyligne(pts, false), S = [0];
+  for (let i = 1; i < pts.length; i++) S.push(S[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  // arc et cercle : position et tangente exactes (pas de polygone approché)
+  const rond = e.type === 'cercle' ? { c: [e.cx, e.cy], r: e.r, a0: Math.PI / 2, sens: -1, L: 2 * Math.PI * e.r } : e.type === 'arc' ? { c: e.c, r: e.r, a0: e.a0, sens: 1, L: e.r * (((e.a1 - e.a0) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) || 2 * Math.PI) } : null;
+  if (rond) { /* remplace la longueur échantillonnée */ }
+  const sur0 = (s) => { let i = 1; while (i < pts.length - 1 && S[i] < s) i++; const k = (s - S[i - 1]) / (S[i] - S[i - 1] || 1), a = pts[i - 1], b = pts[i]; return { p: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], ang: Math.atan2(b[1] - a[1], b[0] - a[0]) }; };
+  const sur = rond ? (s) => { const a = rond.a0 + (rond.sens * s) / rond.r; return { p: [rond.c[0] + rond.r * Math.cos(a), rond.c[1] + rond.r * Math.sin(a)], ang: a + (rond.sens * Math.PI) / 2 }; } : sur0;
+  const Lv = rond ? rond.L : L;
+  const pas = R.mode === 'repartir' ? (t.ferme ? Lv / R.nb : Lv / (R.nb - 1)) : R.pas, n = R.mode === 'repartir' ? R.nb : Math.min(R.nb, Math.floor(Lv / pas + 1e-9) + 1);
+  const o = sur(0);
+  for (let k = 1; k < n; k++) {
+    const q = sur(k * pas), dx = q.p[0] - o.p[0], dz = -(q.p[1] - o.p[1]);
+    out.push(copie(k, [dx, 0, dz], R.tangente ? ((q.ang - o.ang) * 180) / Math.PI : 0));
+  }
+  return out;
+}
+
 export function aplatir(projet) {
   const panneaux = [], objets = [], quinc = [], modules = [];
-  for (const m of projet.modules) {
-    const g = genererModule(m);
+  for (const m0 of projet.modules) for (const m of instances(projet, m0)) {
+    const g = m === m0 ? genererModule(m0) : modules[modules.length - 1].gen;
     const [ox, oy, oz] = m.position;
     modules.push({ module: m, gen: g });
     // rotation du meuble autour de la verticale (degrés, sens trigonométrique vu de dessus)
@@ -109,7 +141,7 @@ export function aplatir(projet) {
     const taille = (t) => (quart ? [t[2], t[1], t[0]] : t);
     const biais = Math.abs(ca * sa) > 1e-9;
     for (const p of g.panneaux) {
-      const q = { ...p, moduleId: m.id, meuble: g.nomMeuble, monde: tourne(p.centre), taille: taille(p.taille), tailleLocale: p.taille };
+      const q = { ...p, moduleId: m.id, moduleRef: m0.id, meuble: g.nomMeuble, monde: tourne(p.centre), taille: taille(p.taille), tailleLocale: p.taille };
       if (p.rotY !== undefined || p.forme?.orientation === 'plat' || biais) {
         // contour réel vu de dessus (pièces courbes ou de biais) et boîte qui l'entoure
         const [lx, , lz] = p.taille, f = p.forme?.orientation === 'plat' ? p.forme : null, b = p.rotY || 0, cb = Math.cos(b), sb = Math.sin(b);
@@ -131,7 +163,7 @@ export function aplatir(projet) {
       panneaux.push(q);
     }
     for (const o of g.objets3d) objets.push({ ...o, moduleId: m.id, monde: tourne(o.position) });
-    for (const q of g.quinc) quinc.push({ ...q, moduleId: m.id });
+    for (const q of g.quinc) quinc.push({ ...q, moduleId: m0.id });
   }
   return { panneaux, objets, quinc, modules };
 }

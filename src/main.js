@@ -1,12 +1,13 @@
 import { Visionneuse } from './render/visionneuse.js';
 import { SIGNATURE } from './plans/signature.js';
 import { controlerModule } from './model/controle.js';
+import { RESEAU_DEFAUT, SCHEMA_RESEAU } from './model/briques.js';
 import { schemaCaisson, TYPOLOGIES, SCHEMA_LIBRE, SCHEMAS, CONSTRUCTION } from './model/caisson.js';
 import { etapesPose, etapesAssemblage } from './model/montage.js';
 import { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } from './render/modeles3d.js';
 import { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES } from './cad/editeur.js';
 import { contoursFermes as contoursFermesCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD } from './cad/geometrie.js';
-import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, suivreTraces, typesPourCourbe, boiteModule, aimanter, genererModule } from './model/projet.js';
+import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, typesPourCourbe, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
 import { exporterExcel } from './export/excel.js';
 import { genererFeuille, FORMATS, TRAITS } from './plans/plans.js';
@@ -110,11 +111,35 @@ function afficherInspecteur() {
   if (m) {
     // contrôle de fabrication du meuble sélectionné
     const g = plat.modules.find((x) => x.module === m)?.gen, c = g && controlerModule(g, m.params);
+    if (c && m.reseau?.actif) {
+      // les copies ne doivent pas se traverser
+      // emprise vraie au sol de chaque copie (rectangle tourné), comparée par axes séparateurs
+      const emp = plat.modules.filter((x) => (x.module.ref || x.module.id) === m.id).map(({ module: x, gen: gg }) => {
+        const e = gg.encombrement, a = ((x.rotation || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+        return { y: [x.position[1], x.position[1] + e.hauteur], p: [[-e.largeur / 2, e.zArriere], [e.largeur / 2, e.zArriere], [e.largeur / 2, e.zAvant], [-e.largeur / 2, e.zAvant]].map(([u, w]) => [u * ca + w * sa + x.position[0], -u * sa + w * ca + x.position[2]]) };
+      });
+      const penetration = (A, B) => {
+        let mini = Infinity;
+        for (const P of [A, B]) for (let i = 0; i < 4; i++) {
+          const [x1, z1] = P[i], [x2, z2] = P[(i + 1) % 4], n = [z1 - z2, x2 - x1], l = Math.hypot(...n), pr = (Q) => Q.map((q) => (q[0] * n[0] + q[1] * n[1]) / l);
+          const a = pr(A), b = pr(B);
+          mini = Math.min(mini, Math.min(Math.max(...a), Math.max(...b)) - Math.max(Math.min(...a), Math.min(...b)));
+        }
+        return mini;
+      };
+      for (let i = 0; i < emp.length; i++) for (let j = i + 1; j < emp.length; j++) {
+        c.nb++;
+        const A = emp[i], B = emp[j], o = [penetration(A.p, B.p), Math.min(A.y[1], B.y[1]) - Math.max(A.y[0], B.y[0])];
+        if (o.every((v) => v > 0.01)) { c.defauts.push({ niveau: 'erreur', texte: `Les copies ${i + 1} et ${j + 1} se chevauchent de ${Math.round(Math.min(...o) * 10) / 10} mm : augmente le pas.` }); c.ok = false; }
+      }
+    }
+    if (c && g.info) c.defauts.unshift({ niveau: 'info', texte: g.info });
     if (c) {
       const d = document.createElement('div');
-      d.className = 'carte controle ' + (c.ok ? (c.defauts.length ? 'alerte' : 'ok') : 'ko');
-      d.innerHTML = `<div class="carte-titre"><b>${c.ok ? (c.defauts.length ? '⚠' : '✓') : '✕'} Contrôle de fabrication</b><span class="note">${c.nb} vérifications</span></div>`
-        + (c.defauts.length ? `<ul>${c.defauts.slice(0, 8).map((x) => `<li class="${x.niveau}">${x.texte}</li>`).join('')}</ul>${c.defauts.length > 8 ? `<div class="note">… et ${c.defauts.length - 8} autres</div>` : ''}` : '<div class="note">Aucune pièce ne se traverse, aucune n’est en l’air, la fiche de débit donne les cotes de la 3D, les jeux sont respectés.</div>');
+      const att = c.defauts.some((x) => x.niveau === 'alerte');
+      d.className = 'carte controle ' + (c.ok ? (att ? 'alerte' : 'ok') : 'ko');
+      d.innerHTML = `<div class="carte-titre"><b>${c.ok ? (att ? '⚠' : '✓') : '✕'} Contrôle de fabrication</b><span class="note">${c.nb} vérifications</span></div>`
+        + (c.defauts.some((x) => x.niveau !== 'info') ? `<ul>${c.defauts.slice(0, 8).map((x) => `<li class="${x.niveau}">${x.texte}</li>`).join('')}</ul>${c.defauts.length > 8 ? `<div class="note">… et ${c.defauts.length - 8} autres</div>` : ''}` : (c.defauts[0]?.niveau === 'info' ? `<div class="note"><b>${c.defauts[0].texte}</b></div>` : '') + '<div class="note">Aucune pièce ne se traverse, aucune n’est en l’air, la fiche de débit donne les cotes de la 3D, les jeux sont respectés.</div>');
       box.appendChild(d);
     }
   }
@@ -202,7 +227,76 @@ function carteModule(m) {
     }
     cm.appendChild(det);
   });
+  // Répéter : copies liées
+  m.reseau = { ...RESEAU_DEFAUT, ...(m.reseau || {}) };
+  const R = m.reseau, rd = document.createElement('details');
+  rd.className = 'groupe'; rd.open = R.actif || (sel.ouverts || []).includes('Répéter');
+  rd.innerHTML = '<summary>Répéter</summary>';
+  const pseudo = { params: R };
+  for (const c of SCHEMA_RESEAU) {
+    if (c.si && !R[c.si]) continue;
+    if (c.cle === 'pas' && R.mode !== 'pas') continue;
+    if (c.cle === 'longueur' && (R.mode !== 'repartir' || R.axe === 'courbe')) continue;
+    if (c.cle === 'tangente' && R.axe !== 'courbe') continue;
+    rd.appendChild(champ(pseudo, c));
+  }
+  if (R.actif && R.axe === 'courbe') {
+    const ents = (projet.esquisse?.entites || []).filter((e) => !['rect'].includes(e.type) || true);
+    const d = document.createElement('div');
+    d.className = 'champ';
+    d.innerHTML = `<label>Courbe</label><select><option value="">— choisir —</option>${ents.map((e) => `<option value="${e.id}" ${R.courbe === e.id ? 'selected' : ''}>${e.id} · ${{ ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', arc: 'arc', courbe: 'courbe', chemin: 'courbe jointe', region: 'contour' }[e.type] || e.type}</option>`).join('')}</select>`;
+    d.querySelector('select').onchange = (e) => { R.courbe = e.target.value; recalculer(true); };
+    rd.appendChild(d);
+    if (!ents.length) rd.insertAdjacentHTML('beforeend', '<div class="note">Trace d’abord une courbe dans l’onglet Dessin.</div>');
+  }
+  if (R.actif) { const n = instances(projet, m).length; rd.insertAdjacentHTML('beforeend', `<div class="note">${n} exemplaires : la fiche de débit les compte, changer la brique change toutes les copies.</div>`); }
+  cm.appendChild(rd);
+  const bb = document.createElement('div');
+  bb.className = 'ligne-btn';
+  bb.innerHTML = '<button class="btn-mini" data-a="brique" title="Enregistre ce meuble (ou la sélection) dans Ajouter › Mes briques, pour tous tes projets">★ Enregistrer comme brique</button>';
+  bb.querySelector('[data-a=brique]').onclick = () => enregistrerBrique(idsSel());
+  cm.appendChild(bb);
   return cm;
+}
+
+// ---------- Mes briques : compositions enregistrées dans le navigateur, réutilisables dans tous les projets
+const CLE_BRIQUES = 'atelier-briques';
+const lireBriques = () => { try { return JSON.parse(localStorage.getItem(CLE_BRIQUES) || '[]'); } catch { return []; } };
+function enregistrerBrique(ids, nomImpose) {
+  const ms = projet.modules.filter((m) => ids.includes(m.id));
+  if (!ms.length) return;
+  const nom = nomImpose || prompt('Nom de la brique (ex. « Caisson évier + joue »)', ms.length > 1 ? `Composition de ${ms.length} meubles` : nomTypo(ms[0]));
+  if (!nom) return;
+  const x0 = Math.min(...ms.map((m) => m.position[0]));
+  const b = { nom, date: new Date().toISOString().slice(0, 10), modules: ms.map((m) => ({ typo: m.typo, params: JSON.parse(JSON.stringify(m.params)), surcharges: JSON.parse(JSON.stringify(m.surcharges || {})), rotation: m.rotation || 0,
+    reseau: m.reseau?.axe === 'courbe' ? { ...m.reseau, actif: false } : m.reseau, rel: [m.position[0] - x0, m.position[1], m.position[2]] })) };
+  const l = lireBriques().filter((x) => x.nom !== nom);
+  l.push(b);
+  try { localStorage.setItem(CLE_BRIQUES, JSON.stringify(l)); } catch { alert('Le navigateur refuse d’enregistrer (stockage plein ?)'); return; }
+  menuBriques();
+  $('#aide').textContent = `Brique « ${nom} » enregistrée : Ajouter › Mes briques.`;
+}
+function poserBrique(b) {
+  const droite = projet.modules.length ? Math.max(...plat.modules.map(({ module, gen }) => boiteModule(module, gen).x1)) + 100 : 0;
+  const x0 = Math.min(...b.modules.map((m) => m.rel[0] - (m.params.largeur || 0) / 2));
+  const ids = b.modules.map((s) => {
+    projet.compteur++;
+    const m = { id: 'M' + projet.compteur, typo: s.typo, params: JSON.parse(JSON.stringify(s.params)), surcharges: JSON.parse(JSON.stringify(s.surcharges || {})), rotation: s.rotation, reseau: s.reseau && { ...s.reseau },
+      position: [droite - x0 + s.rel[0], s.rel[1], s.rel[2]] };
+    projet.modules.push(m);
+    return m.id;
+  });
+  vue.cadre = false;
+  choisirPlusieurs(ids);
+}
+function menuBriques() {
+  document.querySelectorAll('#menu-ajouter .mes-briques').forEach((x) => x.remove());
+  const l = lireBriques();
+  const h = `<hr class="mes-briques"><div class="note mes-briques" style="padding:4px 10px;font-weight:600">Mes briques</div>` + (l.length
+    ? l.map((b, i) => `<button class="mes-briques" data-brique="${i}">★ ${b.nom}<small>${b.modules.length} élément${b.modules.length > 1 ? 's' : ''}</small></button>`).join('')
+    : '<div class="note mes-briques" style="padding:2px 10px 6px">Sélectionne un meuble puis « ★ Enregistrer comme brique ».</div>');
+  $('#menu-ajouter').insertAdjacentHTML('beforeend', h);
+  document.querySelectorAll('#menu-ajouter [data-brique]').forEach((x) => (x.onclick = () => { fermerMenus(); poserBrique(lireBriques()[+x.dataset.brique]); }));
 }
 
 function champ(m, c) {
@@ -311,7 +405,8 @@ const AIDE = $('#aide').textContent;
 // ---------- Sélection multiple : fenêtre à la souris, ou Maj / Ctrl + clic
 const idsSel = () => (sel.multi?.length ? sel.multi : sel.moduleId ? [sel.moduleId] : []);
 const choisirPlusieurs = (ids) => choisir({ moduleId: ids[0] || null, pieceId: null, multi: ids.length > 1 ? ids : undefined });
-vue.onFenetre = (ids, e) => {
+vue.onFenetre = (ids0, e) => {
+  const ids = [...new Set(ids0.map((x) => x.split('.')[0]))];
   if (modeAligner) return;
   const avant = idsSel();
   choisirPlusieurs(e.ctrlKey ? avant.filter((x) => !ids.includes(x)) : e.shiftKey ? [...new Set([...avant, ...ids])] : ids);
@@ -334,6 +429,7 @@ function supprimerSel() {
   choisir({ moduleId: null, pieceId: null });
 }
 vue.onSelection = (s, e) => {
+  if (s.moduleId?.includes('.')) s = { moduleId: s.moduleId.split('.')[0], pieceId: null };
   if (modeAligner) {
     if (s.moduleId && s.moduleId !== sel.moduleId) {
       const m = moduleSel(), ref = projet.modules.find((x) => x.id === s.moduleId);
@@ -487,7 +583,7 @@ for (const [k, t] of Object.entries(TYPOLOGIES)) {
   b.onclick = () => { const m = ajouterModule(projet, k); fermerMenus(); choisir({ moduleId: m.id, pieceId: null }); };
   menuAjouter.appendChild(b);
 }
-menuAjouter.insertAdjacentHTML('beforeend', '<hr><div class="note" style="padding:4px 10px">Bientôt : tables, chaises, panneaux claire-voie, caissons d’angle.</div>');
+menuBriques();
 
 const VISIBLES = [['facade', 'Façades (portes)'], ['corps', 'Corps et étagères'], ['fond', 'Fonds'], ['plan', 'Plans de travail'], ['quincaillerie', 'Quincaillerie et assemblages'], ['garnissage', 'Coussins et garnissage'], ['cotes', 'Cotes 3D']];
 for (const [k, n] of VISIBLES) {
@@ -2082,6 +2178,52 @@ if (q.has('testprecision')) setTimeout(() => {
   for (const k of cles.slice(0, 25)) res.push(`ECHEC ${bilan[k]}× ${k} || ex. ${exemples[k]}`);
   console.log('TESTCAD ' + res.join(' | '));
 }, 300);
+if (q.has('testbriques')) setTimeout(() => {
+  const res = [], ok = (n, c, d) => res.push(`${c ? 'OK ' : 'ECHEC '}${n} (${d})`);
+  try {
+    projet = nouveauProjet(); preparerProjet(); vue.cadre = false;
+    const cv = ajouterModule(projet, 'claire-voie'); Object.assign(cv.params, { largeur: 1200, lLatte: 40, vide: 20 });
+    recalculer(false);
+    let lat = plat.panneaux.filter((p) => p.id.startsWith('latte'));
+    const xs = lat.map((p) => p.monde[0]).sort((a, b) => a - b), pas = xs.slice(1).map((x, i) => x - xs[i]);
+    ok('claire-voie : 20 lattes, pas égal', lat.length === 20 && pas.every((v) => Math.abs(v - pas[0]) < 1e-6) && Math.abs(xs[19] - xs[0] + 40 - 1200) < 1e-6, `${lat.length} lattes, pas ${pas[0].toFixed(4)}`);
+    cv.params.calage = 'vide'; cv.params.vide = 25; cv.params.largeur = 1210; recalculer(false);
+    lat = plat.panneaux.filter((p) => p.id.startsWith('latte')); const xv = lat.map((p) => p.monde[0]).sort((a, b) => a - b);
+    ok('claire-voie : vide imposé exact', Math.abs(xv[1] - xv[0] - 40 - 25) < 1e-9, (xv[1] - xv[0] - 40).toFixed(6));
+    const ct = controlerModule(plat.modules[0].gen); ok('claire-voie contrôlée', ct.ok, ct.defauts.map((d) => d.texte).join(' ; '));
+    const t = ajouterModule(projet, 'table'); recalculer(false);
+    const gt = plat.modules.find((x) => x.module === t).gen, c2 = controlerModule(gt);
+    ok('table contrôlée', c2.ok, c2.defauts.map((d) => d.texte).join(' ; '));
+    const pl = plat.panneaux.find((p) => p.moduleId === t.id && p.id === 'plateau');
+    ok('table : hauteur exacte', Math.abs(pl.monde[1] + pl.taille[1] / 2 - 750) < 1e-9, pl.monde[1] + pl.taille[1] / 2);
+    // répétition en ligne
+    const c = ajouterModule(projet, 'caisson-bas'); c.reseau = { ...RESEAU_DEFAUT, actif: true, nb: 4, pas: 600, axe: 'x' }; recalculer(false);
+    const cp = plat.modules.filter((x) => (x.module.ref || x.module.id) === c.id);
+    ok('4 caissons répétés au pas de 600', cp.length === 4 && cp.every((x, i) => x.module.position[0] === c.position[0] + 600 * i), cp.map((x) => x.module.position[0]).join());
+    const cotes = lignes.filter((l) => l.moduleId === c.id && /Côté/.test(l.nom)).reduce((s, l) => s + l.qte, 0);
+    ok('fiche : les côtés des 4 caissons comptés ensemble', cotes === 8, cotes);
+    c.params.largeur = 500; recalculer(false);
+    ok('changer la brique change les copies', plat.panneaux.filter((p) => p.moduleRef === c.id && p.id === 'dessous').every((p) => p.taille[0] === 458) && plat.panneaux.filter((p) => p.moduleRef === c.id && p.id === 'dessous').length === 4, '');
+    c.params.largeur = 700; recalculer(false); choisir({ moduleId: c.id, pieceId: null });
+    ok('copies qui se chevauchent : défaut signalé', /se chevauchent/.test($('.carte.controle')?.textContent || ''), $('.carte.controle')?.textContent.slice(0, 80));
+    // répétition le long d'un arc
+    const arc = { id: 'E1', type: 'arc', c: [0, 0], r: 2000, a0: Math.PI * 0.25, a1: Math.PI * 0.75 };
+    projet.esquisse.entites = [arc]; c.params.largeur = 400;
+    c.reseau = { ...RESEAU_DEFAUT, actif: true, nb: 5, mode: 'repartir', axe: 'courbe', courbe: 'E1', tangente: true }; recalculer(false);
+    const ca = plat.modules.filter((x) => (x.module.ref || x.module.id) === c.id).map((x) => x.module);
+    const d = ca.slice(1).map((m, i) => Math.hypot(m.position[0] - ca[i].position[0], m.position[2] - ca[i].position[2]));
+    const corde = 2 * 2000 * Math.sin(Math.PI / 2 / 4 / 2);
+    ok('5 caissons répartis sur un arc, tournés', ca.length === 5 && d.every((v) => Math.abs(v - corde) < 1e-6) && Math.abs(((ca[4].rotation || 0) - (ca[0].rotation || 0) + 360) % 360 - 90) < 1e-6, d.map((v) => v.toFixed(2)).join() + ' / ' + corde.toFixed(2) + ' ; rot ' + ca.map((m) => (m.rotation || 0).toFixed(1)).join());
+    // mes briques
+    try { localStorage.removeItem(CLE_BRIQUES); } catch {}
+    enregistrerBrique([t.id, cv.id], 'Essai'); const avant = projet.modules.length;
+    poserBrique(lireBriques().find((b) => b.nom === 'Essai')); recalculer(false);
+    ok('brique enregistrée puis reposée', projet.modules.length === avant + 2 && [...document.querySelectorAll('#menu-ajouter [data-brique]')].some((x) => x.textContent.includes('Essai')), projet.modules.length);
+    try { localStorage.removeItem(CLE_BRIQUES); } catch {}
+    if (q.get('testbriques') === 'vue') { projet.modules = projet.modules.filter((m) => m === c || m === cv || m === t); cv.position = [-1500, 0, 2600]; t.position = [1000, 0, 2600]; vue.cadre = false; choisir({ moduleId: c.id, pieceId: null }); }
+  } catch (err) { res.push('ERREUR ' + err.stack); }
+  console.log('TESTCAD ' + res.join(' | '));
+}, 400);
 if (q.has('testsig')) {
   // Signature de test : trait blanc sur fond noir, comme une photo
   const c = Object.assign(document.createElement('canvas'), { width: 600, height: 600 }), x = c.getContext('2d');

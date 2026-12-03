@@ -1574,11 +1574,106 @@ function genererFauteuil(p, nomMeuble) {
 return { genererFauteuil };
 })();
 
+const __m_model_briques = (() => {
+// Briques supplémentaires : claire-voie et table. Chaque brique est précise (cotes exactes, contrôlée)
+// et se répète ou se compose avec les autres dans le projet.
+// Repère local : x = largeur, y = hauteur (sol = 0), z = profondeur (avant = +z).
+const { TYPOLOGIES, SCHEMAS } = __m_model_caisson;
+
+const n = (cle, label, min, max, unite = 'mm', pas = 1) => ({ cle, label, type: 'nombre', min, max, pas, unite });
+const vide = { L1: '', L2: '', l1: '', l2: '' };
+const r = (v) => Math.round(v * 10) / 10;
+
+// ---------- Claire-voie : lattes verticales vissées sur deux lisses
+TYPOLOGIES['claire-voie'] = { nom: 'Claire-voie', defauts: {
+  largeur: 1200, hauteur: 2200, profondeur: 40, calage: 'largeur', lLatte: 40, epLatte: 20, vide: 20,
+  lisses: true, hLisse: 60, epLisse: 20, retraitLisse: 100, matLatte: 'chene-massif', matLisse: 'chene-massif' } };
+SCHEMAS['claire-voie'] = [
+  { groupe: 'Dimensions', champs: [n('largeur', 'Largeur', 100, 6000), n('hauteur', 'Hauteur', 100, 3000),
+    { cle: 'calage', label: 'Ce qui est imposé', type: 'choix', options: [['largeur', 'La largeur (le vide s’ajuste)'], ['vide', 'Le vide (la largeur s’ajuste)']] }] },
+  { groupe: 'Lattes', champs: [n('lLatte', 'Largeur d’une latte', 10, 200), n('epLatte', 'Épaisseur d’une latte', 8, 80), n('vide', 'Vide entre lattes', 2, 300), { cle: 'matLatte', label: 'Matériau', type: 'materiau' }] },
+  { groupe: 'Lisses (au dos)', champs: [{ cle: 'lisses', label: 'Lisses haute et basse', type: 'case' }, { ...n('hLisse', 'Hauteur des lisses', 20, 200), si: 'lisses' },
+    { ...n('epLisse', 'Épaisseur des lisses', 10, 60), si: 'lisses' }, { ...n('retraitLisse', 'Distance au bout des lattes', 0, 600), si: 'lisses' }, { cle: 'matLisse', label: 'Matériau des lisses', type: 'materiau', si: 'lisses' }] },
+];
+function genererClaireVoie(p, nomMeuble) {
+  const l = p.lLatte, e = p.epLatte, H = p.hauteur, lisses = p.lisses && H >= 2 * p.hLisse + 20, eL = lisses ? p.epLisse : 0;
+  // les deux lisses restent sur les lattes et ne se touchent pas
+  const retrait = Math.max(0, Math.min(p.retraitLisse, (H - 2 * p.hLisse - 20) / 2));
+  let nb, v, W;
+  if (p.calage === 'vide') { nb = Math.max(1, Math.round((p.largeur + p.vide) / (l + p.vide))); v = p.vide; W = nb * l + (nb - 1) * v; }
+  else { W = Math.max(p.largeur, l); nb = Math.max(1, Math.round((W + p.vide) / (l + p.vide))); while (nb > 1 && W - nb * l < 0) nb--; v = nb > 1 ? (W - nb * l) / (nb - 1) : 0; }
+  const panneaux = [];
+  for (let i = 0; i < nb; i++) panneaux.push({
+    id: `latte-${i}`, nom: 'Latte', categorie: 'corps', materiau: p.matLatte, ep: e, longueur: H, largeur: l, fil: true, chants: vide,
+    usinages: lisses ? [`2 vis par lisse, à ${r(-W / 2 + l / 2 + i * (l + v) + W / 2)} du bord gauche`] : [],
+    taille: [l, H, e], centre: [-W / 2 + l / 2 + i * (l + v), H / 2, e / 2], axeFil: 'y', eclate: [0, 0, 0.6],
+  });
+  if (lisses) for (const [id, nom, y] of [['lisse-basse', 'Lisse basse', retrait + p.hLisse / 2], ['lisse-haute', 'Lisse haute', H - retrait - p.hLisse / 2]]) panneaux.push({
+    id, nom, categorie: 'corps', materiau: p.matLisse, ep: eL, longueur: r(W), largeur: p.hLisse, fil: true, chants: vide,
+    usinages: [`Pas des lattes : ${r(l + v)} mm (latte ${l} + vide ${r(v)})`], taille: [W, p.hLisse, eL], centre: [0, y, -eL / 2], axeFil: 'x', eclate: [0, 0, -0.6],
+  });
+  const alerte = p.lisses && !lisses ? 'Trop basse pour deux lisses : lattes seules.' : retrait < p.retraitLisse ? `Lisses ramenées à ${r(retrait)} mm du bout des lattes.` : p.largeur < l ? `Largeur portée à ${l} mm (une latte).` : p.calage === 'vide' ? (Math.abs(W - p.largeur) > 0.05 ? `Largeur réelle ${r(W)} mm pour ${nb} lattes au vide exact de ${v} mm.` : '')
+    : Math.abs(v - p.vide) > 0.05 ? `Vide réel ${r(v)} mm (demandé ${p.vide}) pour ${nb} lattes sur ${W} mm.` : '';
+  return {
+    nomMeuble, panneaux, objets3d: [], yEtageres: [], alerte, info: `${nb} lattes · vide ${r(v)} mm · pas ${r(l + v)} mm`,
+    quinc: lisses ? [{ ref: 'Vis inox 4×35 tête fraisée', marque: '—', refFab: '', qte: nb * 4, poids: 0.004 }] : [],
+    encombrement: { largeur: W, hauteur: H, profondeur: e + eL, y0: 0, zArriere: -eL, zAvant: e },
+  };
+}
+
+// ---------- Table : quatre pieds, ceinture, plateau
+TYPOLOGIES.table = { nom: 'Table', defauts: {
+  largeur: 1600, profondeur: 800, hauteur: 750, epPlateau: 30, debord: 60, sPied: 60, hCeinture: 90, epCeinture: 22, retraitCeinture: 8,
+  matPlateau: 'plaque-chene', matPied: 'chene-massif' } };
+SCHEMAS.table = [
+  { groupe: 'Dimensions', champs: [n('largeur', 'Longueur', 400, 3000), n('profondeur', 'Largeur', 300, 1200), n('hauteur', 'Hauteur', 300, 1100)] },
+  { groupe: 'Plateau', champs: [n('epPlateau', 'Épaisseur', 12, 80), n('debord', 'Débord au-delà des pieds', 0, 400), { cle: 'matPlateau', label: 'Matériau', type: 'materiau' }] },
+  { groupe: 'Piètement', champs: [n('sPied', 'Section des pieds', 25, 150), n('hCeinture', 'Hauteur de ceinture', 0, 250), n('epCeinture', 'Épaisseur de ceinture', 15, 50),
+    n('retraitCeinture', 'Retrait de la ceinture / face des pieds', 0, 40), { cle: 'matPied', label: 'Matériau', type: 'materiau' }] },
+];
+function genererTable(p, nomMeuble) {
+  const L = p.largeur, P = p.profondeur, ep = p.epPlateau, s = p.sPied, hp = p.hauteur - ep, d = Math.min(p.debord, L / 2 - s - 40, P / 2 - s - 40);
+  const xP = L / 2 - d - s / 2, zP = P / 2 - d - s / 2, panneaux = [];
+  panneaux.push({ id: 'plateau', nom: 'Plateau', categorie: 'plan', materiau: p.matPlateau, ep, longueur: L, largeur: P, fil: true, chants: { L1: 'ABS2', L2: 'ABS2', l1: 'ABS2', l2: 'ABS2' },
+    usinages: [`Fixation par 8 taquets de ceinture`], taille: [L, ep, P], centre: [0, hp + ep / 2, 0], axeFil: 'x', eclate: [0, 1.2, 0] });
+  for (const [sx, sz, nom] of [[-1, 1, 'avant G'], [1, 1, 'avant D'], [-1, -1, 'arrière G'], [1, -1, 'arrière D']]) panneaux.push({
+    id: `pied-${sx > 0 ? 'd' : 'g'}${sz > 0 ? 'av' : 'ar'}`, nom: `Pied ${nom}`, categorie: 'corps', materiau: p.matPied, ep: s, longueur: hp, largeur: s, fil: true, chants: vide,
+    usinages: p.hCeinture ? ['2 mortaises (ou Domino) pour la ceinture'] : [], taille: [s, hp, s], centre: [sx * xP, hp / 2, sz * zP], axeFil: 'y', eclate: [sx * 0.5, -0.3, sz * 0.5] });
+  if (p.hCeinture > 0) {
+    const y = hp - p.hCeinture / 2, e = p.epCeinture, lx = 2 * xP - s, lz = 2 * zP - s, rt = Math.min(p.retraitCeinture, s - e);
+    for (const sz of [1, -1]) panneaux.push({ id: `ceinture-${sz > 0 ? 'av' : 'ar'}`, nom: `Ceinture ${sz > 0 ? 'avant' : 'arrière'}`, categorie: 'corps', materiau: p.matPied, ep: e, longueur: r(lx), largeur: p.hCeinture, fil: true, chants: vide,
+      usinages: ['Tenons ou Domino aux deux bouts'], taille: [lx, p.hCeinture, e], centre: [0, y, sz * (zP + s / 2 - rt - e / 2)], axeFil: 'x', eclate: [0, -0.2, sz * 0.4] });
+    for (const sx of [1, -1]) panneaux.push({ id: `ceinture-${sx > 0 ? 'd' : 'g'}`, nom: `Ceinture ${sx > 0 ? 'droite' : 'gauche'}`, categorie: 'corps', materiau: p.matPied, ep: e, longueur: r(lz), largeur: p.hCeinture, fil: true, chants: vide,
+      usinages: ['Tenons ou Domino aux deux bouts'], taille: [e, p.hCeinture, lz], centre: [sx * (xP + s / 2 - rt - e / 2), y, 0], axeFil: 'z', eclate: [sx * 0.4, -0.2, 0] });
+  }
+  return {
+    nomMeuble, panneaux, objets3d: [], yEtageres: [], alerte: d < p.debord ? `Débord ramené à ${r(d)} mm : les pieds ne tiennent pas autrement.` : '',
+    info: `Entre pieds : ${r(2 * xP - s)} × ${r(2 * zP - s)} mm · passage sous ceinture ${r(hp - p.hCeinture)} mm`,
+    quinc: [{ ref: 'Taquet de fixation de plateau', marque: '—', refFab: '', qte: 8, poids: 0.01 }, { ref: 'Patin feutre Ø25', marque: '—', refFab: '', qte: 4, poids: 0.002 }],
+    encombrement: { largeur: L, hauteur: p.hauteur, profondeur: P, y0: 0, zArriere: -P / 2, zAvant: P / 2 },
+  };
+}
+
+// ---------- Répétition (réseau) : copies liées d'une brique, en ligne ou le long d'une courbe du Dessin
+const RESEAU_DEFAUT = { actif: false, nb: 3, mode: 'pas', pas: 600, longueur: 2400, axe: 'x', courbe: '', tangente: true };
+const SCHEMA_RESEAU = [
+  { cle: 'actif', label: 'Répéter cette brique', type: 'case' },
+  { cle: 'axe', label: 'Direction', type: 'choix', options: [['x', 'Vers la droite'], ['z', 'Vers l’avant'], ['y', 'Vers le haut'], ['courbe', 'Le long d’une courbe du Dessin']], si: 'actif' },
+  { cle: 'mode', label: 'Espacement', type: 'choix', options: [['pas', 'Un pas fixe'], ['repartir', 'Réparties sur une longueur']], si: 'actif' },
+  { ...n('nb', 'Nombre (avec l’original)', 2, 200, ''), si: 'actif' },
+  { ...n('pas', 'Pas (axe à axe)', 1, 10000), si: 'actif' },
+  { ...n('longueur', 'Longueur à répartir (axe à axe)', 1, 20000), si: 'actif' },
+  { cle: 'tangente', label: 'Tourner avec la courbe', type: 'case', si: 'actif' },
+];
+return { genererClaireVoie, genererTable, RESEAU_DEFAUT, SCHEMA_RESEAU };
+})();
+
 const __m_model_projet = (() => {
 // Projet = une composition de modules (caissons) positionnés dans la pièce, avec réglages par pièce.
 const { TYPOLOGIES, POSE_Y, genererCaisson, genererLibre, genererPlanTravail, genererPanneau } = __m_model_caisson;
 const { genererBanque } = __m_model_banque;
 const { genererFauteuil } = __m_model_fauteuil;
+const { genererClaireVoie, genererTable } = __m_model_briques;
 const { echantillonner, contoursFermes, contoursPourExtrusion, boite, longueurPolyligne } = __m_cad_geometrie;
 
 function nouveauProjet() {
@@ -1663,6 +1758,8 @@ function genererModule(m) {
   const res = m.typo === 'libre' ? genererLibre(m.params, `${m.id} · ${m.params.nom || t.nom}`)
     : m.typo === 'plan-travail' ? genererPlanTravail(m.params, `${m.id} · Plan de travail ${m.params.largeur}`)
     : m.typo === 'panneau' ? genererPanneau(m.params, `${m.id} · ${m.params.nom} ${m.params.hauteur}`)
+    : m.typo === 'claire-voie' ? genererClaireVoie(m.params, `${m.id} · Claire-voie ${m.params.largeur}`)
+    : m.typo === 'table' ? genererTable(m.params, `${m.id} · Table ${m.params.largeur} × ${m.params.profondeur}`)
     : m.typo === 'fauteuil' ? genererFauteuil(m.params, `${m.id} · Fauteuil ${m.params.largeur}`)
     : m.typo === 'banque' ? genererBanque(m.params, `${m.id} · Banque d’accueil ${m.params.largeur}`)
     : genererCaisson({ ...m.params, __typo: m.typo }, `${m.id} · ${t.nom} ${m.params.largeur}`);
@@ -1673,10 +1770,39 @@ function genererModule(m) {
 }
 
 // Tous les panneaux et objets du projet, en coordonnées « pièce » (mm).
+// Copies d'une brique répétée : même réglages, positions calculées (en ligne ou le long d'une courbe du Dessin)
+function instances(projet, m) {
+  const R = m.reseau;
+  if (!R?.actif || R.nb < 2) return [m];
+  const out = [m], copie = (k, dp, drot) => ({ ...m, id: `${m.id}.${k + 1}`, ref: m.id, position: m.position.map((v, i) => v + dp[i]), rotation: ((((m.rotation || 0) + drot) % 360) + 360) % 360 });
+  if (R.axe !== 'courbe') {
+    const pas = R.mode === 'repartir' ? R.longueur / (R.nb - 1) : R.pas, i = { x: 0, y: 1, z: 2 }[R.axe];
+    for (let k = 1; k < R.nb; k++) { const d = [0, 0, 0]; d[i] = k * pas; out.push(copie(k, d, 0)); }
+    return out;
+  }
+  const e = (projet.esquisse?.entites || []).find((x) => x.id === R.courbe), t = e && echantillonner(e)[0];
+  if (!t) return out;
+  const pts = t.ferme ? [...t.pts, t.pts[0]] : t.pts, L = longueurPolyligne(pts, false), S = [0];
+  for (let i = 1; i < pts.length; i++) S.push(S[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  // arc et cercle : position et tangente exactes (pas de polygone approché)
+  const rond = e.type === 'cercle' ? { c: [e.cx, e.cy], r: e.r, a0: Math.PI / 2, sens: -1, L: 2 * Math.PI * e.r } : e.type === 'arc' ? { c: e.c, r: e.r, a0: e.a0, sens: 1, L: e.r * (((e.a1 - e.a0) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) || 2 * Math.PI) } : null;
+  if (rond) { /* remplace la longueur échantillonnée */ }
+  const sur0 = (s) => { let i = 1; while (i < pts.length - 1 && S[i] < s) i++; const k = (s - S[i - 1]) / (S[i] - S[i - 1] || 1), a = pts[i - 1], b = pts[i]; return { p: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], ang: Math.atan2(b[1] - a[1], b[0] - a[0]) }; };
+  const sur = rond ? (s) => { const a = rond.a0 + (rond.sens * s) / rond.r; return { p: [rond.c[0] + rond.r * Math.cos(a), rond.c[1] + rond.r * Math.sin(a)], ang: a + (rond.sens * Math.PI) / 2 }; } : sur0;
+  const Lv = rond ? rond.L : L;
+  const pas = R.mode === 'repartir' ? (t.ferme ? Lv / R.nb : Lv / (R.nb - 1)) : R.pas, n = R.mode === 'repartir' ? R.nb : Math.min(R.nb, Math.floor(Lv / pas + 1e-9) + 1);
+  const o = sur(0);
+  for (let k = 1; k < n; k++) {
+    const q = sur(k * pas), dx = q.p[0] - o.p[0], dz = -(q.p[1] - o.p[1]);
+    out.push(copie(k, [dx, 0, dz], R.tangente ? ((q.ang - o.ang) * 180) / Math.PI : 0));
+  }
+  return out;
+}
+
 function aplatir(projet) {
   const panneaux = [], objets = [], quinc = [], modules = [];
-  for (const m of projet.modules) {
-    const g = genererModule(m);
+  for (const m0 of projet.modules) for (const m of instances(projet, m0)) {
+    const g = m === m0 ? genererModule(m0) : modules[modules.length - 1].gen;
     const [ox, oy, oz] = m.position;
     modules.push({ module: m, gen: g });
     // rotation du meuble autour de la verticale (degrés, sens trigonométrique vu de dessus)
@@ -1686,7 +1812,7 @@ function aplatir(projet) {
     const taille = (t) => (quart ? [t[2], t[1], t[0]] : t);
     const biais = Math.abs(ca * sa) > 1e-9;
     for (const p of g.panneaux) {
-      const q = { ...p, moduleId: m.id, meuble: g.nomMeuble, monde: tourne(p.centre), taille: taille(p.taille), tailleLocale: p.taille };
+      const q = { ...p, moduleId: m.id, moduleRef: m0.id, meuble: g.nomMeuble, monde: tourne(p.centre), taille: taille(p.taille), tailleLocale: p.taille };
       if (p.rotY !== undefined || p.forme?.orientation === 'plat' || biais) {
         // contour réel vu de dessus (pièces courbes ou de biais) et boîte qui l'entoure
         const [lx, , lz] = p.taille, f = p.forme?.orientation === 'plat' ? p.forme : null, b = p.rotY || 0, cb = Math.cos(b), sb = Math.sin(b);
@@ -1708,7 +1834,7 @@ function aplatir(projet) {
       panneaux.push(q);
     }
     for (const o of g.objets3d) objets.push({ ...o, moduleId: m.id, monde: tourne(o.position) });
-    for (const q of g.quinc) quinc.push({ ...q, moduleId: m.id });
+    for (const q of g.quinc) quinc.push({ ...q, moduleId: m0.id });
   }
   return { panneaux, objets, quinc, modules };
 }
@@ -1783,7 +1909,7 @@ function aimanter(projet, id, pos, seuil = 40) {
   if (Math.abs(z - zMur) < seuil) z = zMur;
   return [Math.round(x), Math.round(y), Math.round(z)];
 }
-return { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, genererModule, aplatir, typesPourCourbe, suivreTraces, boiteModule, aimanter };
+return { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, genererModule, instances, aplatir, typesPourCourbe, suivreTraces, boiteModule, aimanter };
 })();
 
 const __m_model_controle = (() => {
@@ -1898,7 +2024,8 @@ function ficheDeDebit(plat) {
   const compteurs = {};
   for (const pan of plat.panneaux) {
     const c = pan.chants;
-    const cle = [pan.moduleId, pan.materiau, pan.ep, pan.longueur, pan.largeur, c.L1, c.L2, c.l1, c.l2, pan.fil, pan.usinages.join('|')].join(';');
+    const mod = pan.moduleRef || pan.moduleId; // les copies d'une brique répétée s'additionnent
+    const cle = [mod, pan.materiau, pan.ep, pan.longueur, pan.largeur, c.L1, c.L2, c.l1, c.l2, pan.fil, pan.usinages.join('|')].join(';');
     if (index.has(cle)) {
       const l = index.get(cle);
       l.qte++; l.ids.push(pan.moduleId + '/' + pan.id);
@@ -1906,11 +2033,11 @@ function ficheDeDebit(plat) {
       continue;
     }
     const mat = MATERIAUX[pan.materiau];
-    compteurs[pan.moduleId] = (compteurs[pan.moduleId] || 0) + 1;
+    compteurs[mod] = (compteurs[mod] || 0) + 1;
     const ligne = {
       ids: [pan.moduleId + '/' + pan.id],
-      repere: `${pan.moduleId}-${String(compteurs[pan.moduleId]).padStart(2, '0')}`,
-      nom: pan.nom, meuble: pan.meuble, moduleId: pan.moduleId,
+      repere: `${mod}-${String(compteurs[mod]).padStart(2, '0')}`,
+      nom: pan.nom, meuble: pan.meuble, moduleId: mod,
       materiau: mat.nom, materiauId: pan.materiau, famille: mat.famille,
       ep: pan.ep, longueur: pan.longueur, largeur: pan.largeur, qte: 1, fil: pan.fil, chants: c,
       longueurDebit: pan.longueur - epChant(c.l1) - epChant(c.l2),
@@ -5725,12 +5852,13 @@ const __m_main = (() => {
 const { Visionneuse } = __m_render_visionneuse;
 const { SIGNATURE } = __m_plans_signature;
 const { controlerModule } = __m_model_controle;
+const { RESEAU_DEFAUT, SCHEMA_RESEAU } = __m_model_briques;
 const { schemaCaisson, TYPOLOGIES, SCHEMA_LIBRE, SCHEMAS, CONSTRUCTION } = __m_model_caisson;
 const { etapesPose, etapesAssemblage } = __m_model_montage;
 const { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } = __m_render_modeles3d;
 const { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES } = __m_cad_editeur;
 const { contoursFermes: contoursFermesCAD, contoursPourExtrusion: contoursPourExtrusionCAD, arcTroisPoints: arcTroisPointsCAD, epaissir: epaissirCAD } = __m_cad_geometrie;
-const { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, suivreTraces, typesPourCourbe, boiteModule, aimanter, genererModule } = __m_model_projet;
+const { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, typesPourCourbe, boiteModule, aimanter, genererModule } = __m_model_projet;
 const { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } = __m_model_debit;
 const { exporterExcel } = __m_export_excel;
 const { genererFeuille, FORMATS, TRAITS } = __m_plans_plans;
@@ -5834,11 +5962,35 @@ function afficherInspecteur() {
   if (m) {
     // contrôle de fabrication du meuble sélectionné
     const g = plat.modules.find((x) => x.module === m)?.gen, c = g && controlerModule(g, m.params);
+    if (c && m.reseau?.actif) {
+      // les copies ne doivent pas se traverser
+      // emprise vraie au sol de chaque copie (rectangle tourné), comparée par axes séparateurs
+      const emp = plat.modules.filter((x) => (x.module.ref || x.module.id) === m.id).map(({ module: x, gen: gg }) => {
+        const e = gg.encombrement, a = ((x.rotation || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+        return { y: [x.position[1], x.position[1] + e.hauteur], p: [[-e.largeur / 2, e.zArriere], [e.largeur / 2, e.zArriere], [e.largeur / 2, e.zAvant], [-e.largeur / 2, e.zAvant]].map(([u, w]) => [u * ca + w * sa + x.position[0], -u * sa + w * ca + x.position[2]]) };
+      });
+      const penetration = (A, B) => {
+        let mini = Infinity;
+        for (const P of [A, B]) for (let i = 0; i < 4; i++) {
+          const [x1, z1] = P[i], [x2, z2] = P[(i + 1) % 4], n = [z1 - z2, x2 - x1], l = Math.hypot(...n), pr = (Q) => Q.map((q) => (q[0] * n[0] + q[1] * n[1]) / l);
+          const a = pr(A), b = pr(B);
+          mini = Math.min(mini, Math.min(Math.max(...a), Math.max(...b)) - Math.max(Math.min(...a), Math.min(...b)));
+        }
+        return mini;
+      };
+      for (let i = 0; i < emp.length; i++) for (let j = i + 1; j < emp.length; j++) {
+        c.nb++;
+        const A = emp[i], B = emp[j], o = [penetration(A.p, B.p), Math.min(A.y[1], B.y[1]) - Math.max(A.y[0], B.y[0])];
+        if (o.every((v) => v > 0.01)) { c.defauts.push({ niveau: 'erreur', texte: `Les copies ${i + 1} et ${j + 1} se chevauchent de ${Math.round(Math.min(...o) * 10) / 10} mm : augmente le pas.` }); c.ok = false; }
+      }
+    }
+    if (c && g.info) c.defauts.unshift({ niveau: 'info', texte: g.info });
     if (c) {
       const d = document.createElement('div');
-      d.className = 'carte controle ' + (c.ok ? (c.defauts.length ? 'alerte' : 'ok') : 'ko');
-      d.innerHTML = `<div class="carte-titre"><b>${c.ok ? (c.defauts.length ? '⚠' : '✓') : '✕'} Contrôle de fabrication</b><span class="note">${c.nb} vérifications</span></div>`
-        + (c.defauts.length ? `<ul>${c.defauts.slice(0, 8).map((x) => `<li class="${x.niveau}">${x.texte}</li>`).join('')}</ul>${c.defauts.length > 8 ? `<div class="note">… et ${c.defauts.length - 8} autres</div>` : ''}` : '<div class="note">Aucune pièce ne se traverse, aucune n’est en l’air, la fiche de débit donne les cotes de la 3D, les jeux sont respectés.</div>');
+      const att = c.defauts.some((x) => x.niveau === 'alerte');
+      d.className = 'carte controle ' + (c.ok ? (att ? 'alerte' : 'ok') : 'ko');
+      d.innerHTML = `<div class="carte-titre"><b>${c.ok ? (att ? '⚠' : '✓') : '✕'} Contrôle de fabrication</b><span class="note">${c.nb} vérifications</span></div>`
+        + (c.defauts.some((x) => x.niveau !== 'info') ? `<ul>${c.defauts.slice(0, 8).map((x) => `<li class="${x.niveau}">${x.texte}</li>`).join('')}</ul>${c.defauts.length > 8 ? `<div class="note">… et ${c.defauts.length - 8} autres</div>` : ''}` : (c.defauts[0]?.niveau === 'info' ? `<div class="note"><b>${c.defauts[0].texte}</b></div>` : '') + '<div class="note">Aucune pièce ne se traverse, aucune n’est en l’air, la fiche de débit donne les cotes de la 3D, les jeux sont respectés.</div>');
       box.appendChild(d);
     }
   }
@@ -5926,7 +6078,76 @@ function carteModule(m) {
     }
     cm.appendChild(det);
   });
+  // Répéter : copies liées
+  m.reseau = { ...RESEAU_DEFAUT, ...(m.reseau || {}) };
+  const R = m.reseau, rd = document.createElement('details');
+  rd.className = 'groupe'; rd.open = R.actif || (sel.ouverts || []).includes('Répéter');
+  rd.innerHTML = '<summary>Répéter</summary>';
+  const pseudo = { params: R };
+  for (const c of SCHEMA_RESEAU) {
+    if (c.si && !R[c.si]) continue;
+    if (c.cle === 'pas' && R.mode !== 'pas') continue;
+    if (c.cle === 'longueur' && (R.mode !== 'repartir' || R.axe === 'courbe')) continue;
+    if (c.cle === 'tangente' && R.axe !== 'courbe') continue;
+    rd.appendChild(champ(pseudo, c));
+  }
+  if (R.actif && R.axe === 'courbe') {
+    const ents = (projet.esquisse?.entites || []).filter((e) => !['rect'].includes(e.type) || true);
+    const d = document.createElement('div');
+    d.className = 'champ';
+    d.innerHTML = `<label>Courbe</label><select><option value="">— choisir —</option>${ents.map((e) => `<option value="${e.id}" ${R.courbe === e.id ? 'selected' : ''}>${e.id} · ${{ ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', arc: 'arc', courbe: 'courbe', chemin: 'courbe jointe', region: 'contour' }[e.type] || e.type}</option>`).join('')}</select>`;
+    d.querySelector('select').onchange = (e) => { R.courbe = e.target.value; recalculer(true); };
+    rd.appendChild(d);
+    if (!ents.length) rd.insertAdjacentHTML('beforeend', '<div class="note">Trace d’abord une courbe dans l’onglet Dessin.</div>');
+  }
+  if (R.actif) { const n = instances(projet, m).length; rd.insertAdjacentHTML('beforeend', `<div class="note">${n} exemplaires : la fiche de débit les compte, changer la brique change toutes les copies.</div>`); }
+  cm.appendChild(rd);
+  const bb = document.createElement('div');
+  bb.className = 'ligne-btn';
+  bb.innerHTML = '<button class="btn-mini" data-a="brique" title="Enregistre ce meuble (ou la sélection) dans Ajouter › Mes briques, pour tous tes projets">★ Enregistrer comme brique</button>';
+  bb.querySelector('[data-a=brique]').onclick = () => enregistrerBrique(idsSel());
+  cm.appendChild(bb);
   return cm;
+}
+
+// ---------- Mes briques : compositions enregistrées dans le navigateur, réutilisables dans tous les projets
+const CLE_BRIQUES = 'atelier-briques';
+const lireBriques = () => { try { return JSON.parse(localStorage.getItem(CLE_BRIQUES) || '[]'); } catch { return []; } };
+function enregistrerBrique(ids, nomImpose) {
+  const ms = projet.modules.filter((m) => ids.includes(m.id));
+  if (!ms.length) return;
+  const nom = nomImpose || prompt('Nom de la brique (ex. « Caisson évier + joue »)', ms.length > 1 ? `Composition de ${ms.length} meubles` : nomTypo(ms[0]));
+  if (!nom) return;
+  const x0 = Math.min(...ms.map((m) => m.position[0]));
+  const b = { nom, date: new Date().toISOString().slice(0, 10), modules: ms.map((m) => ({ typo: m.typo, params: JSON.parse(JSON.stringify(m.params)), surcharges: JSON.parse(JSON.stringify(m.surcharges || {})), rotation: m.rotation || 0,
+    reseau: m.reseau?.axe === 'courbe' ? { ...m.reseau, actif: false } : m.reseau, rel: [m.position[0] - x0, m.position[1], m.position[2]] })) };
+  const l = lireBriques().filter((x) => x.nom !== nom);
+  l.push(b);
+  try { localStorage.setItem(CLE_BRIQUES, JSON.stringify(l)); } catch { alert('Le navigateur refuse d’enregistrer (stockage plein ?)'); return; }
+  menuBriques();
+  $('#aide').textContent = `Brique « ${nom} » enregistrée : Ajouter › Mes briques.`;
+}
+function poserBrique(b) {
+  const droite = projet.modules.length ? Math.max(...plat.modules.map(({ module, gen }) => boiteModule(module, gen).x1)) + 100 : 0;
+  const x0 = Math.min(...b.modules.map((m) => m.rel[0] - (m.params.largeur || 0) / 2));
+  const ids = b.modules.map((s) => {
+    projet.compteur++;
+    const m = { id: 'M' + projet.compteur, typo: s.typo, params: JSON.parse(JSON.stringify(s.params)), surcharges: JSON.parse(JSON.stringify(s.surcharges || {})), rotation: s.rotation, reseau: s.reseau && { ...s.reseau },
+      position: [droite - x0 + s.rel[0], s.rel[1], s.rel[2]] };
+    projet.modules.push(m);
+    return m.id;
+  });
+  vue.cadre = false;
+  choisirPlusieurs(ids);
+}
+function menuBriques() {
+  document.querySelectorAll('#menu-ajouter .mes-briques').forEach((x) => x.remove());
+  const l = lireBriques();
+  const h = `<hr class="mes-briques"><div class="note mes-briques" style="padding:4px 10px;font-weight:600">Mes briques</div>` + (l.length
+    ? l.map((b, i) => `<button class="mes-briques" data-brique="${i}">★ ${b.nom}<small>${b.modules.length} élément${b.modules.length > 1 ? 's' : ''}</small></button>`).join('')
+    : '<div class="note mes-briques" style="padding:2px 10px 6px">Sélectionne un meuble puis « ★ Enregistrer comme brique ».</div>');
+  $('#menu-ajouter').insertAdjacentHTML('beforeend', h);
+  document.querySelectorAll('#menu-ajouter [data-brique]').forEach((x) => (x.onclick = () => { fermerMenus(); poserBrique(lireBriques()[+x.dataset.brique]); }));
 }
 
 function champ(m, c) {
@@ -6035,7 +6256,8 @@ const AIDE = $('#aide').textContent;
 // ---------- Sélection multiple : fenêtre à la souris, ou Maj / Ctrl + clic
 const idsSel = () => (sel.multi?.length ? sel.multi : sel.moduleId ? [sel.moduleId] : []);
 const choisirPlusieurs = (ids) => choisir({ moduleId: ids[0] || null, pieceId: null, multi: ids.length > 1 ? ids : undefined });
-vue.onFenetre = (ids, e) => {
+vue.onFenetre = (ids0, e) => {
+  const ids = [...new Set(ids0.map((x) => x.split('.')[0]))];
   if (modeAligner) return;
   const avant = idsSel();
   choisirPlusieurs(e.ctrlKey ? avant.filter((x) => !ids.includes(x)) : e.shiftKey ? [...new Set([...avant, ...ids])] : ids);
@@ -6058,6 +6280,7 @@ function supprimerSel() {
   choisir({ moduleId: null, pieceId: null });
 }
 vue.onSelection = (s, e) => {
+  if (s.moduleId?.includes('.')) s = { moduleId: s.moduleId.split('.')[0], pieceId: null };
   if (modeAligner) {
     if (s.moduleId && s.moduleId !== sel.moduleId) {
       const m = moduleSel(), ref = projet.modules.find((x) => x.id === s.moduleId);
@@ -6211,7 +6434,7 @@ for (const [k, t] of Object.entries(TYPOLOGIES)) {
   b.onclick = () => { const m = ajouterModule(projet, k); fermerMenus(); choisir({ moduleId: m.id, pieceId: null }); };
   menuAjouter.appendChild(b);
 }
-menuAjouter.insertAdjacentHTML('beforeend', '<hr><div class="note" style="padding:4px 10px">Bientôt : tables, chaises, panneaux claire-voie, caissons d’angle.</div>');
+menuBriques();
 
 const VISIBLES = [['facade', 'Façades (portes)'], ['corps', 'Corps et étagères'], ['fond', 'Fonds'], ['plan', 'Plans de travail'], ['quincaillerie', 'Quincaillerie et assemblages'], ['garnissage', 'Coussins et garnissage'], ['cotes', 'Cotes 3D']];
 for (const [k, n] of VISIBLES) {
@@ -7806,6 +8029,52 @@ if (q.has('testprecision')) setTimeout(() => {
   for (const k of cles.slice(0, 25)) res.push(`ECHEC ${bilan[k]}× ${k} || ex. ${exemples[k]}`);
   console.log('TESTCAD ' + res.join(' | '));
 }, 300);
+if (q.has('testbriques')) setTimeout(() => {
+  const res = [], ok = (n, c, d) => res.push(`${c ? 'OK ' : 'ECHEC '}${n} (${d})`);
+  try {
+    projet = nouveauProjet(); preparerProjet(); vue.cadre = false;
+    const cv = ajouterModule(projet, 'claire-voie'); Object.assign(cv.params, { largeur: 1200, lLatte: 40, vide: 20 });
+    recalculer(false);
+    let lat = plat.panneaux.filter((p) => p.id.startsWith('latte'));
+    const xs = lat.map((p) => p.monde[0]).sort((a, b) => a - b), pas = xs.slice(1).map((x, i) => x - xs[i]);
+    ok('claire-voie : 20 lattes, pas égal', lat.length === 20 && pas.every((v) => Math.abs(v - pas[0]) < 1e-6) && Math.abs(xs[19] - xs[0] + 40 - 1200) < 1e-6, `${lat.length} lattes, pas ${pas[0].toFixed(4)}`);
+    cv.params.calage = 'vide'; cv.params.vide = 25; cv.params.largeur = 1210; recalculer(false);
+    lat = plat.panneaux.filter((p) => p.id.startsWith('latte')); const xv = lat.map((p) => p.monde[0]).sort((a, b) => a - b);
+    ok('claire-voie : vide imposé exact', Math.abs(xv[1] - xv[0] - 40 - 25) < 1e-9, (xv[1] - xv[0] - 40).toFixed(6));
+    const ct = controlerModule(plat.modules[0].gen); ok('claire-voie contrôlée', ct.ok, ct.defauts.map((d) => d.texte).join(' ; '));
+    const t = ajouterModule(projet, 'table'); recalculer(false);
+    const gt = plat.modules.find((x) => x.module === t).gen, c2 = controlerModule(gt);
+    ok('table contrôlée', c2.ok, c2.defauts.map((d) => d.texte).join(' ; '));
+    const pl = plat.panneaux.find((p) => p.moduleId === t.id && p.id === 'plateau');
+    ok('table : hauteur exacte', Math.abs(pl.monde[1] + pl.taille[1] / 2 - 750) < 1e-9, pl.monde[1] + pl.taille[1] / 2);
+    // répétition en ligne
+    const c = ajouterModule(projet, 'caisson-bas'); c.reseau = { ...RESEAU_DEFAUT, actif: true, nb: 4, pas: 600, axe: 'x' }; recalculer(false);
+    const cp = plat.modules.filter((x) => (x.module.ref || x.module.id) === c.id);
+    ok('4 caissons répétés au pas de 600', cp.length === 4 && cp.every((x, i) => x.module.position[0] === c.position[0] + 600 * i), cp.map((x) => x.module.position[0]).join());
+    const cotes = lignes.filter((l) => l.moduleId === c.id && /Côté/.test(l.nom)).reduce((s, l) => s + l.qte, 0);
+    ok('fiche : les côtés des 4 caissons comptés ensemble', cotes === 8, cotes);
+    c.params.largeur = 500; recalculer(false);
+    ok('changer la brique change les copies', plat.panneaux.filter((p) => p.moduleRef === c.id && p.id === 'dessous').every((p) => p.taille[0] === 458) && plat.panneaux.filter((p) => p.moduleRef === c.id && p.id === 'dessous').length === 4, '');
+    c.params.largeur = 700; recalculer(false); choisir({ moduleId: c.id, pieceId: null });
+    ok('copies qui se chevauchent : défaut signalé', /se chevauchent/.test($('.carte.controle')?.textContent || ''), $('.carte.controle')?.textContent.slice(0, 80));
+    // répétition le long d'un arc
+    const arc = { id: 'E1', type: 'arc', c: [0, 0], r: 2000, a0: Math.PI * 0.25, a1: Math.PI * 0.75 };
+    projet.esquisse.entites = [arc]; c.params.largeur = 400;
+    c.reseau = { ...RESEAU_DEFAUT, actif: true, nb: 5, mode: 'repartir', axe: 'courbe', courbe: 'E1', tangente: true }; recalculer(false);
+    const ca = plat.modules.filter((x) => (x.module.ref || x.module.id) === c.id).map((x) => x.module);
+    const d = ca.slice(1).map((m, i) => Math.hypot(m.position[0] - ca[i].position[0], m.position[2] - ca[i].position[2]));
+    const corde = 2 * 2000 * Math.sin(Math.PI / 2 / 4 / 2);
+    ok('5 caissons répartis sur un arc, tournés', ca.length === 5 && d.every((v) => Math.abs(v - corde) < 1e-6) && Math.abs(((ca[4].rotation || 0) - (ca[0].rotation || 0) + 360) % 360 - 90) < 1e-6, d.map((v) => v.toFixed(2)).join() + ' / ' + corde.toFixed(2) + ' ; rot ' + ca.map((m) => (m.rotation || 0).toFixed(1)).join());
+    // mes briques
+    try { localStorage.removeItem(CLE_BRIQUES); } catch {}
+    enregistrerBrique([t.id, cv.id], 'Essai'); const avant = projet.modules.length;
+    poserBrique(lireBriques().find((b) => b.nom === 'Essai')); recalculer(false);
+    ok('brique enregistrée puis reposée', projet.modules.length === avant + 2 && [...document.querySelectorAll('#menu-ajouter [data-brique]')].some((x) => x.textContent.includes('Essai')), projet.modules.length);
+    try { localStorage.removeItem(CLE_BRIQUES); } catch {}
+    if (q.get('testbriques') === 'vue') { projet.modules = projet.modules.filter((m) => m === c || m === cv || m === t); cv.position = [-1500, 0, 2600]; t.position = [1000, 0, 2600]; vue.cadre = false; choisir({ moduleId: c.id, pieceId: null }); }
+  } catch (err) { res.push('ERREUR ' + err.stack); }
+  console.log('TESTCAD ' + res.join(' | '));
+}, 400);
 if (q.has('testsig')) {
   // Signature de test : trait blanc sur fond noir, comme une photo
   const c = Object.assign(document.createElement('canvas'), { width: 600, height: 600 }), x = c.getContext('2d');

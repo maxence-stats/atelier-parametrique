@@ -11,7 +11,8 @@ export function ficheDeDebit(plat) {
   const compteurs = {};
   for (const pan of plat.panneaux) {
     const c = pan.chants;
-    const cle = [pan.moduleId, pan.materiau, pan.ep, pan.longueur, pan.largeur, c.L1, c.L2, c.l1, c.l2, pan.fil, pan.usinages.join('|')].join(';');
+    const mod = pan.moduleRef || pan.moduleId; // les copies d'une brique répétée s'additionnent
+    const cle = [mod, pan.materiau, pan.ep, pan.longueur, pan.largeur, c.L1, c.L2, c.l1, c.l2, pan.fil, pan.usinages.join('|')].join(';');
     if (index.has(cle)) {
       const l = index.get(cle);
       l.qte++; l.ids.push(pan.moduleId + '/' + pan.id);
@@ -19,11 +20,11 @@ export function ficheDeDebit(plat) {
       continue;
     }
     const mat = MATERIAUX[pan.materiau];
-    compteurs[pan.moduleId] = (compteurs[pan.moduleId] || 0) + 1;
+    compteurs[mod] = (compteurs[mod] || 0) + 1;
     const ligne = {
       ids: [pan.moduleId + '/' + pan.id],
-      repere: `${pan.moduleId}-${String(compteurs[pan.moduleId]).padStart(2, '0')}`,
-      nom: pan.nom, meuble: pan.meuble, moduleId: pan.moduleId,
+      repere: `${mod}-${String(compteurs[mod]).padStart(2, '0')}`,
+      nom: pan.nom, meuble: pan.meuble, moduleId: mod,
       materiau: mat.nom, materiauId: pan.materiau, famille: mat.famille,
       ep: pan.ep, longueur: pan.longueur, largeur: pan.largeur, qte: 1, fil: pan.fil, chants: c,
       longueurDebit: pan.longueur - epChant(c.l1) - epChant(c.l2),
