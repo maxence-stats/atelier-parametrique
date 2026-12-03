@@ -2,3 +2,6 @@
 *.tmp
 Thumbs.db
 desktop.ini
+
+# autres projets du dossier : jamais dans le depot public
+wolfy-*/
