@@ -29,6 +29,10 @@ export const MATERIAUX = {
   // Plans de travail
   'strat-beton':   { famille: 'Plans de travail', nom: 'Stratifié béton clair', densite: 700, aspect: 'melamine', couleur: '#b9b5ad', format: [4100, 650] },
   'strat-chene':   { famille: 'Plans de travail', nom: 'Stratifié chêne',       densite: 700, aspect: 'bois', essence: 'chene', fil: true, format: [4100, 650] },
+  // Garnissage (coussins : mousse + housse) — hors calepinage
+  'garni-velours-rouille': { famille: 'Garnissage', nom: 'Coussin velours côtelé rouille', densite: 60, aspect: 'tissu', couleur: '#9a5536', format: [2000, 1400], horsCalepinage: true },
+  'garni-boucle-ecru':     { famille: 'Garnissage', nom: 'Coussin bouclette écrue',       densite: 60, aspect: 'tissu', couleur: '#e6dfd2', format: [2000, 1400], horsCalepinage: true },
+  'garni-lin-gris':        { famille: 'Garnissage', nom: 'Coussin lin gris',              densite: 60, aspect: 'tissu', couleur: '#8f8c86', format: [2000, 1400], horsCalepinage: true },
   // Fonds
   'hdf-blanc':     { famille: 'Fonds', nom: 'HDF blanc', densite: 900, aspect: 'melamine', couleur: '#f3f2ef', format: [2800, 2070] },
 };

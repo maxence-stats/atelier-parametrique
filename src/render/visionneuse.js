@@ -36,8 +36,10 @@ function geometrieForme(pan) {
     for (const t of trous) if (dedans(t[0], c)) s.holes.push(new THREE.Path(vers(t)));
     return s;
   });
-  const geo = new THREE.ExtrudeGeometry(formes, { depth: ep, bevelEnabled: false, curveSegments: 4 });
-  geo.translate(0, 0, -ep / 2);
+  const b = Math.min(f.arrondi || 0, ep / 3);
+  // arêtes arrondies (pièces de massif) : chanfrein arrondi de rayon b, contour conservé
+  const geo = new THREE.ExtrudeGeometry(formes, b ? { depth: ep - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 3, curveSegments: 4 } : { depth: ep, bevelEnabled: false, curveSegments: 4 });
+  geo.translate(0, 0, b ? -(ep - 2 * b) / 2 : -ep / 2);
   if (f.orientation === 'plat') geo.rotateX(-Math.PI / 2);
   if (f.orientation === 'cote') geo.rotateY(Math.PI / 2);
   const uv = geo.attributes.uv;
@@ -372,12 +374,13 @@ export class Visionneuse {
         let geo;
         if (pan.forme) geo = geometrieForme(pan);
         else {
-          geo = new RoundedBoxGeometry(pan.taille[0], pan.taille[1], pan.taille[2], 2, Math.min(1.2, pan.ep / 8));
+          geo = new RoundedBoxGeometry(pan.taille[0], pan.taille[1], pan.taille[2], pan.rayon ? 5 : 2, pan.rayon ?? Math.min(1.2, pan.ep / 8));
           uvSensDuFil(geo, pan.axeFil, (graine++ * 137) % 600);
         }
         const matR = materiauPanneau(pan.materiau);
         const mesh = new THREE.Mesh(geo, matR);
         if (pan.rotY) mesh.rotation.y = pan.rotY;
+        if (pan.rotX) mesh.rotation.x = pan.rotX;
         mesh.userData = { moduleId: m.id, pieceId: pan.id, categorie: pan.categorie, materiau: pan.materiau, base: new THREE.Vector3(...pan.centre), eclate: new THREE.Vector3(...pan.eclate), matPropre: true, matRendu: matR };
         mesh.castShadow = mesh.receiveShadow = true;
         const bx = pan.forme ? geo : new THREE.BoxGeometry(...pan.taille);

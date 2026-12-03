@@ -13,6 +13,7 @@ export function piecesACalepiner(lignes, reglages) {
   const ajouter = (cle, g, p) => { (groupes[cle] ||= { ...g, pieces: [] }).pieces.push(p); };
   for (const l of lignes) {
     const mat = MATERIAUX[l.materiauId];
+    if (mat.horsCalepinage) continue;
     for (let i = 0; i < l.qte; i++) {
       const choixFil = (reglages.filPieces || {})[l.repere];
       const filImpose = choixFil === 'impose' ? true : choixFil === 'libre' ? false : l.fil && !!mat.fil;

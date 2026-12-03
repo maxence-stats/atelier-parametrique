@@ -15,6 +15,7 @@ ORDRE = [
     "src/model/caisson.js",
     "src/cad/geometrie.js",
     "src/model/banque.js",
+    "src/model/fauteuil.js",
     "src/model/projet.js",
     "src/model/debit.js",
     "src/model/calepinage.js",

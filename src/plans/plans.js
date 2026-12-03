@@ -86,7 +86,7 @@ function boitesModele(plat, filtre) {
   const out = [];
   for (const p of plat.panneaux) {
     if (!filtre(p)) continue;
-    out.push({ c: p.boite?.c || p.monde, t: p.boite?.t || p.taille, poly: p.poly, cat: p.categorie, mat: p.materiau, id: p.moduleId + '/' + p.id, moduleId: p.moduleId });
+    out.push({ c: p.boite?.c || p.monde, t: p.boite?.t || p.taille, poly: p.poly, polyCote: p.polyCote, cat: p.categorie === 'garnissage' ? 'facade' : p.categorie, mat: p.materiau, id: p.moduleId + '/' + p.id, moduleId: p.moduleId });
   }
   for (const o of plat.objets) {
     if (!filtre(o)) continue;
@@ -176,6 +176,7 @@ class Vue {
     if (this.mur) s += this.mur(this);
     for (const it of vus) {
       const cls = it.b.cat === 'quinc' ? 'vu q' : it.b.cat === 'facade' ? 'vu fac' : 'vu';
+      if (it.b.polyCote && (this.axes === 'gauche' || this.axes === 'droite')) { const sg = this.axes === 'gauche' ? 1 : -1; s += `<path d="${it.b.polyCote.map((c) => 'M' + c.map(([z, y]) => `${r2(X(sg * z))} ${r2(Y(y))}`).join(' L') + ' Z').join(' ')}" class="${cls}"/>`; continue; }
       if (it.b.poly && this.axes === 'dessus') { s += `<path d="${it.b.poly.map((c) => 'M' + c.map(([x, z]) => `${r2(X(x))} ${r2(Y(-z))}`).join(' L') + ' Z').join(' ')}" fill-rule="evenodd" class="${cls}"/>`; continue; }
       s += `<rect x="${r2(X(it.u0))}" y="${r2(Y(it.v1))}" width="${r2((it.u1 - it.u0) * this.k)}" height="${r2((it.v1 - it.v0) * this.k)}" class="${cls}"/>`;
     }
@@ -409,7 +410,7 @@ export function genererFeuille({ plat, lignes, cartouche: ca, options }) {
   const format = `${options.format || 'A3'} ${options.orientation === 'portrait' ? 'portrait' : 'paysage'}`;
   const { s: sCadre, zone } = cadreFeuille(L, H, format);
   const modPlat = options.moduleId ? plat.modules.find((m) => m.module.id === options.moduleId) : null;
-  const type = modPlat && !['libre', 'panneau', 'plan-travail', 'banque'].includes(modPlat.module.typo) ? 'fabrication' : 'implantation';
+  const type = modPlat && !['libre', 'panneau', 'plan-travail', 'banque', 'fauteuil'].includes(modPlat.module.typo) ? 'fabrication' : 'implantation';
   const filtre = (p) => (!options.moduleId || p.moduleId === options.moduleId) && !(options.masques || []).includes(p.moduleId + '/' + p.id);
 
   const vues = type === 'fabrication' ? vuesFabrication(plat, modPlat, filtre, options) : vuesImplantation(plat, filtre, options);
@@ -501,7 +502,7 @@ function vuesImplantation(plat, filtre, options) {
   if (!bs.length) return [];
   const marges = { g: 16, d: 16, h: 12, b: 20 };
   const concernes = plat.modules.filter(({ module: m }) => filtre({ moduleId: m.id, id: '' }));
-  const isole = concernes.length > 0 && concernes.every(({ module: m }) => m.typo === 'banque'); // une banque n'est pas contre un mur
+  const isole = concernes.length > 0 && concernes.every(({ module: m }) => ['banque', 'fauteuil'].includes(m.typo)); // une banque n'est pas contre un mur
   const face = new Vue({ id: 'face', titre: 'ÉLÉVATION', axes: 'face', boites: bs, sol: true });
   const xs = [], xsH = [];
   for (const { module: m } of plat.modules) {

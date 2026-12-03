@@ -1,6 +1,7 @@
 // Projet = une composition de modules (caissons) positionnés dans la pièce, avec réglages par pièce.
 import { TYPOLOGIES, POSE_Y, genererCaisson, genererLibre, genererPlanTravail, genererPanneau } from './caisson.js';
 import { genererBanque } from './banque.js';
+import { genererFauteuil } from './fauteuil.js';
 import { echantillonner, contoursFermes, contoursPourExtrusion, boite, longueurPolyligne } from '../cad/geometrie.js';
 
 export function nouveauProjet() {
@@ -85,6 +86,7 @@ export function genererModule(m) {
   const res = m.typo === 'libre' ? genererLibre(m.params, `${m.id} · ${m.params.nom || t.nom}`)
     : m.typo === 'plan-travail' ? genererPlanTravail(m.params, `${m.id} · Plan de travail ${m.params.largeur}`)
     : m.typo === 'panneau' ? genererPanneau(m.params, `${m.id} · ${m.params.nom} ${m.params.hauteur}`)
+    : m.typo === 'fauteuil' ? genererFauteuil(m.params, `${m.id} · Fauteuil ${m.params.largeur}`)
     : m.typo === 'banque' ? genererBanque(m.params, `${m.id} · Banque d’accueil ${m.params.largeur}`)
     : genererCaisson({ ...m.params, __typo: m.typo }, `${m.id} · ${t.nom} ${m.params.largeur}`);
   res.panneaux = res.panneaux.map((p) => appliquerSurcharges(p, m.surcharges[p.id]));
@@ -119,6 +121,13 @@ export function aplatir(projet) {
         if (p.vuDessus) { const [a, d] = p.vuDessus; q.poly = monde([[[a, -lz / 2], [d, -lz / 2], [d, lz / 2], [a, lz / 2]]]); }
         q.boite = { c: [(x0 + x1) / 2, q.monde[1], (z0 + z1) / 2], t: [x1 - x0, p.taille[1], z1 - z0] };
       }
+      // contour vrai vu de côté (pièces découpées de profil, coussins inclinés), pour les plans
+      if (!a && (p.forme?.orientation === 'cote' || p.rotX)) {
+        const [, ty, tz] = p.taille, f = p.forme?.orientation === 'cote' ? p.forme : null, cx = Math.cos(p.rotX || 0), sx = Math.sin(p.rotX || 0);
+        const cs = f ? f.contours.map((c) => c.map(([u, v]) => [f.L / 2 - u, v - f.H / 2])) : [[[-tz / 2, -ty / 2], [tz / 2, -ty / 2], [tz / 2, ty / 2], [-tz / 2, ty / 2]]];
+        q.polyCote = cs.map((c) => c.map(([z, y]) => [oz + p.centre[2] + y * sx + z * cx, oy + p.centre[1] + y * cx - z * sx]));
+      }
+      if (p.rotX && !q.boite) { const c = Math.abs(Math.cos(p.rotX)), s = Math.abs(Math.sin(p.rotX)), [a, b, d] = q.taille; q.boite = { c: q.monde, t: [a, b * c + d * s, b * s + d * c] }; }
       panneaux.push(q);
     }
     for (const o of g.objets3d) objets.push({ ...o, moduleId: m.id, monde: tourne(o.position) });

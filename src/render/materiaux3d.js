@@ -70,6 +70,10 @@ export function materiauPanneau(id) {
       clearcoat: m.vernis ? 0.6 : 0.15, clearcoatRoughness: m.vernis ? 0.25 : 0.5,
     });
   }
+  if (m.aspect === 'tissu') {
+    const c = new THREE.Color(m.couleur);
+    return new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.95, sheen: 1, sheenRoughness: 0.45, sheenColor: c.clone().lerp(new THREE.Color(0xffffff), 0.35) });
+  }
   if (m.aspect === 'laque') {
     return new THREE.MeshPhysicalMaterial({
       color: m.couleur, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08,

@@ -477,7 +477,7 @@ for (const [k, t] of Object.entries(TYPOLOGIES)) {
 }
 menuAjouter.insertAdjacentHTML('beforeend', '<hr><div class="note" style="padding:4px 10px">Bientôt : tables, chaises, panneaux claire-voie, caissons d’angle.</div>');
 
-const VISIBLES = [['facade', 'Façades (portes)'], ['corps', 'Corps et étagères'], ['fond', 'Fonds'], ['plan', 'Plans de travail'], ['quincaillerie', 'Quincaillerie et assemblages'], ['cotes', 'Cotes 3D']];
+const VISIBLES = [['facade', 'Façades (portes)'], ['corps', 'Corps et étagères'], ['fond', 'Fonds'], ['plan', 'Plans de travail'], ['quincaillerie', 'Quincaillerie et assemblages'], ['garnissage', 'Coussins et garnissage'], ['cotes', 'Cotes 3D']];
 for (const [k, n] of VISIBLES) {
   const l = document.createElement('label');
   l.innerHTML = `<input type="checkbox" checked> ${n}`;
@@ -2009,6 +2009,31 @@ if (q.has('demobanque')) {
     go('dblclick'); ok('double-clic : panneau seul', !!sel.pieceId, sel.pieceId);
     console.log('TESTCAD ' + res.join(' | '));
   }, 500); else console.log('TESTCAD ' + res.join(' | '));
+}
+if (q.has('demofauteuil')) {
+  projet = nouveauProjet(); preparerProjet();
+  const f = ajouterModule(projet, 'fauteuil'); f.position = [0, 0, 1200];
+  for (const k of Object.keys(TYPOLOGIES.fauteuil.defauts)) if (q.has(k)) f.params[k] = isNaN(+q.get(k)) ? q.get(k) : +q.get(k);
+  Object.assign(projet.cartouche, { projet: 'Fauteuil lounge', client: 'Démo', designation: 'Fauteuil lounge' });
+  vue.cadre = false; sel = { moduleId: null, pieceId: null };
+  if (q.get('ambiance')) vue.setAmbiance(q.get('ambiance'));
+  recalculer(true);
+  const res = [], ok = (n, c, d) => res.push(`${c ? 'OK ' : 'ECHEC '}${n} (${d})`), ps = plat.panneaux, g = plat.modules[0].gen;
+  const box = (id) => { const p = ps.find((x) => x.id === id); return { c: p.boite?.c || p.monde, t: p.boite?.t || p.taille }; };
+  ok('pas de valeur invalide', !JSON.stringify(g, (k, v) => (typeof v === 'number' && !isFinite(v) ? 'NAN' : v)).includes('NAN'), ps.length + ' pièces');
+  const as = box('assise'), cadreG = ps.filter((x) => x.id.endsWith('-G') && !x.id.startsWith('trav'));
+  ok('assise à la bonne hauteur', Math.abs(as.c[1] + as.t[1] / 2 - f.params.hAssise) < 1, as.c[1] + as.t[1] / 2);
+  const xi = Math.max(...cadreG.map((x) => x.monde[0] + x.taille[0] / 2));
+  ok('coussins entre les côtés', as.c[0] - as.t[0] / 2 > xi, `${(as.c[0] - as.t[0] / 2).toFixed(0)} > ${xi.toFixed(0)}`);
+  const acc = ps.find((x) => x.id === 'accoudoir-G');
+  ok('accoudoir à la bonne hauteur', Math.abs(acc.monde[1] + acc.taille[1] / 2 - f.params.hAccoudoir) < 1, acc.monde[1] + acc.taille[1] / 2);
+  ok('pieds posés au sol', ['pied-av-G', 'pied-ar-G'].every((id) => { const p = ps.find((x) => x.id === id); return Math.abs(p.monde[1] - p.taille[1] / 2) < 0.5; }), '');
+  ok('hauteur hors tout', Math.abs(boite.y1 - f.params.hauteur) < 3, boite.y1);
+  ok('fiche de débit et poids', lignes.every((l) => l.poids > 0) && totaux(lignes, quinc).poidsTotal > 8 && totaux(lignes, quinc).poidsTotal < 40, totaux(lignes, quinc).poidsTotal.toFixed(1) + ' kg');
+  const dos = box('dossier');
+  ok('coussins jointifs', Math.abs((as.c[2] - as.t[2] / 2) - (dos.c[2] + dos.t[2] / 2)) < 120 && as.c[2] - as.t[2] / 2 < dos.c[2] + dos.t[2] / 2 + 60, `${(as.c[2] - as.t[2] / 2).toFixed(0)} / ${dos.c[2].toFixed(0)}`);
+  if (q.has('photo')) { vue.setDisposition(vue.vues.findIndex((v) => v.type === 'perspective')); vue.camera.position.set(-0.95, 0.95, 2.6); vue.controls.target.set(0, 0.38, 1.2); vue.controls.update(); }
+  console.log('TESTCAD ' + res.join(' | '));
 }
 if (q.has('testsig')) {
   // Signature de test : trait blanc sur fond noir, comme une photo

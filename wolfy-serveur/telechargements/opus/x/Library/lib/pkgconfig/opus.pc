@@ -1,0 +1,16 @@
+# Opus codec reference implementation pkg-config file
+
+prefix=D:/bld/bld/rattler-build_libopus_1787247516/h_env/Library
+exec_prefix=D:/bld/bld/rattler-build_libopus_1787247516/h_env/Library
+libdir=D:/bld/bld/rattler-build_libopus_1787247516/h_env/Library/lib
+includedir=D:/bld/bld/rattler-build_libopus_1787247516/h_env/Library/include
+
+Name: Opus
+Description: Opus IETF audio codec ( build)
+URL: https://opus-codec.org/
+Version: 1.6.1 
+Requires:
+Conflicts:
+Libs: -LD:/bld/bld/rattler-build_libopus_1787247516/h_env/Library/lib -lopus
+Libs.private: 
+Cflags: -ID:/bld/bld/rattler-build_libopus_1787247516/h_env/Library/include/opus
