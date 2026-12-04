@@ -268,3 +268,14 @@ table.edit td { vertical-align: middle; }
 .carte.controle.ok { border-color: #3c8c4a; } .carte.controle.ok b { color: #2f7a3c; }
 .carte.controle.ko { border-color: #b3261e; } .carte.controle.ko b, .carte.controle li.erreur { color: #b3261e; }
 .carte.controle.alerte b, .carte.controle li.alerte { color: #a0621a; }
+
+.cad-historique { display: flex; gap: 4px; align-items: center; padding: 4px 10px; overflow-x: auto; white-space: nowrap; border-bottom: 1px solid #eeeae4; scrollbar-width: thin; }
+.cad-historique .titre { font-size: 10px; text-transform: uppercase; letter-spacing: .6px; color: var(--texte-2); margin-right: 4px; }
+.cad-historique button { border: 1px solid var(--ligne); background: white; border-radius: 12px; padding: 2px 9px; font-size: 11.5px; cursor: pointer; color: var(--texte); }
+.cad-historique button i { font-style: normal; color: var(--texte-2); margin-right: 4px; font-size: 10px; }
+.cad-historique button.ici { background: var(--texte); color: white; border-color: var(--texte); }
+.cad-historique button.ici i { color: #ccc; }
+.cad-historique button.apres { opacity: .45; border-style: dashed; }
+.cad-invite button.opt { border: 1px solid var(--ligne); background: white; border-radius: 4px; padding: 0 5px; margin: 0 1px; font: inherit; font-size: 11px; cursor: pointer; color: var(--texte); }
+.cad-invite button.opt b { color: var(--accent); }
+.cad-invite button.opt:hover { background: var(--accent-doux); }

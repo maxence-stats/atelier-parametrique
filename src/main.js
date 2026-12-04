@@ -82,6 +82,7 @@ function recalculer(inspecteur = true) {
   quinc = nomenclatureQuinc(plat.quinc);
   boite = boiteTotale();
   vue.construire(plat, boite);
+  vue.setEsquisse(projet.esquisse?.entites, cad ? cad.sel : []);
   if (vue.ambiance !== 'studio') vue.setAmbiance(vue.ambiance, boite);
   vue.selectionner(sel);
   if (inspecteur) afficherInspecteur();
@@ -691,8 +692,24 @@ $('#replier').onclick = () => {
   $('#replier').textContent = $('#espace').classList.contains('replie') ? '›' : '‹';
   if (onglet === 'plans') ajusterZoom();
 };
+let toucheZ = 0;
+function zoomSelection() {
+  const ids = idsSel();
+  let b = null;
+  if (ids.length) {
+    const bs = plat.modules.filter(({ module: m }) => ids.includes(m.ref || m.id)).map(({ module: m, gen }) => boiteModule(m, gen));
+    b = bs.reduce((a, c) => ({ x0: Math.min(a.x0, c.x0), x1: Math.max(a.x1, c.x1), y0: Math.min(a.y0, c.y0), y1: Math.max(a.y1, c.y1), z0: Math.min(a.z0, c.z0), z1: Math.max(a.z1, c.z1) }));
+  } else if (cad?.sel.length) b = vue.boiteEsquisse(cad.sel);
+  if (!b) b = boite;
+  if (b) { vue.recadrer(b); $('#aide').textContent = ids.length || cad?.sel.length ? 'Zoom sur la sélection (ZS) dans toutes les vues' : 'Rien de sélectionné : zoom sur tout'; }
+}
 document.addEventListener('keydown', (e) => {
   if (e.target.matches('input, select, textarea')) return;
+  if (onglet === '3d' && !e.ctrlKey) {
+    if (e.key.toLowerCase() === 's' && Date.now() - toucheZ < 1200) { toucheZ = 0; zoomSelection(); e.preventDefault(); return; }
+    if (e.key.toLowerCase() === 'z') { toucheZ = Date.now(); $('#aide').textContent = 'Z… puis S : zoom sur la sélection · E : tout voir'; return; }
+    if (e.key.toLowerCase() === 'e' && Date.now() - toucheZ < 1200) { toucheZ = 0; if (boite) vue.recadrer(boite); return; }
+  }
   if (e.key === 'Escape') {
     if (modeAligner) finAligner();
     else if (vue.outilPousser) $('#btn-pousser').click();
@@ -1187,6 +1204,8 @@ function initCAD() {
     onChange: (quoi) => { if (quoi === 'reglages') { sauverReglagesCAD(); barreOsnap(); } else if (projet.modules.some((m) => m.source)) recalculer(false); else sauver(); },
     onSelection: () => panneauDessin(),
     onCoord: (t) => ($('#ds-coord').textContent = t),
+    historique: $('#cad-historique'),
+    onExtruder: (ents, ep, vue) => { let m; for (const e of ents) m = creerMeubleSurCourbe(e, 'libre', { ep, orientation: vue }); $('#cad-invite').textContent = `${ents.length > 1 ? ents.length + ' panneaux créés' : m.id + ' créé'} : il suit sa forme. « Voir en 3D » à gauche.`; },
     onCommande: (c) => document.querySelectorAll('#cad-barre [data-cmd]').forEach((b) => b.classList.toggle('actif', b.dataset.cmd === c)),
   });
   document.querySelectorAll('#cad-barre [data-cmd]').forEach((b) => (b.onclick = () => { b.blur(); cad.lancer(b.dataset.cmd); }));
@@ -1230,11 +1249,12 @@ function majApercuCourbe() {
   $('#mc-info').textContent = `${Math.round(g.encombrement.largeur)} × ${Math.round(g.encombrement.hauteur)} × ${Math.round(g.encombrement.profondeur)} mm · ${l.reduce((s, x) => s + x.qte, 0)} pièces · ${f2(l.reduce((s, x) => s + x.poids, 0), 1)} kg`;
   $('#mc-alerte').textContent = g.alerte || '';
 }
-function creerMeubleSurCourbe(e, typo) {
+function creerMeubleSurCourbe(e, typo, o = {}) {
   let m;
   if (typo === 'libre') {
     projet.compteur++;
-    m = { id: 'M' + projet.compteur, typo, surcharges: {}, position: [0, 740, 0], params: { ...TYPOLOGIES.libre.defauts, nom: 'Plateau', orientation: 'plat', ep: 25, materiau: 'agglo-chene' } };
+    const face = o.orientation === 'face';
+    m = { id: 'M' + projet.compteur, typo, surcharges: {}, position: [0, face ? 0 : 740, 0], params: { ...TYPOLOGIES.libre.defauts, nom: face ? 'Panneau dessiné' : 'Plateau', orientation: face ? 'face' : 'plat', ep: o.ep ?? 25, materiau: face ? 'agglo-blanc' : 'agglo-chene' } };
     projet.modules.push(m);
   } else m = ajouterModule(projet, typo);
   m.source = e.id;
@@ -1308,6 +1328,7 @@ function panneauDessin() {
   document.querySelectorAll('[data-ep]').forEach((i) => (i.onchange = () => {
     const v = parseFloat(i.value); if (isNaN(v)) return;
     cad.memoriser();
+    cad.libelle = 'Cotes modifiées';
     const k = i.dataset.ep;
     if (e.type === 'ligne') {
       if (k === 'ax' || k === 'ay') { const d = [e.b[0] - e.a[0], e.b[1] - e.a[1]]; e.a = k === 'ax' ? [v, e.a[1]] : [e.a[0], v]; e.b = [e.a[0] + d[0], e.a[1] + d[1]]; }
@@ -1726,7 +1747,18 @@ function changerOnglet(o) {
   $('#vue-calepinage').hidden = o !== 'calepinage';
   $('#vue-materiaux').hidden = o !== 'materiaux';
   $('#inspecteur').hidden = o !== '3d';
-  if (o === '3d' && plat) afficherInspecteur();
+  if (o === '3d' && plat) {
+    // la courbe sélectionnée dans le Dessin reste sélectionnée en 3D (et son meuble, s'il en a un)
+    const e = cad?.selectionnees()?.[0], mm = e && meubleDe(e);
+    if (mm && sel.moduleId !== mm.id) sel = { moduleId: mm.id, pieceId: null };
+    vue.setEsquisse(projet.esquisse?.entites, cad ? cad.sel : []);
+    vue.selectionner(sel);
+    afficherInspecteur();
+  }
+  if (o === 'dessin' && cad) {
+    const ms = projet.modules.filter((m) => idsSel().includes(m.id) && m.source).map((m) => m.source);
+    if (ms.length) cad.sel = ms;
+  }
   $('#panneau-plans').hidden = o !== 'plans';
   $('#panneau-calepinage').hidden = o !== 'calepinage';
   $('#vue-standards').hidden = o !== 'standards';
@@ -2178,6 +2210,52 @@ if (q.has('testprecision')) setTimeout(() => {
   for (const k of cles.slice(0, 25)) res.push(`ECHEC ${bilan[k]}× ${k} || ex. ${exemples[k]}`);
   console.log('TESTCAD ' + res.join(' | '));
 }, 300);
+if (q.has('testdessin2')) setTimeout(async () => {
+  // Gestes simulés : AL + C sur un rond, AL + L avec décalage, aperçu de la longueur tapée, historique, extrusion, courbes en 3D, ZS
+  projet = nouveauProjet(); preparerProjet(); projet.esquisse.entites = []; sel = { moduleId: null, pieceId: null };
+  changerOnglet('dessin'); await new Promise((r) => setTimeout(r, 150));
+  cad.etat = projet.esquisse; cad.sel = []; recalculer(false);
+  const res = [], ok = (n, c, d) => res.push(`${c ? 'OK ' : 'ECHEC '}${n} (${d})`), svg = $('#ds-svg'), inp = $('#cad-saisie'), att = () => new Promise((r) => setTimeout(r, 30));
+  const P = (x, y) => { const p = svg.createSVGPoint(); p.x = x; p.y = -y; const s = p.matrixTransform(svg.getScreenCTM()); return [s.x, s.y]; };
+  const ev = (t, x, y, o = {}) => { const [a, b] = P(x, y); (document.elementFromPoint(a, b) || svg).dispatchEvent(new PointerEvent(t, { clientX: a, clientY: b, button: 0, bubbles: true, ...o })); };
+  const clic = async (x, y, o) => { ev('pointermove', x, y, o); ev('pointerdown', x, y, o); ev('pointerup', x, y, o); await att(); };
+  const taper = async (txt) => { inp.focus(); inp.value = txt; inp.dispatchEvent(new Event('input', { bubbles: true })); await att(); inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await att(); };
+  const B = (e) => { const b = cad.constructor.boite(e); return [b.x0, b.y0, b.x1, b.y1].map((v) => Math.round(v * 1000) / 1000).join(','); };
+  try {
+    cad.vue = { x: -1500, y: -1100, w: 4000, h: 2400 }; cad.dessiner();
+    const rond = cad.ajouter({ type: 'cercle', cx: 1000, cy: 300, r: 400 }), carre = cad.ajouter({ type: 'rect', x: -700, y: -600, w: 300, h: 300 });
+    cad.valider(); await att();
+    await clic(-550, -600); await taper('AL'); ok('AL ouvre l’alignement', /H même horizontale/.test($('#cad-invite').textContent) && $('#cad-invite').querySelectorAll('[data-opt]').length === 7, $('#cad-invite').textContent.slice(0, 60));
+    await taper('C'); await clic(1400, 300); ok('AL C, clic sur le rond : carré centré exactement', B(carre) === '850,150,1150,450', B(carre));
+    await clic(1000, 450); await taper('AL'); await taper('L'); await taper('50'); await clic(1400, 300);
+    ok('AL L + décalage 50 : bord gauche à 50 mm du bord gauche du rond', B(carre) === '650,150,950,450', B(carre));
+    $('#cad-invite').querySelector('[data-opt]') || true;
+    // historique
+    const n = cad.journal.length; ok('historique : une étape par commande', n === 4 && cad.journal.map((x) => x.nom).slice(-2).every((x) => /^Aligner/.test(x)), cad.journal.map((x) => x.nom).join(' > '));
+    cad.allerA(1); ok('clic sur l’étape 1 : retour avant les alignements', B(cad.entite(carre.id)) === '-700,-600,-400,-300', B(cad.entite(carre.id)));
+    cad.refaire(); cad.refaire(); ok('refaire jusqu’au bout', B(cad.entite(carre.id)) === '650,150,950,450', B(cad.entite(carre.id)));
+    // aperçu de la longueur tapée
+    $('#cad-barre [data-cmd="ligne"]').click(); await att(); await clic(0, 0); ev('pointermove', 500, 0);
+    inp.focus(); inp.value = '750'; inp.dispatchEvent(new Event('input', { bubbles: true })); await att();
+    ok('trait : la longueur tapée se voit avant Entrée', /750 · 0°/.test(svg.textContent), [...svg.querySelectorAll('text')].map((x) => x.textContent).filter((x) => /↵/.test(x)).join());
+    inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await att(); inp.value = ''; inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await att();
+    const L = projet.esquisse.entites.find((e) => e.type === 'ligne'); ok('trait de 750 exact', L && Math.hypot(L.b[0] - L.a[0], L.b[1] - L.a[1]) === 750, L && JSON.stringify(L));
+    // extrusion liée
+    cad.sel = [rond.id]; await taper('EX'); await taper('19'); await taper('');
+    const m = projet.modules.find((x) => x.source === rond.id);
+    ok('EX : le rond devient un panneau 3D lié', m && m.params.ep === 19 && Math.abs(m.params.L - 800) < 0.2, m && `${m.params.L} × ${m.params.H} ép. ${m.params.ep}`);
+    const x0 = m.position[0]; cad.entite(rond.id).cx += 200; cad.valider(); await att();
+    ok('déplacer le rond déplace le panneau', Math.abs(m.position[0] - x0 - 200) < 0.01, m.position[0] - x0);
+    // 3D : courbes visibles, sélection partagée, ZS
+    cad.sel = [carre.id]; changerOnglet('3d'); await att();
+    ok('les courbes du Dessin sont en 3D', vue.esquisse.children.length >= 3, vue.esquisse.children.length);
+    ok('la courbe sélectionnée reste sélectionnée en 3D', vue.esquisse.children.some((l) => l.userData.esquisse === carre.id && l.material.color.getHex() === 0xd2691e), '');
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', bubbles: true })); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }));
+    ok('ZS : zoom sur la sélection', /Zoom sur la sélection/.test($('#aide').textContent), $('#aide').textContent);
+    if (q.get('testdessin2') === 'vue') { changerOnglet('dessin'); cad.sel = [carre.id]; await clic(-200, -200); await taper('AL'); }
+  } catch (err) { res.push('ERREUR ' + err.stack); }
+  console.log('TESTCAD ' + res.join(' | '));
+}, 500);
 if (q.has('testbriques')) setTimeout(() => {
   const res = [], ok = (n, c, d) => res.push(`${c ? 'OK ' : 'ECHEC '}${n} (${d})`);
   try {

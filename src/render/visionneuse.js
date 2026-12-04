@@ -48,6 +48,8 @@ function geometrieForme(pan) {
   return geo;
 }
 
+const MAT_ESQ = new THREE.LineBasicMaterial({ color: 0x2f6fb3, depthTest: false, transparent: true, opacity: 0.8 });
+const MAT_ESQ_SEL = new THREE.LineBasicMaterial({ color: 0xd2691e, depthTest: false });
 const MAT_ARETE_SEL =new THREE.LineBasicMaterial({ color: 0xd2691e });
 function matOmbre(id) {
   if (!cacheOmbre[id]) {
@@ -362,6 +364,7 @@ export class Visionneuse {
     }
     this.groupes = {};
     this.mesh = {};
+    if (this.esquisse) this.meuble.add(this.esquisse);
     let graine = 0;
     for (const { module: m, gen } of plat.modules) {
       const g = new THREE.Group();
@@ -564,6 +567,28 @@ export class Visionneuse {
   clic(e, vue, piece = e.ctrlKey && e.shiftKey) {
     const hit = this.viser(e, vue || this.vues[1]);
     this.onSelection(hit ? { moduleId: hit.object.userData.moduleId, pieceId: piece ? hit.object.userData.pieceId : null } : { moduleId: null, pieceId: null }, piece ? null : e);
+  }
+
+  // ---------- Courbes de l'onglet Dessin, vues au sol (vue de dessus du dessin = sol de la pièce), sélection partagée
+  setEsquisse(entites = [], sel = []) {
+    if (!this.esquisse) { this.esquisse = new THREE.Group(); this.esquisse.renderOrder = 5; }
+    if (this.esquisse.parent !== this.meuble) this.meuble.add(this.esquisse);
+    for (const o of [...this.esquisse.children]) { this.esquisse.remove(o); o.geometry.dispose(); }
+    for (const e of entites) {
+      const on = sel.includes(e.id);
+      for (const { pts, ferme } of G2.echantillonner(e)) {
+        const v = (ferme ? [...pts, pts[0]] : pts).map(([x, y]) => new THREE.Vector3(x, 1.5, -y));
+        const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(v), on ? MAT_ESQ_SEL : MAT_ESQ);
+        l.userData = { esquisse: e.id };
+        this.esquisse.add(l);
+      }
+    }
+    this.esquisseSel = sel;
+  }
+  boiteEsquisse(ids) {
+    const b = new THREE.Box3();
+    for (const l of this.esquisse?.children || []) if (ids.includes(l.userData.esquisse)) { l.geometry.computeBoundingBox(); b.union(l.geometry.boundingBox); }
+    return b.isEmpty() ? null : { x0: b.min.x, x1: b.max.x, y0: 0, y1: 400, z0: b.min.z, z1: b.max.z };
   }
 
   // ---------- Fenêtre de sélection (comme Rhino) : vers la droite = meubles entièrement dedans, vers la gauche = tout ce qu'elle touche

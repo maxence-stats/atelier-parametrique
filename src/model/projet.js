@@ -190,9 +190,12 @@ export function suivreTraces(projet) {
     } else if (m.typo === 'libre') {
       const b = boite(e);
       Object.assign(m.params, { L: b.x1 - b.x0, H: b.y1 - b.y0, contours: contoursPourExtrusion([e]).map((c) => c.map(([x, y]) => [x - b.x0, y - b.y0])) });
-      d = [(b.x0 + b.x1) / 2, -(b.y0 + b.y1) / 2];
+      // vu de dessus : le centre va en x et z ; vu de face : en x et en hauteur (bas de la forme)
+      d = m.params.orientation === 'face' ? [(b.x0 + b.x1) / 2, b.y0] : [(b.x0 + b.x1) / 2, -(b.y0 + b.y1) / 2];
     } else { m.params.largeur = Math.round(e.w); m.params.profondeur = Math.round(e.h); d = [e.x + e.w / 2, -(e.y + e.h / 2)]; }
-    if (!m.decal) { m.position[0] = d[0]; m.position[2] = d[1]; }
+    const face = m.typo === 'libre' && m.params.orientation === 'face';
+    if (!m.decal) { m.position[0] = d[0]; m.position[face ? 1 : 2] = d[1]; }
+    else if (face) { m.position[0] += d[0] - m.decal[0]; m.position[1] += d[1] - m.decal[1]; }
     else {
       const a = ((m.rotation || 0) * Math.PI) / 180, dx = d[0] - m.decal[0], dz = d[1] - m.decal[1];
       m.position[0] += dx * Math.cos(a) + dz * Math.sin(a); m.position[2] += -dx * Math.sin(a) + dz * Math.cos(a);
