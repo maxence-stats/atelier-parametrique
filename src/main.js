@@ -63,7 +63,9 @@ let plat, lignes, quinc, boite, onglet = '3d';
 const optionsPlan = { portee: 'projet', format: 'A3', orientation: 'paysage', facades: true, echelle: 0, nomenclature: false };
 
 const vue = new Visionneuse($('#canvas-3d'));
-const sauver = () => { try { localStorage.setItem(CLE, JSON.stringify(projet)); } catch {} };
+// ce qui est masqué ou caché dans la 3D fait partie du projet (les plans en tiennent compte)
+const affichageVersProjet = () => { projet.affichage = { masques: [...vue.masques], modulesCaches: [...vue.modulesCaches], matsCaches: [...vue.matsCaches] }; };
+const sauver = () => { try { affichageVersProjet(); localStorage.setItem(CLE, JSON.stringify(projet)); } catch {} };
 const moduleSel = () => projet.modules.find((m) => m.id === sel.moduleId);
 const f2 = (n, d = 2) => n.toFixed(d).replace('.', ',');
 const nomTypo = (m) => (m.typo === 'libre' ? m.params.nom || TYPOLOGIES.libre.nom : TYPOLOGIES[m.typo].nom);
@@ -248,6 +250,8 @@ function initBarre3d() {
   document.querySelectorAll('#barre3d [data-o3b]').forEach((x) => (x.onclick = () => actions[x.dataset.o3b]()));
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && outil3d) finirOutil3d('Outil annulé.'); }, true);
+// Ctrl+S enregistre le projet dans un fichier, partout dans l'application
+document.addEventListener('keydown', (e) => { if (e.ctrlKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); e.stopPropagation(); enregistrerFichier(); } }, true);
 
 // Extruder une esquisse depuis la 3D : plan (sol ou face, à une hauteur ou profondeur), épaisseur, sens
 function carteExtrusion(e) {
@@ -814,17 +818,37 @@ async function exporterFiche(f = {}) {
   try { await exporterExcel({ lignes: ls, quinc: qs, cartouche: projet.cartouche, nomFichier: `fiche-debit-${nomBase()}${suffixe ? '-' + suffixe : ''}.xlsx` }); }
   catch (err) { alert(err.message); }
 }
+// Ouvre un projet (fichier, nouveau, démo) : tout l'état de l'application suit, y compris le Dessin
+function chargerProjet(p) {
+  projet = p;
+  projet.version ||= 1;
+  preparerProjet();
+  migrerEsquisse();
+  vue.masques = new Set(projet.affichage?.masques || []); vue.modulesCaches = new Set(projet.affichage?.modulesCaches || []); vue.matsCaches = new Set(projet.affichage?.matsCaches || []);
+  if (cad) cad.changerEtat(projet.esquisse);
+  if (typeof outil3d !== 'undefined' && outil3d) finirOutil3d();
+  esqSel = null; imagePerso = false; imagePlan = null; imagesModules.clear();
+  vue.cadre = false;
+  choisir({ moduleId: projet.modules[0]?.id || null, pieceId: null });
+  if (cad && onglet === 'dessin') { cad.zoomEtendu(); panneauDessin(); }
+}
+function enregistrerFichier() {
+  affichageVersProjet();
+  projet.enregistreLe = new Date().toISOString();
+  const nom = `${nomBase()}.json`;
+  telecharger(JSON.stringify(projet, null, 1), nom, 'application/json');
+  sauver();
+  $('#aide').textContent = `Projet enregistré : ${nom} (dossier Téléchargements, ou celui que ton navigateur demande).`;
+}
 const ACTIONS = {
   excel: () => exporterFiche(),
   csv: () => telecharger(exportCSV(lignes, quinc), `fiche-debit-${nomBase()}.csv`, 'text/csv;charset=utf-8'),
   image: () => { const a = document.createElement('a'); a.href = vue.capture(2400, 1600); a.download = `rendu-${nomBase()}.png`; a.click(); },
-  sauver: () => telecharger(JSON.stringify(projet, null, 2), `${nomBase()}.json`, 'application/json'),
+  sauver: () => enregistrerFichier(),
   ouvrir: () => $('#fichier').click(),
   nouveau: () => {
-    if (!confirm('Nouveau projet ? Le projet actuel sera remplacé (pense à l’enregistrer).')) return;
-    projet = nouveauProjet(); preparerProjet(); ajouterModule(projet, 'caisson-bas');
-    vue.cadre = false;
-    choisir({ moduleId: projet.modules[0].id, pieceId: null });
+    if (!confirm('Nouveau projet ? Le projet actuel sera remplacé : enregistre-le d’abord (Fichier › Enregistrer, ou Ctrl+S).')) return;
+    chargerProjet(nouveauProjet());
   },
 };
 document.querySelectorAll('[data-action]').forEach((b) => (b.onclick = () => { fermerMenus(); ACTIONS[b.dataset.action](); }));
@@ -833,9 +857,9 @@ $('#fichier').onchange = async (e) => {
   if (!f) return;
   try {
     const p = JSON.parse(await f.text());
-    if (!p.modules) throw new Error('Fichier de projet invalide');
-    projet = p; preparerProjet(); vue.cadre = false;
-    choisir({ moduleId: projet.modules[0]?.id || null, pieceId: null });
+    if (!Array.isArray(p.modules)) throw new Error('Ce fichier n’est pas un projet de l’Atelier');
+    chargerProjet(p);
+    $('#aide').textContent = `Projet « ${projet.cartouche?.projet || f.name} » ouvert (${f.name}).`;
   } catch (err) { alert(err.message); }
   e.target.value = '';
 };
@@ -2567,6 +2591,8 @@ if (q.has('parcours')) {
       const b = { x0: -500, x1: 4600, y0: 0, y1: 900, z0: -1500, z1: 600 };
       vue.vues.forEach((v) => vue.cadrerVue(v, b));
     },
+    __etatComplet: () => { affichageVersProjet(); const p = JSON.parse(JSON.stringify(projet)); delete p.enregistreLe; return JSON.stringify({ p, plat: plat.panneaux.map((x) => [x.moduleId, x.id, x.materiau, x.longueur, x.largeur, x.ep, x.forme?.contours?.[0]?.length || 0, x.forme?.arrondi || 0].join(':')), lignes: lignes.map((l) => [l.repere, l.qte, l.longueurDebit, l.largeurDebit].join(':')), cad: cad ? [cad.etat === projet.esquisse, cad.journal.length, cad.pos] : null }); },
+    __recalculer: () => recalculer(true),
     __vue: vue, __boite: () => boite, __cad: () => cad, __changerOnglet: (o) => changerOnglet(o), __sel: () => sel, __projet: () => projet, __ids: {},
     __centreModule: (id) => { const { module: m, gen } = plat.modules.find((x) => x.module.id === id), b = boiteModule(m, gen); return [(b.x0 + b.x1) / 2, b.y1, (b.z0 + b.z1) / 2]; },
     __preparerEsquisse: () => { initCAD(); const e = cad.ajouter({ type: 'cercle', cx: 3000, cy: 1200, r: 300 }); window.__ids.rond = e.id; cad.valider(); recalculer(false); },

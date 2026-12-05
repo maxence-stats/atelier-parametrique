@@ -1,4 +1,4 @@
-﻿// Éditeur de dessin précis (onglet Dessin), sur le modèle de Rhino :
+// Éditeur de dessin précis (onglet Dessin), sur le modèle de Rhino :
 // commandes avec invite, points cliqués ou tapés (x,y · @dx,dy · @d<angle · distance · <angle), accrochages,
 // mode Ortho (F8 ou Maj), repères d'alignement, poignées d'édition, annuler.
 import * as G from './geometrie.js';
@@ -133,12 +133,20 @@ export class EditeurCAD {
   journaliser() {
     this.etat.contraintes ||= [];
     const s = JSON.stringify({ e: this.etat.entites, c: this.etat.contraintes });
-    if (this.journalDe !== this.etat) { this.journalDe = this.etat; this.journal = [{ nom: 'Début', etat: s }]; this.pos = 0; return this.afficherHistorique(); }
+    if (this.journalDe !== this.etat) {
+      this.journalDe = this.etat;
+      const j = this.etat.journal;
+      if (j?.etapes?.length && j.etapes[Math.min(j.pos, j.etapes.length - 1)]?.etat === s) { this.journal = j.etapes; this.pos = Math.min(j.pos, j.etapes.length - 1); }
+      else { this.journal = [{ nom: 'Début', etat: s }]; this.pos = 0; }
+      this.etat.journal = { etapes: this.journal, pos: this.pos };
+      return this.afficherHistorique();
+    }
     if (s === this.journal[this.pos].etat) { this.libelle = null; return; }
     this.journal = this.journal.slice(0, this.pos + 1);
     this.journal.push({ nom: this.libelle || COMMANDES[this.commande]?.[0] || 'Modification', etat: s });
-    if (this.journal.length > 120) this.journal.splice(1, 1);
+    if (this.journal.length > 60) this.journal.splice(1, this.journal.length - 60);
     this.pos = this.journal.length - 1;
+    this.etat.journal = { etapes: this.journal, pos: this.pos };
     this.libelle = null;
     this.afficherHistorique();
   }
@@ -146,11 +154,19 @@ export class EditeurCAD {
     if (this.journalDe !== this.etat || i < 0 || i >= this.journal.length || i === this.pos) return;
     if (this.attente) { this.attente.rejeter(new Annule()); this.attente = null; this.apercu = null; }
     this.pos = i;
+    this.etat.journal = { etapes: this.journal, pos: i };
     const j = JSON.parse(this.journal[i].etat);
     this.etat.entites = j.e; this.etat.contraintes = j.c || [];
     this.sel = [];
     this.onChange?.(); this.dessiner(); this.onSelection?.([]);
     this.afficherHistorique();
+  }
+  // change de projet : l'éditeur reprend l'esquisse du nouveau projet et son historique
+  changerEtat(etat) {
+    if (this.attente) { this.attente.rejeter(new Annule()); this.attente = null; this.apercu = null; }
+    etat.entites ||= []; etat.contraintes ||= []; etat.compteur ||= 0;
+    this.etat = etat; this.sel = []; this.journalDe = null;
+    this.journaliser(); this.inviteRepos(); this.dessiner(); this.onSelection?.([]);
   }
   annuler() { this.allerA(this.pos - 1); }
   refaire() { this.allerA(this.pos + 1); }
