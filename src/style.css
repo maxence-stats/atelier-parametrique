@@ -291,12 +291,12 @@ table.edit td { vertical-align: middle; }
 
 /* Barre d'outils du Modèle 3D (façon Fusion 360) */
 .barre3d { position: absolute; top: 0; left: 0; right: 0; height: 46px; display: flex; align-items: stretch; gap: 0; padding: 3px 8px 0; background: var(--surface); border-bottom: 1px solid var(--ligne); z-index: 6; overflow-x: auto; }
-.barre3d .groupe3d { display: flex; flex-direction: column; align-items: center; padding: 0 8px; border-right: 1px solid #eeeae4; }
+.barre3d .groupe3d { display: flex; flex-direction: column; align-items: center; padding: 0 4px; border-right: 1px solid #eeeae4; }
 .barre3d .groupe3d:last-child { border-right: none; }
 .barre3d .icones { display: flex; gap: 1px; }
 .barre3d .titre { font-size: 9px; text-transform: uppercase; letter-spacing: .7px; color: var(--texte-2); }
-.barre3d button { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 7px; border: 1px solid transparent; background: none; border-radius: 6px; cursor: pointer; color: var(--texte); font-size: 12px; white-space: nowrap; }
-.barre3d button svg { width: 18px; height: 18px; }
+.barre3d button { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 5px; border: 1px solid transparent; background: none; border-radius: 6px; cursor: pointer; color: var(--texte); font-size: 11.5px; white-space: nowrap; }
+.barre3d button svg { width: 17px; height: 17px; flex: none; }
 .barre3d button:hover { background: var(--accent-doux); border-color: #e6c9b2; }
 .barre3d button.actif { background: var(--texte); color: white; }
 /* en bas, au-dessus de la barre du bas : il ne cache pas le haut des vues où l'on vise */
@@ -307,3 +307,28 @@ table.edit td { vertical-align: middle; }
 .outil3d .o3-etape b { color: #2f6fb3; }
 .outil3d .champ { margin: 6px 0; }
 .outil3d .ligne-btn { margin-top: 8px; }
+
+/* ---------- Cotes au double-clic */
+.popup-cotes { position: fixed; z-index: 50; min-width: 240px; background: var(--surface); border: 2px solid #b5652d; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.22); padding: 8px 10px 10px; font-size: 12.5px; }
+.popup-cotes .tete { display: flex; align-items: center; gap: 8px; color: #b5652d; margin-bottom: 6px; }
+.popup-cotes .tete button { margin-left: auto; }
+.popup-cotes label { display: grid; grid-template-columns: 1fr 110px 22px; align-items: center; gap: 6px; margin: 3px 0; }
+.popup-cotes label span { color: var(--texte-2); }
+.popup-cotes label i { font-style: normal; color: var(--texte-2); font-size: 11px; }
+.popup-cotes input, .popup-cotes select { width: 100%; padding: 3px 6px; font-family: var(--mono); }
+.popup-cotes .ligne-btn { margin-top: 8px; display: flex; gap: 6px; align-items: center; }
+/* ---------- Calques d'esquisse */
+.calques-esq .cq { display: flex; align-items: center; gap: 3px; padding-top: 2px; padding-bottom: 2px; border-radius: 5px; }
+.calques-esq .cq:hover { background: #f3f0eb; }
+.calques-esq .cq.actif { background: #fbf1e7; box-shadow: inset 2px 0 0 #b5652d; }
+.calques-esq .cq.cache { opacity: .55; }
+.calques-esq .cq input[type=radio] { margin: 0; width: 13px; flex: none; }
+.calques-esq .cq .oeil { border: 0; background: none; cursor: pointer; width: 18px; padding: 0; font-size: 12px; flex: none; }
+.calques-esq .cq input[type=color] { width: 20px; height: 18px; padding: 0; border: 0; background: none; flex: none; cursor: pointer; }
+.calques-esq .cq .nom { flex: 1; min-width: 40px; border: 1px solid transparent; background: transparent; padding: 1px 4px; font-size: 12px; }
+.calques-esq .cq .nom:hover, .calques-esq .cq .nom:focus { border-color: var(--ligne); background: #fff; }
+.calques-esq .cq small { color: var(--texte-2); font-family: var(--mono); font-size: 10.5px; min-width: 14px; text-align: right; }
+.calques-esq .cq .btn-mini { padding: 0 4px; min-width: 0; font-size: 11px; line-height: 16px; }
+/* ---------- Fichier du projet dans la barre */
+.nom-fichier { font-size: 12px; color: var(--texte-2); margin: 0 10px 0 2px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.nom-fichier.modifie { color: #b5652d; }

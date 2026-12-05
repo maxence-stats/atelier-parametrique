@@ -21,4 +21,7 @@ la quincaillerie et le poids se génèrent à partir de la même liste de pannea
 
 ![Plan de fabrication](captures/v3-plan-fabrication.png)
 
+- Dessin et 3D façon Rhino / Fusion : un seul historique (Ctrl+Z / Ctrl+Y partout), cotes au double-clic (Ø d'un rond, largeur × hauteur…), calques d'esquisse en arborescence avec couleurs, texte et rectangles posés au sol depuis la 3D, tracés sélectionnables dans toutes les vues.
+- Fichier : Enregistrer sous (choix du dossier, Chrome / Edge), Ctrl+S réenregistre dans le même fichier, Ctrl+O ; export STL pour l'impression 3D (Cura), à l'échelle choisie.
+
 Conventions de mise en plan et sources : [docs/mise-en-plan.md](docs/mise-en-plan.md). Détails techniques : voir [LISEZMOI.md](LISEZMOI.md). Réalisé avec Three.js et ExcelJS, sans étape de compilation.

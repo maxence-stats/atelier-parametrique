@@ -109,8 +109,14 @@ export function echantillonner(e) {
 }
 export function contoursFermes(e) { return echantillonner(e).filter((p) => p.ferme && p.pts.length > 2).map((p) => p.pts); }
 
+// Texte posé au sol (repère, nom de zone) : x, y = coin bas gauche, h = hauteur des lettres, angle en degrés
+export const LARGEUR_LETTRE = 0.6;
+export function cadreTexte(e) {
+  const L = Math.max(1, String(e.texte || '').length) * LARGEUR_LETTRE * e.h, H = e.h * 1.2, a = ((e.angle || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  return [[0, -0.2 * e.h], [L, -0.2 * e.h], [L, H - 0.2 * e.h], [0, H - 0.2 * e.h]].map(([u, v]) => [e.x + u * c - v * s, e.y + u * s + v * c]);
+}
 export function boite(e) {
-  const pts = echantillonner(e).flatMap((p) => p.pts);
+  const pts = e.type === 'texte' ? cadreTexte(e) : echantillonner(e).flatMap((p) => p.pts);
   return { x0: Math.min(...pts.map((p) => p[0])), x1: Math.max(...pts.map((p) => p[0])), y0: Math.min(...pts.map((p) => p[1])), y1: Math.max(...pts.map((p) => p[1])) };
 }
 
@@ -131,6 +137,7 @@ export function pointsCles(e) {
     for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 2; if (normAngle(a - e.a0) <= balayage(e)) r.quadrant.push(pointArc(e, a)); }
   }
   if (e.type === 'courbe') { const s = echantillonner(e)[0].pts; r.fin.push(s[0], s[s.length - 1]); r.controle.push(...e.pts); }
+  if (e.type === 'texte') r.fin.push([e.x, e.y]);
   if (e.type === 'region') for (const c of e.contours) r.fin.push(...c.filter((_, i) => i % Math.max(1, Math.floor(c.length / 64)) === 0));
   return r;
 }
@@ -139,6 +146,7 @@ function centroide(pts) { return [pts.reduce((s, p) => s + p[0], 0) / pts.length
 // Segments (pour intersection, perpendiculaire, proche)
 export function segments(e) {
   const out = [];
+  if (e.type === 'texte') { const c = cadreTexte(e); return c.map((p, i) => [p, c[(i + 1) % 4]]); }
   for (const { pts, ferme } of echantillonner(e)) for (let i = 0; i < pts.length - (ferme ? 0 : 1); i++) out.push([pts[i], pts[(i + 1) % pts.length]]);
   return out;
 }
@@ -174,6 +182,11 @@ export function transformer(e, f, { uniforme = 1, conserveRect = false } = {}) {
     case 'poly': case 'chemin': t.pts = e.pts.map(f); if (e.sommets) t.sommets = e.sommets.map(f); return t;
     case 'courbe': t.pts = e.pts.map(f); return t;
     case 'region': t.contours = e.contours.map((c) => c.map(f)); if (e.meta?.axe) t.meta.axe = e.meta.axe.map(f); return t;
+    case 'texte': {
+      const a = ((e.angle || 0) * Math.PI) / 180, p0 = f([e.x, e.y]), p1 = f([e.x + Math.cos(a), e.y + Math.sin(a)]);
+      t.x = p0[0]; t.y = p0[1]; t.angle = Math.round((Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) * 180) / Math.PI * 1e6) / 1e6; t.h = e.h * uniforme;
+      return t;
+    }
     case 'cercle': { const c = f([e.cx, e.cy]); t.cx = c[0]; t.cy = c[1]; t.r = e.r * uniforme; return t; }
     case 'arc': { const [p1, p3] = extremitesArc(e); const n = arcTroisPoints(f(p1), f(milieuArc(e)), f(p3)); return n ? { ...t, ...n } : t; }
     case 'rect': {
@@ -328,7 +341,7 @@ export function joindre(ents, tol = 0.5) {
 // Éclater en lignes
 export function eclater(e) {
   if (e.type === 'ligne') return [e];
-  if (e.type === 'arc' || e.type === 'cercle' || e.type === 'courbe') return [e];
+  if (e.type === 'arc' || e.type === 'cercle' || e.type === 'courbe' || e.type === 'texte') return [e];
   return echantillonner(e).flatMap(({ pts, ferme }) => {
     const ls = [];
     for (let i = 0; i < pts.length - (ferme ? 0 : 1); i++) ls.push({ type: 'ligne', a: pts[i], b: pts[(i + 1) % pts.length] });

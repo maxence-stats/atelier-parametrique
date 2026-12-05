@@ -6,7 +6,9 @@ la fiche de débit, la quincaillerie et le poids se calculent tous à partir de 
 ## Lancer
 Double-clic sur **Atelier.html** (ou sur `Lancer l'application.bat`, qui réassemble d'abord le code depuis `src/`).
 Une connexion Internet est nécessaire (Three.js et ExcelJS sont chargés en ligne). Le projet est gardé dans le navigateur
-entre deux ouvertures ; « Fichier › Enregistrer » produit un .json à archiver.
+entre deux ouvertures. « Fichier › Enregistrer sous » (Ctrl+Maj+S) ouvre la fenêtre de Windows pour choisir le dossier ;
+ensuite Ctrl+S réenregistre dans le même fichier .json. Ctrl+O ouvre un projet. Ctrl+Z / Ctrl+Y défont et refont
+n'importe quelle étape, dans le Dessin comme dans la 3D (30 étapes partent dans le fichier).
 
 ## Utilisation
 - **Ajouter** : caisson bas, caisson évier (plan de travail + évier), caisson haut (rail de suspension), colonne, casier.

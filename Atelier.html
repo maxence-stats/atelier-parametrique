@@ -300,12 +300,12 @@ table.edit td { vertical-align: middle; }
 
 /* Barre d'outils du Modèle 3D (façon Fusion 360) */
 .barre3d { position: absolute; top: 0; left: 0; right: 0; height: 46px; display: flex; align-items: stretch; gap: 0; padding: 3px 8px 0; background: var(--surface); border-bottom: 1px solid var(--ligne); z-index: 6; overflow-x: auto; }
-.barre3d .groupe3d { display: flex; flex-direction: column; align-items: center; padding: 0 8px; border-right: 1px solid #eeeae4; }
+.barre3d .groupe3d { display: flex; flex-direction: column; align-items: center; padding: 0 4px; border-right: 1px solid #eeeae4; }
 .barre3d .groupe3d:last-child { border-right: none; }
 .barre3d .icones { display: flex; gap: 1px; }
 .barre3d .titre { font-size: 9px; text-transform: uppercase; letter-spacing: .7px; color: var(--texte-2); }
-.barre3d button { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 7px; border: 1px solid transparent; background: none; border-radius: 6px; cursor: pointer; color: var(--texte); font-size: 12px; white-space: nowrap; }
-.barre3d button svg { width: 18px; height: 18px; }
+.barre3d button { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 5px; border: 1px solid transparent; background: none; border-radius: 6px; cursor: pointer; color: var(--texte); font-size: 11.5px; white-space: nowrap; }
+.barre3d button svg { width: 17px; height: 17px; flex: none; }
 .barre3d button:hover { background: var(--accent-doux); border-color: #e6c9b2; }
 .barre3d button.actif { background: var(--texte); color: white; }
 /* en bas, au-dessus de la barre du bas : il ne cache pas le haut des vues où l'on vise */
@@ -316,6 +316,31 @@ table.edit td { vertical-align: middle; }
 .outil3d .o3-etape b { color: #2f6fb3; }
 .outil3d .champ { margin: 6px 0; }
 .outil3d .ligne-btn { margin-top: 8px; }
+
+/* ---------- Cotes au double-clic */
+.popup-cotes { position: fixed; z-index: 50; min-width: 240px; background: var(--surface); border: 2px solid #b5652d; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.22); padding: 8px 10px 10px; font-size: 12.5px; }
+.popup-cotes .tete { display: flex; align-items: center; gap: 8px; color: #b5652d; margin-bottom: 6px; }
+.popup-cotes .tete button { margin-left: auto; }
+.popup-cotes label { display: grid; grid-template-columns: 1fr 110px 22px; align-items: center; gap: 6px; margin: 3px 0; }
+.popup-cotes label span { color: var(--texte-2); }
+.popup-cotes label i { font-style: normal; color: var(--texte-2); font-size: 11px; }
+.popup-cotes input, .popup-cotes select { width: 100%; padding: 3px 6px; font-family: var(--mono); }
+.popup-cotes .ligne-btn { margin-top: 8px; display: flex; gap: 6px; align-items: center; }
+/* ---------- Calques d'esquisse */
+.calques-esq .cq { display: flex; align-items: center; gap: 3px; padding-top: 2px; padding-bottom: 2px; border-radius: 5px; }
+.calques-esq .cq:hover { background: #f3f0eb; }
+.calques-esq .cq.actif { background: #fbf1e7; box-shadow: inset 2px 0 0 #b5652d; }
+.calques-esq .cq.cache { opacity: .55; }
+.calques-esq .cq input[type=radio] { margin: 0; width: 13px; flex: none; }
+.calques-esq .cq .oeil { border: 0; background: none; cursor: pointer; width: 18px; padding: 0; font-size: 12px; flex: none; }
+.calques-esq .cq input[type=color] { width: 20px; height: 18px; padding: 0; border: 0; background: none; flex: none; cursor: pointer; }
+.calques-esq .cq .nom { flex: 1; min-width: 40px; border: 1px solid transparent; background: transparent; padding: 1px 4px; font-size: 12px; }
+.calques-esq .cq .nom:hover, .calques-esq .cq .nom:focus { border-color: var(--ligne); background: #fff; }
+.calques-esq .cq small { color: var(--texte-2); font-family: var(--mono); font-size: 10.5px; min-width: 14px; text-align: right; }
+.calques-esq .cq .btn-mini { padding: 0 4px; min-width: 0; font-size: 11px; line-height: 16px; }
+/* ---------- Fichier du projet dans la barre */
+.nom-fichier { font-size: 12px; color: var(--texte-2); margin: 0 10px 0 2px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.nom-fichier.modifie { color: #b5652d; }
 </style>
   <script type="importmap">
   {
@@ -330,6 +355,7 @@ table.edit td { vertical-align: middle; }
   <header class="barre">
     <div class="gauche">
       <div class="marque"><span class="logo">▣</span> Atelier <span class="version">V5</span></div>
+      <span id="nom-fichier" class="nom-fichier" title="Ctrl+S"></span>
       <nav class="menus">
         <details class="menu">
           <summary>Ajouter</summary>
@@ -345,9 +371,11 @@ table.edit td { vertical-align: middle; }
             <button data-action="excel">Fiche de débit (Excel / Google Sheets)</button>
             <button data-action="csv">Fiche de débit (CSV optimiseur)</button>
             <button data-action="image">Image 3D (PNG)</button>
+            <button data-action="stl">Export STL (impression 3D, Cura)…</button>
             <hr>
-            <button data-action="sauver">Enregistrer le projet (.json) <small>Ctrl+S</small></button>
-            <button data-action="ouvrir">Ouvrir un projet…</button>
+            <button data-action="sauver">Enregistrer <small>Ctrl+S</small></button>
+            <button data-action="sauversous">Enregistrer sous… <small>Ctrl+Maj+S</small></button>
+            <button data-action="ouvrir">Ouvrir un projet… <small>Ctrl+O</small></button>
             <button data-action="nouveau">Nouveau projet</button>
           </div>
         </details>
@@ -408,7 +436,7 @@ table.edit td { vertical-align: middle; }
       </div>
       <div id="resume" class="resume"></div>
       <div class="vcb" id="vcb" hidden>Déplacer <span class="axe" id="vcb-axe" style="background:#c0392b">X</span><input id="vcb-val" placeholder="distance mm"><span class="note">Entrée : déplacer · ← → ↑ : axe · Ctrl+Entrée : copier</span></div>
-      <div id="aide" class="aide">Clic : le meuble · Double-clic : le panneau seul · Fenêtre vers la droite : dedans, vers la gauche : touché · Molette : zoom · Clic droit : panoramique</div>
+      <div id="aide" class="aide">Clic : le meuble ou le tracé · Double-clic : ses cotes · Ctrl+Z : étape d’avant · Fenêtre vers la droite : dedans, vers la gauche : touché · Molette : zoom · Clic droit : panoramique</div>
     </section>
 
     <section class="vue vue-plans" id="vue-plans" hidden>
@@ -1072,8 +1100,14 @@ function echantillonner(e) {
 }
 function contoursFermes(e) { return echantillonner(e).filter((p) => p.ferme && p.pts.length > 2).map((p) => p.pts); }
 
+// Texte posé au sol (repère, nom de zone) : x, y = coin bas gauche, h = hauteur des lettres, angle en degrés
+const LARGEUR_LETTRE = 0.6;
+function cadreTexte(e) {
+  const L = Math.max(1, String(e.texte || '').length) * LARGEUR_LETTRE * e.h, H = e.h * 1.2, a = ((e.angle || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  return [[0, -0.2 * e.h], [L, -0.2 * e.h], [L, H - 0.2 * e.h], [0, H - 0.2 * e.h]].map(([u, v]) => [e.x + u * c - v * s, e.y + u * s + v * c]);
+}
 function boite(e) {
-  const pts = echantillonner(e).flatMap((p) => p.pts);
+  const pts = e.type === 'texte' ? cadreTexte(e) : echantillonner(e).flatMap((p) => p.pts);
   return { x0: Math.min(...pts.map((p) => p[0])), x1: Math.max(...pts.map((p) => p[0])), y0: Math.min(...pts.map((p) => p[1])), y1: Math.max(...pts.map((p) => p[1])) };
 }
 
@@ -1094,6 +1128,7 @@ function pointsCles(e) {
     for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 2; if (normAngle(a - e.a0) <= balayage(e)) r.quadrant.push(pointArc(e, a)); }
   }
   if (e.type === 'courbe') { const s = echantillonner(e)[0].pts; r.fin.push(s[0], s[s.length - 1]); r.controle.push(...e.pts); }
+  if (e.type === 'texte') r.fin.push([e.x, e.y]);
   if (e.type === 'region') for (const c of e.contours) r.fin.push(...c.filter((_, i) => i % Math.max(1, Math.floor(c.length / 64)) === 0));
   return r;
 }
@@ -1102,6 +1137,7 @@ function centroide(pts) { return [pts.reduce((s, p) => s + p[0], 0) / pts.length
 // Segments (pour intersection, perpendiculaire, proche)
 function segments(e) {
   const out = [];
+  if (e.type === 'texte') { const c = cadreTexte(e); return c.map((p, i) => [p, c[(i + 1) % 4]]); }
   for (const { pts, ferme } of echantillonner(e)) for (let i = 0; i < pts.length - (ferme ? 0 : 1); i++) out.push([pts[i], pts[(i + 1) % pts.length]]);
   return out;
 }
@@ -1137,6 +1173,11 @@ function transformer(e, f, { uniforme = 1, conserveRect = false } = {}) {
     case 'poly': case 'chemin': t.pts = e.pts.map(f); if (e.sommets) t.sommets = e.sommets.map(f); return t;
     case 'courbe': t.pts = e.pts.map(f); return t;
     case 'region': t.contours = e.contours.map((c) => c.map(f)); if (e.meta?.axe) t.meta.axe = e.meta.axe.map(f); return t;
+    case 'texte': {
+      const a = ((e.angle || 0) * Math.PI) / 180, p0 = f([e.x, e.y]), p1 = f([e.x + Math.cos(a), e.y + Math.sin(a)]);
+      t.x = p0[0]; t.y = p0[1]; t.angle = Math.round((Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) * 180) / Math.PI * 1e6) / 1e6; t.h = e.h * uniforme;
+      return t;
+    }
     case 'cercle': { const c = f([e.cx, e.cy]); t.cx = c[0]; t.cy = c[1]; t.r = e.r * uniforme; return t; }
     case 'arc': { const [p1, p3] = extremitesArc(e); const n = arcTroisPoints(f(p1), f(milieuArc(e)), f(p3)); return n ? { ...t, ...n } : t; }
     case 'rect': {
@@ -1291,7 +1332,7 @@ function joindre(ents, tol = 0.5) {
 // Éclater en lignes
 function eclater(e) {
   if (e.type === 'ligne') return [e];
-  if (e.type === 'arc' || e.type === 'cercle' || e.type === 'courbe') return [e];
+  if (e.type === 'arc' || e.type === 'cercle' || e.type === 'courbe' || e.type === 'texte') return [e];
   return echantillonner(e).flatMap(({ pts, ferme }) => {
     const ls = [];
     for (let i = 0; i < pts.length - (ferme ? 0 : 1); i++) ls.push({ type: 'ligne', a: pts[i], b: pts[(i + 1) % pts.length] });
@@ -1308,7 +1349,7 @@ function contoursPourExtrusion(ents) {
     return (aire(c) > 0) === exterieur ? c : [...c].reverse();
   });
 }
-return { TAU, longueurPolyligne, aire, dedans, normAngle, balayage, pointArc, arcTroisPoints, extremitesArc, echantillonner, contoursFermes, boite, pointsCles, segments, intersectionSegments, projeteSurSegment, piedPerpendiculaire, pointsTangents, transformer, translation, rotation, echelle, miroir, conge, chanfrein, sommetsDe, arrondirSommet, chanfreinSommet, decalerOuvert, epaissir, joindre, eclater, contoursPourExtrusion };
+return { TAU, longueurPolyligne, aire, dedans, normAngle, balayage, pointArc, arcTroisPoints, extremitesArc, echantillonner, contoursFermes, LARGEUR_LETTRE, cadreTexte, boite, pointsCles, segments, intersectionSegments, projeteSurSegment, piedPerpendiculaire, pointsTangents, transformer, translation, rotation, echelle, miroir, conge, chanfrein, sommetsDe, arrondirSommet, chanfreinSommet, decalerOuvert, epaissir, joindre, eclater, contoursPourExtrusion };
 })();
 
 const __m_model_banque = (() => {
@@ -4054,6 +4095,24 @@ function geometrieForme(pan) {
 const MAT_ESQ = new THREE.LineBasicMaterial({ color: 0x2f6fb3, depthTest: false, transparent: true, opacity: 0.8 });
 const MAT_ESQ_SEL = new THREE.LineBasicMaterial({ color: 0xd2691e, depthTest: false });
 const MAT_ARETE_SEL =new THREE.LineBasicMaterial({ color: 0xd2691e });
+const MAT_PICK = new THREE.LineBasicMaterial({ visible: false });
+const matsEsq = new Map();
+const matEsq = (c) => { if (!matsEsq.has(c)) matsEsq.set(c, new THREE.LineBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: 0.85 })); return matsEsq.get(c); };
+// Texte posé au sol : une image du texte, à la couleur de son calque, plaquée sur le cadre du texte
+function texteMesh(coins, texte, couleur) {
+  const t = String(texte || ' '), cw = Math.max(64, Math.ceil(t.length * G2.LARGEUR_LETTRE * 100)), ch = 120;
+  const c = Object.assign(document.createElement('canvas'), { width: cw, height: ch }), x = c.getContext('2d');
+  x.font = '600 100px Inter, Arial, sans-serif';
+  const w = x.measureText(t).width;
+  x.fillStyle = couleur; x.textBaseline = 'alphabetic';
+  x.save(); if (w > cw) x.scale(cw / w, 1); x.fillText(t, 0, 100); x.restore();
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const g = new THREE.BufferGeometry().setFromPoints([coins[0], coins[1], coins[2], coins[0], coins[2], coins[3]]);
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], 2));
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, side: THREE.DoubleSide }));
+  m.renderOrder = 6;
+  return m;
+}
 function matOmbre(id) {
   if (!cacheOmbre[id]) {
     cacheOmbre[id] = new THREE.MeshStandardMaterial({ color: couleurApercu(id), roughness: 0.85, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
@@ -4215,6 +4274,8 @@ class Visionneuse {
     this.onSelection = () => {};
     this.onFenetre = () => {};
     this.onEsquisse = () => {};
+    this.onDoubleEsquisse = () => {};
+    this.onDoubleMeuble = () => {};
     this.cadresMulti = new THREE.Group();
     this.scene.add(this.cadresMulti);
     this.onDeplacement = () => {};
@@ -4241,23 +4302,29 @@ class Visionneuse {
     const sel = div.querySelector('select');
     sel.onchange = () => this.setTypeVue(vue, sel.value);
     div.querySelector('.vp-titre').addEventListener('dblclick', (e) => { if (e.target.tagName !== 'SELECT') this.basculerMax(vue); });
-    div.addEventListener('dblclick', (e) => { if (e.target.closest?.('.vp-titre') || this.outilPousser) return;
-      // double-clic sur un meuble : prend le panneau seul ; dans le vide : agrandit la vue
-      if (this.viser(e, vue)) this.clic(e, vue, true); else this.basculerMax(vue); });
+    div.addEventListener('dblclick', (e) => { if (e.target.closest?.('.vp-titre') || this.outilPousser || this.outilSol) return;
+      // double-clic sur une esquisse ou un meuble : ses cotes s'ouvrent ; dans le vide : agrandit la vue
+      const es = this.esquisse?.visible && this.esquisse.children.length ? this.esquisseSous(e, vue, 10, true) : {};
+      const hit = this.viser(e, vue);
+      if (es.trait || (!hit && es.dedans)) return this.onDoubleEsquisse(es.trait || es.dedans, e);
+      if (hit) return this.onDoubleMeuble({ moduleId: hit.object.userData.moduleId, pieceId: hit.object.userData.pieceId }, e);
+      this.basculerMax(vue); });
     let down = null;
     div.addEventListener('pointerenter', () => this.activerVue(vue));
     div.addEventListener('pointerdown', (e) => {
       this.activerVue(vue);
       down = [e.clientX, e.clientY];
+      if (this.outilSol && e.button === 0) return;
       if (this.outilPousser && e.button === 0) this.debutPousser(e, vue);
       else if (e.button === 0 && (vue.type !== 'perspective' || this.navigation === 'rhino')) this.debutFenetre(e, vue);
     });
     div.addEventListener('pointerup', (e) => {
       if (this.poussee) return this.finPousser();
       if (!down || this.enDeplacement || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+      if (this.outilSol && e.button === 0) return this.outilSol.clic(this.pointSol(e, vue), e, vue);
       this.clic(e, vue);
     });
-    div.addEventListener('pointermove', (e) => { if (this.poussee) this.bougerPousser(e); });
+    div.addEventListener('pointermove', (e) => { if (this.poussee) this.bougerPousser(e); else if (this.outilSol) this.outilSol.survol?.(this.pointSol(e, vue), e, vue); });
     this.setTypeVue(vue, type);
     return vue;
   }
@@ -4598,29 +4665,44 @@ class Visionneuse {
   clic(e, vue, piece = e.ctrlKey && e.shiftKey) {
     // un outil qui attend une esquisse la cherche avant les meubles (elle peut être sous un plateau)
     const avant = this.preferEsquisse?.();
+    // un trait d'esquisse à moins de 10 px passe avant le meuble (comme une courbe dans Rhino), même s'il est dessous
+    // (pas pendant un outil qui attend une pièce : congé, chanfrein, percer…)
+    const es = this.esquisse?.visible && this.esquisse.children.length ? this.esquisseSous(e, vue || this.vues[1], 10, true) : {};
+    if (es.trait && (avant || !this.outilActif?.())) return this.onEsquisse(es.trait, e);
     const hit = avant ? null : this.viser(e, vue || this.vues[1]);
-    // pas de meuble sous la souris : une esquisse ?
-    if (!hit && this.esquisse?.visible && this.esquisse.children.length) {
-      const id = this.esquisseSous(e, vue || this.vues[1]);
-      if (id) return this.onEsquisse(id, e);
-    }
+    // pas de meuble sous la souris : l'intérieur d'une esquisse fermée ?
+    if (!hit && es.dedans) return this.onEsquisse(es.dedans, e);
     if (avant) { const h2 = this.viser(e, vue || this.vues[1]); if (h2) return this.onSelection({ moduleId: h2.object.userData.moduleId, pieceId: null, piece: h2.object.userData.pieceId, pt: this.meuble.worldToLocal(h2.point.clone()).toArray() }, e); }
     this.onSelection(hit ? { moduleId: hit.object.userData.moduleId, pieceId: piece ? hit.object.userData.pieceId : null, piece: hit.object.userData.pieceId, pt: this.meuble.worldToLocal(hit.point.clone()).toArray() } : { moduleId: null, pieceId: null }, piece ? null : e);
   }
 
   // ---------- Courbes de l'onglet Dessin, vues au sol (vue de dessus du dessin = sol de la pièce), sélection partagée
-  setEsquisse(entites = [], sel = []) {
+  // o.couleur(e) : couleur du calque · o.visible(e) : calque affiché
+  setEsquisse(entites = [], sel = [], o = this.optionsEsquisse || {}) {
+    this.optionsEsquisse = o;
     if (!this.esquisse) { this.esquisse = new THREE.Group(); this.esquisse.renderOrder = 5; }
     if (this.esquisse.parent !== this.meuble) this.meuble.add(this.esquisse);
-    for (const o of [...this.esquisse.children]) { this.esquisse.remove(o); o.geometry.dispose(); }
+    for (const x of [...this.esquisse.children]) { this.esquisse.remove(x); x.geometry.dispose(); if (x.isMesh) { x.material.map?.dispose(); x.material.dispose(); } }
     for (const e of entites) {
-      const on = sel.includes(e.id);
+      if (o.visible && !o.visible(e)) continue;
+      const on = sel.includes(e.id), coul = o.couleur?.(e) || '#2f6fb3';
       // plan de l'esquisse : au sol (vue de dessus, à une hauteur) ou de face (vertical, à une profondeur)
       const pl = e.plan || { type: 'sol', decal: 0 };
+      const en3d = ([x, y]) => (pl.type === 'face' ? new THREE.Vector3(x, y, pl.decal || 0) : new THREE.Vector3(x, (pl.decal || 0) + 1.5, -y));
+      if (e.type === 'texte') {
+        const coins = G2.cadreTexte(e).map(en3d);
+        const m = texteMesh(coins, e.texte, on ? '#d2691e' : coul);
+        m.userData = { esquisse: e.id, texteMesh: true };
+        this.esquisse.add(m);
+        const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([...coins, coins[0]]), on ? MAT_ESQ_SEL : MAT_PICK);
+        l.userData = { esquisse: e.id, ferme: true, verrou: !!o.verrou?.(e) };
+        this.esquisse.add(l);
+        continue;
+      }
       for (const { pts, ferme } of G2.echantillonner(e)) {
-        const v = (ferme ? [...pts, pts[0]] : pts).map(([x, y]) => (pl.type === 'face' ? new THREE.Vector3(x, y, pl.decal || 0) : new THREE.Vector3(x, (pl.decal || 0) + 1.5, -y)));
-        const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(v), on ? MAT_ESQ_SEL : MAT_ESQ);
-        l.userData = { esquisse: e.id, ferme };
+        const v = (ferme ? [...pts, pts[0]] : pts).map(en3d);
+        const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(v), on ? MAT_ESQ_SEL : matEsq(coul));
+        l.userData = { esquisse: e.id, ferme, verrou: !!o.verrou?.(e) };
         this.esquisse.add(l);
       }
     }
@@ -4634,13 +4716,14 @@ class Visionneuse {
   }
   // Esquisse sous la souris, mesurée en pixels à l'écran (comme Rhino) : à moins de 10 px du trait,
   // ou à l'intérieur d'une forme fermée (la plus petite gagne). Marche dans toutes les vues, à tout zoom.
-  esquisseSous(e, vue, rayon = 10) {
+  esquisseSous(e, vue, rayon = 10, detail = false) {
     const r = vue.div.getBoundingClientRect(), mx = e.clientX, my = e.clientY;
     this.esquisse.updateMatrixWorld(true);
     vue.camera.updateMatrixWorld();
     const v = new THREE.Vector3();
     let trait = null, dedansId = null, aireMin = Infinity;
     for (const l of this.esquisse.children) {
+      if (l.userData.texteMesh || l.userData.verrou) continue;
       const pos = l.geometry.attributes.position, pts = [];
       for (let i = 0; i < pos.count; i++) {
         v.fromBufferAttribute(pos, i).applyMatrix4(l.matrixWorld).project(vue.camera);
@@ -4664,7 +4747,73 @@ class Visionneuse {
         if (ok && aire > 30 && aire < aireMin) { aireMin = aire; dedansId = l.userData.esquisse; }
       }
     }
+    if (detail) return { trait: trait?.id || null, dedans: dedansId };
     return trait?.id || dedansId;
+  }
+  // Esquisses prises dans une fenêtre de sélection (mêmes règles que pour les meubles)
+  esquissesDansFenetre(vue, xa, ya, xb, yb) {
+    if (!this.esquisse?.visible) return [];
+    const r = vue.div.getBoundingClientRect(), croisee = xb < xa;
+    const x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), y0 = Math.min(ya, yb), y1 = Math.max(ya, yb);
+    const dans = ([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    const coins = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], bords = coins.map((c, i) => [c, coins[(i + 1) % 4]]);
+    this.esquisse.updateMatrixWorld(true); vue.camera.updateMatrixWorld();
+    const v = new THREE.Vector3(), par = new Map();
+    for (const l of this.esquisse.children) {
+      if (l.userData.texteMesh || l.userData.verrou) continue;
+      const pos = l.geometry.attributes.position, pts = [];
+      for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(l.matrixWorld).project(vue.camera); pts.push([r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height]); }
+      const id = l.userData.esquisse, avant = par.get(id);
+      const tout = pts.every(dans), touche = pts.some(dans) || pts.some((p, i) => i < pts.length - 1 && bords.some((b) => G2.intersectionSegments([p, pts[i + 1]], b))) || (l.userData.ferme && coins.some((q) => G2.dedans(q, pts)));
+      par.set(id, croisee ? (avant || touche) : (avant ?? true) && tout);
+    }
+    return [...par].filter(([, ok]) => ok).map(([id]) => id);
+  }
+  // Point du sol (ou d'un plan horizontal à une hauteur en mm) sous la souris, en mm ; null si la vue est parallèle au sol
+  pointSol(e, vue, hauteur = 0) {
+    const r = vue.div.getBoundingClientRect();
+    const p = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(p, vue.camera);
+    const plan = new THREE.Plane(new THREE.Vector3(0, 1, 0), -hauteur * MM), q = new THREE.Vector3();
+    if (Math.abs(this.raycaster.ray.direction.y) < 1e-3 || !this.raycaster.ray.intersectPlane(plan, q)) return null;
+    return this.meuble.worldToLocal(q).toArray();
+  }
+  // Aperçu d'un tracé au sol pendant un outil de la 3D (points [x, z] en mm)
+  apercuSol(pts) {
+    if (this.traceSol) { this.meuble.remove(this.traceSol); this.traceSol.geometry.dispose(); this.traceSol = null; }
+    if (!pts?.length) return;
+    this.traceSol = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts.map(([x, z]) => new THREE.Vector3(x, 2, z))), MAT_ESQ_SEL);
+    this.traceSol.renderOrder = 7;
+    this.meuble.add(this.traceSol);
+  }
+  // Export STL binaire (impression 3D, Cura) : pièces visibles, en mm, Z vers le haut ; ids = meubles à garder (null = tout)
+  exporterSTL(ids = null, echelle = 1) {
+    this.scene.updateMatrixWorld(true);
+    const tris = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const versCura = (v) => [v.x * 1000 * echelle, -v.z * 1000 * echelle, v.y * 1000 * echelle];
+    for (const m of Object.values(this.mesh || {})) {
+      if (!m.visible || !m.parent?.visible) continue;
+      if (ids && !ids.includes(String(m.userData.moduleId).split('.')[0])) continue;
+      const g = m.geometry, pos = g.attributes.position, idx = g.index;
+      const n = idx ? idx.count : pos.count;
+      for (let i = 0; i < n; i += 3) {
+        const [i0, i1, i2] = idx ? [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)] : [i, i + 1, i + 2];
+        a.fromBufferAttribute(pos, i0).applyMatrix4(m.matrixWorld); b.fromBufferAttribute(pos, i1).applyMatrix4(m.matrixWorld); c.fromBufferAttribute(pos, i2).applyMatrix4(m.matrixWorld);
+        tris.push([versCura(a), versCura(b), versCura(c)]);
+      }
+    }
+    const buf = new ArrayBuffer(84 + tris.length * 50), dv = new DataView(buf);
+    const entete = 'Atelier parametrique - STL en mm';
+    for (let i = 0; i < entete.length; i++) dv.setUint8(i, entete.charCodeAt(i));
+    dv.setUint32(80, tris.length, true);
+    let o = 84;
+    for (const [p, q, r] of tris) {
+      const u = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], w = [r[0] - p[0], r[1] - p[1], r[2] - p[2]];
+      const nn = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...nn) || 1;
+      for (const x of [nn[0] / l, nn[1] / l, nn[2] / l, ...p, ...q, ...r]) { dv.setFloat32(o, x, true); o += 4; }
+      dv.setUint16(o, 0, true); o += 2;
+    }
+    return { buffer: buf, triangles: tris.length };
   }
   boiteEsquisse(ids) {
     const b = new THREE.Box3();
@@ -4692,7 +4841,7 @@ class Visionneuse {
       window.removeEventListener('pointercancel', finir, true);
       cadre.remove();
       this.fenetre = null;
-      if (ev.type === 'pointerup' && actif(ev)) this.onFenetre(this.modulesDansFenetre(vue, x0, y0, ev.clientX, ev.clientY), ev);
+      if (ev.type === 'pointerup' && actif(ev)) this.onFenetre(this.modulesDansFenetre(vue, x0, y0, ev.clientX, ev.clientY), ev, this.esquissesDansFenetre(vue, x0, y0, ev.clientX, ev.clientY));
     };
     window.addEventListener('pointermove', bouger, true);
     window.addEventListener('pointerup', finir, true);
@@ -5025,7 +5174,7 @@ const COMMANDES = {
   reseau: ['Réseau', 'RE'], reseaupolaire: ['Réseau polaire', 'RP'],
   decaler: ['Décaler', 'O'], conge: ['Congé', 'F'], chanfrein: ['Chanfrein', 'CH'], joindre: ['Joindre', 'J'], eclater: ['Éclater', 'X'], epaissir: ['Épaissir (panneau cintré)', 'EP'],
   echelle1d: ['Échelle sur un axe', 'E1'], pousser: ['Déplacer d’une distance', 'DD'],
-  selection: ['Pointeur (sélection)', 'SEL'],
+  selection: ['Pointeur (sélection)', 'SEL'], texte: ['Texte', 'TX'],
   aligner: ['Aligner', 'AL'], extruder: ['Extruder en 3D', 'EX'], zoomsel: ['Zoom sur la sélection', 'ZS'],
   courbebool: ['Booléen de courbes', 'CB'], points: ['Points de contrôle', 'PO'], toutsel: ['Tout sélectionner', 'TS'], zoom: ['Zoom étendu', 'ZE'],
   union: ['Union', 'U'], difference: ['Différence', 'D'], intersection: ['Intersection', 'I'], supprimer: ['Supprimer', 'DEL'], annuler: ['Annuler', 'Z'],
@@ -5034,7 +5183,7 @@ const COMMANDES = {
 // Noms anglais de Rhino et variantes, pour les propositions pendant la frappe
 const NOMS = {
   ligne: ['Line', 'Polyline'], polyligne: ['Polyline'], arc: ['Arc', 'Arc3Pt'], arccentre: ['Arc', 'ArcCenter'], cercle: ['Circle'], rectangle: ['Rectangle'],
-  courbe: ['InterpCrv', 'Curve'], courbecp: ['Curve', 'ControlPointCurve'], aligner: ['Align', 'Centrer', 'Alignement'], extruder: ['Extrude', 'ExtrudeCrv', 'Extrusion'], zoomsel: ['ZoomSelected', 'Zoom sélection'], echelle1d: ['Scale1D', 'Étirer', 'Redimensionner'], pousser: ['Nudge', 'Déplacer de'], deplacer: ['Move'], copier: ['Copy'], rotation: ['Rotate', 'Tourner'], miroir: ['Mirror', 'Symétrie'], echelle: ['Scale'],
+  texte: ['Text', 'TextObject', 'Annotation', 'Écrire'], courbe: ['InterpCrv', 'Curve'], courbecp: ['Curve', 'ControlPointCurve'], aligner: ['Align', 'Centrer', 'Alignement'], extruder: ['Extrude', 'ExtrudeCrv', 'Extrusion'], zoomsel: ['ZoomSelected', 'Zoom sélection'], echelle1d: ['Scale1D', 'Étirer', 'Redimensionner'], pousser: ['Nudge', 'Déplacer de'], deplacer: ['Move'], copier: ['Copy'], rotation: ['Rotate', 'Tourner'], miroir: ['Mirror', 'Symétrie'], echelle: ['Scale'],
   reseau: ['Array'], reseaupolaire: ['ArrayPolar'], decaler: ['Offset', 'Décalage de courbe'], conge: ['Fillet', 'FilletCorners', 'Raccord'], chanfrein: ['Chamfer'], joindre: ['Join'], eclater: ['Explode', 'Décomposer'],
   epaissir: ['OffsetCap', 'Thicken', 'Épaisseur'], courbebool: ['CurveBoolean', 'Curve booléenne', 'Courbe booléenne'], union: ['BooleanUnion', 'Booléen union'], difference: ['BooleanDifference', 'Booléen différence'],
   intersection: ['BooleanIntersection', 'Booléen intersection'], points: ['PointsOn'], toutsel: ['SelAll'], zoom: ['ZoomExtents', 'ZEA'], supprimer: ['Delete', 'Effacer'], annuler: ['Undo'],
@@ -5043,7 +5192,7 @@ const NOMS = {
 // Barre d'outils regroupée (comme les panneaux de Fusion 360 / Rhino) et icônes
 const BARRE = [
   ['', ['selection']],
-  ['Créer', ['ligne', 'rectangle', 'cercle', 'arc', 'arccentre', 'courbe', 'courbecp']],
+  ['Créer', ['ligne', 'rectangle', 'cercle', 'arc', 'arccentre', 'courbe', 'courbecp', 'texte']],
   ['Modifier', ['deplacer', 'copier', 'rotation', 'miroir', 'echelle', 'echelle1d', 'aligner', 'points']],
   ['Répéter', ['reseau', 'reseaupolaire']],
   ['Courbes', ['decaler', 'conge', 'chanfrein', 'joindre', 'eclater', 'epaissir']],
@@ -5085,10 +5234,29 @@ const ICONES = {
   intersection: I('<circle cx="8" cy="10" r="5.5"/><circle cx="12" cy="10" r="5.5"/><path d="M10 5.3 A5.5 5.5 0 0 1 10 14.7 A5.5 5.5 0 0 1 10 5.3" fill="currentColor" fill-opacity=".4"/>'),
   annuler: I('<path d="M5 8 H13 A4 4 0 0 1 13 16 H8"/><path d="M8 5 L5 8 L8 11"/>'),
   supprimer: I('<path d="M4 6 H16 M8 6 V4 H12 V6 M6 6 L7 17 H13 L14 6"/>'),
+  texte: I('<path d="M4 5 V3.5 H16 V5 M10 3.5 V16.5 M7.5 16.5 H12.5"/>'),
   select: I('<path d="M5 3 L15 11 L10.5 12 L13 17 L11 18 L8.5 13 L5 16 Z"/>'),
 };
 
 class Annule extends Error {}
+
+// ---------- Calques d'esquisse (arborescence, couleur, visible, verrouillé), comme les calques de Rhino
+const COULEURS_CALQUES = ['#2f6fb3', '#c0392b', '#3c8c4a', '#d68910', '#7a4fa0', '#16a085', '#8d6e63', '#24221f'];
+const Calques = {
+  preparer(etat) {
+    etat.calques ||= [];
+    if (!etat.calques.length) etat.calques.push({ id: 'C0', nom: 'Calque 0', couleur: COULEURS_CALQUES[0], visible: true, verrou: false, parent: null });
+    if (!etat.calques.some((c) => c.id === etat.calqueActif)) etat.calqueActif = etat.calques[0].id;
+    for (const e of etat.entites || []) if (!e.calque || !etat.calques.some((c) => c.id === e.calque)) e.calque = etat.calques[0].id;
+  },
+  de(etat, e) { if (!etat.calques?.length) return null; return etat.calques.find((c) => c.id === e.calque) || etat.calques[0]; },
+  // un calque caché cache aussi ses sous-calques
+  chaine(etat, c) { const l = []; for (let x = c, n = 0; x && n < 20; x = etat.calques.find((y) => y.id === x.parent), n++) l.push(x); return l; },
+  visible(etat, e) { const c = Calques.de(etat, e); return !c || Calques.chaine(etat, c).every((x) => x.visible !== false); },
+  verrouille(etat, e) { const c = Calques.de(etat, e); return !!c && Calques.chaine(etat, c).some((x) => x.verrou); },
+  couleur(etat, e) { return Calques.de(etat, e)?.couleur || COULEURS_CALQUES[0]; },
+  fond(coul) { const n = parseInt(coul.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},.16)`; },
+};
 
 // Alignement d'une boîte b sur une référence : déplacement (dx, dy) à appliquer
 const SENS_ALIGN = { H: 'sur la même horizontale', V: 'sur la même verticale', C: 'centré', L: 'aligné à gauche', R: 'aligné à droite', T: 'aligné en haut', B: 'aligné en bas' };
@@ -5100,8 +5268,8 @@ function deplacementAlign(sens, decal, ref, b) {
 
 class EditeurCAD {
   static boite(e) { return G.boite(e); }
-  constructor({ svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord, onCommande, historique, onExtruder }) {
-    Object.assign(this, { svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord, onCommande, barreHistorique: historique, onExtruder });
+  constructor({ svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord, onCommande, historique, onExtruder, histoire, onEditer }) {
+    Object.assign(this, { svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord, onCommande, barreHistorique: historique, onExtruder, histoire, onEditer });
     this.vue = { x: -200, y: -1400, w: 2600, h: 1600 };
     this.sel = [];
     this.historique = [];
@@ -5113,6 +5281,7 @@ class EditeurCAD {
     etat.entites ||= [];
     etat.contraintes ||= [];
     etat.compteur ||= 0;
+    Calques.preparer(etat);
     this.propositions = [];
     this.journaliser();
     this.liste = document.createElement('div');
@@ -5126,13 +5295,18 @@ class EditeurCAD {
   // ---------- utilitaires
   get mmParPx() { return this.vue.w / Math.max(1, this.svg.clientWidth); }
   nouvelId() { return 'E' + ++this.etat.compteur; }
-  ajouter(e) { const n = { ...e, id: this.nouvelId() }; this.etat.entites.push(n); return n; }
+  ajouter(e) { const n = { ...e, id: this.nouvelId() }; if (!n.calque || !this.etat.calques.some((c) => c.id === n.calque)) n.calque = this.etat.calqueActif; this.etat.entites.push(n); return n; }
+  // calques : ce qui est caché n'est ni dessiné ni accroché ; ce qui est verrouillé est dessiné mais ne se sélectionne pas
+  affichees() { return this.etat.entites.filter((e) => Calques.visible(this.etat, e)); }
+  cliquables() { return this.etat.entites.filter((e) => Calques.visible(this.etat, e) && !Calques.verrouille(this.etat, e)); }
   entite(id) { return this.etat.entites.find((e) => e.id === id); }
   selectionnees() { return this.sel.map((id) => this.entite(id)).filter(Boolean); }
   // Historique des étapes : une étape par commande terminée, on peut revenir à n'importe laquelle d'un clic
   memoriser() {}
   journaliser() {
     this.etat.contraintes ||= [];
+    // historique commun à toute l'application (Dessin + 3D) : l'hôte prend une photo du projet
+    if (this.histoire) { const nom = this.libelle || COMMANDES[this.commande]?.[0]; this.libelle = null; return this.histoire.noter(nom); }
     const s = JSON.stringify({ e: this.etat.entites, c: this.etat.contraintes });
     if (this.journalDe !== this.etat) {
       this.journalDe = this.etat;
@@ -5152,6 +5326,7 @@ class EditeurCAD {
     this.afficherHistorique();
   }
   allerA(i) {
+    if (this.histoire) return this.histoire.allerA(i);
     if (this.journalDe !== this.etat || i < 0 || i >= this.journal.length || i === this.pos) return;
     if (this.attente) { this.attente.rejeter(new Annule()); this.attente = null; this.apercu = null; }
     this.pos = i;
@@ -5166,14 +5341,17 @@ class EditeurCAD {
   changerEtat(etat) {
     if (this.attente) { this.attente.rejeter(new Annule()); this.attente = null; this.apercu = null; }
     etat.entites ||= []; etat.contraintes ||= []; etat.compteur ||= 0;
-    this.etat = etat; this.sel = []; this.journalDe = null;
+    Calques.preparer(etat);
+    this.etat = etat; this.sel = this.sel.filter((id) => etat.entites.some((e) => e.id === id)); this.journalDe = null;
     this.journaliser(); this.inviteRepos(); this.dessiner(); this.onSelection?.([]);
   }
-  annuler() { this.allerA(this.pos - 1); }
-  refaire() { this.allerA(this.pos + 1); }
+  // une commande en cours est abandonnée avant de revenir en arrière
+  abandonner() { if (this.attente) { this.attente.rejeter(new Annule()); this.attente = null; this.apercu = null; } }
+  annuler() { if (this.histoire) { this.abandonner(); return this.histoire.annuler(); } this.allerA(this.pos - 1); }
+  refaire() { if (this.histoire) { this.abandonner(); return this.histoire.refaire(); } this.allerA(this.pos + 1); }
   afficherHistorique() {
     const b = this.barreHistorique;
-    if (!b) return;
+    if (!b || this.histoire) return;
     b.innerHTML = '<span class="titre">Étapes</span>' + this.journal.map((x, i) => `<button data-etape="${i}" class="${i === this.pos ? 'ici' : i > this.pos ? 'apres' : ''}" title="${i > this.pos ? 'Étape annulée : clique pour la refaire' : 'Revenir à cette étape'}">${i ? `<i>${i}</i>` : ''}${x.nom}</button>`).join('');
     b.querySelectorAll('[data-etape]').forEach((x) => (x.onclick = () => this.allerA(+x.dataset.etape)));
     b.scrollLeft = b.scrollWidth;
@@ -5194,7 +5372,8 @@ class EditeurCAD {
   }
   contraintesDe(id) { return (this.etat.contraintes || []).filter((c) => c.cible === id || c.ref === id); }
   retirerContrainte(c) { this.etat.contraintes = this.etat.contraintes.filter((x) => x !== c); this.libelle = 'Contrainte retirée'; this.valider(); }
-  valider() { this.appliquerContraintes(); this.journaliser(); this.onChange?.(); this.dessiner(); this.onSelection?.(this.selectionnees()); }
+  // l'étape de l'historique est prise tout de suite (une action = une étape, même enchaînée très vite)
+  valider() { this.appliquerContraintes(); this.journaliser(); this.onChange?.(); this.histoire?.prendre?.(); this.dessiner(); this.onSelection?.(this.selectionnees()); }
   // les options entre parenthèses se cliquent aussi, comme dans Rhino
   message(t) {
     this.invite.innerHTML = String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\b([A-Z]) ?: ?([^·)]+)/g, '<button class="opt" data-opt="$1"><b>$1</b> $2</button>');
@@ -5224,7 +5403,7 @@ class EditeurCAD {
     const surAxe = (q) => { const u = [Math.cos(dir), Math.sin(dir)], l = (q[0] - base[0]) * u[0] + (q[1] - base[1]) * u[1]; return [base[0] + l * u[0], base[1] + l * u[1]]; };
     if (dir !== null) p = surAxe(brut);
     if (o.angulaire && dir !== null) return { pt: p, type: null };
-    const proches = this.etat.entites.filter((e) => {
+    const proches = this.affichees().filter((e) => {
       if (ignorer && ignorer.includes(e.id)) return false;
       const b = G.boite(e);
       return brut[0] > b.x0 - tol && brut[0] < b.x1 + tol && brut[1] > b.y0 - tol && brut[1] < b.y1 + tol;
@@ -5268,7 +5447,7 @@ class EditeurCAD {
     // repères d'alignement (comme SmartTrack) : même x ou même y qu'un point clé
     const guides = {};
     if (R.reperes) {
-      const cles = proches.length < 60 ? this.etat.entites.flatMap((e) => { const k = G.pointsCles(e); return [...k.fin, ...k.centre, ...k.milieu]; }) : [];
+      const cles = proches.length < 60 ? this.affichees().flatMap((e) => { const k = G.pointsCles(e); return [...k.fin, ...k.centre, ...k.milieu]; }) : [];
       if (base) cles.push(base);
       for (const q of cles) {
         if (Math.abs(q[0] - p[0]) < tol * 0.5 && !guides.x) { guides.x = q; }
@@ -5310,6 +5489,10 @@ class EditeurCAD {
     this.message(texte);
     return new Promise((resoudre, rejeter) => { this.attente = { type: 'choix', resoudre, rejeter, options: { choix, defaut, texte } }; this.saisie.focus(); });
   }
+  demanderTexte(texte, defaut = '') {
+    this.message(texte);
+    return new Promise((resoudre, rejeter) => { this.attente = { type: 'texte', resoudre, rejeter, options: { defaut } }; this.saisie.value = defaut; this.saisie.focus(); this.saisie.select(); });
+  }
   demanderEntite(texte, filtre = () => true, options = {}) {
     this.message(texte);
     return new Promise((resoudre, rejeter) => { this.attente = { type: 'entite', resoudre, rejeter, options: { filtre, ...options } }; });
@@ -5342,6 +5525,7 @@ class EditeurCAD {
       if (cmd) { this.lancer(cmd); } else this.message(`Commande inconnue : « ${t} »`);
       return;
     }
+    if (a.type === 'texte') { if (t.trim()) this.resoudre(t.trim()); else if (a.options.defaut) this.resoudre(a.options.defaut); return; }
     if (a.type === 'nombre') {
       if (s === '' && a.options.defaut !== undefined) return this.resoudre(a.options.defaut);
       const n = parseFloat(s.replace(',', '.'));
@@ -5414,7 +5598,7 @@ class EditeurCAD {
   // Propositions pendant la frappe : nom français, nom Rhino ou raccourci
   proposer() {
     const brut = this.saisie.value, x = norme(brut), mots = brut.split(/\s+/).map(norme).filter(Boolean);
-    if (!x || /^[\d@<.,-]/.test(brut.trim()) || (this.attente && x.length < 2)) this.propositions = [];
+    if (!x || /^[\d@<.,-]/.test(brut.trim()) || (this.attente && x.length < 2) || this.attente?.type === 'texte') this.propositions = [];
     else {
       this.propositions = Object.keys(COMMANDES).map((k) => {
         const noms = [COMMANDES[k][0], k, ...(NOMS[k] || [])].map(norme);
@@ -5432,7 +5616,7 @@ class EditeurCAD {
   }
   fermerPropositions() { this.propositions = []; this.afficherPropositions(); }
   validerSaisie() {
-    const t = this.saisie.value, p = this.propositions[this.choixProp];
+    const t = this.saisie.value, p = this.attente?.type === 'texte' ? null : this.propositions[this.choixProp];
     this.saisie.value = '';
     this.fermerPropositions();
     if (p) { this.lancer(p); } else this.interpreterSaisie(t);
@@ -5566,6 +5750,16 @@ class EditeurCAD {
   }
   cmd_courbe() { return this.courbe('interp'); }
   cmd_courbecp() { return this.courbe('ctrl'); }
+  // Texte au sol : point d'insertion (coin bas gauche), le texte, puis la hauteur des lettres
+  async cmd_texte() {
+    const p = await this.demanderPoint('Texte : point d’insertion (coin bas gauche)');
+    const texte = await this.demanderTexte('Texte à écrire, puis Entrée', this.reglages.dernierTexte || '');
+    const h = await this.demanderNombre('Hauteur des lettres (mm)', this.reglages.hauteurTexte ?? 100);
+    if (!(h > 0)) return;
+    this.reglages.dernierTexte = texte; this.reglages.hauteurTexte = h;
+    this.sel = [this.ajouter({ type: 'texte', x: p[0], y: p[1], texte, h, angle: 0 }).id];
+    this.libelle = `Texte « ${texte} »`;
+  }
 
   // ---------- transformations
   async transformerSel(texte, construire, copier = false) {
@@ -5961,7 +6155,7 @@ class EditeurCAD {
     this.libelle = `Étirer ${fmt(L0)} → ${fmt(L0 * s)}`;
   }
   async cmd_points() { this.pointsActifs = !this.pointsActifs; }
-  async cmd_toutsel() { this.sel = this.etat.entites.map((e) => e.id); }
+  async cmd_toutsel() { this.sel = this.cliquables().map((e) => e.id); }
   async cmd_zoom() { this.zoomEtendu(); }
   cmd_union() { return this.booleen('union'); }
   cmd_difference() { return this.booleen('difference'); }
@@ -5971,7 +6165,8 @@ class EditeurCAD {
   toucher(brut) {
     const tol = 8 * this.mmParPx;
     let best = null, dm = tol;
-    for (const e of this.etat.entites) {
+    const ents = this.cliquables();
+    for (const e of ents) {
       for (const s of G.segments(e)) {
         const q = G.projeteSurSegment(brut, s), d = Math.hypot(q[0] - brut[0], q[1] - brut[1]);
         if (d < dm) { dm = d; best = e; }
@@ -5980,8 +6175,8 @@ class EditeurCAD {
     if (best) return best;
     // clic à l'intérieur d'une forme fermée (remplie) : la plus petite qui contient le point
     let aireMin = Infinity;
-    for (const e of this.etat.entites) {
-      const cs = G.contoursFermes(e);
+    for (const e of ents) {
+      const cs = e.type === 'texte' ? [G.cadreTexte(e)] : G.contoursFermes(e);
       if (cs.some((c) => G.dedans(brut, c))) { const a = Math.abs(G.aire(cs[0])); if (a < aireMin) { aireMin = a; best = e; } }
     }
     return best;
@@ -6015,7 +6210,9 @@ class EditeurCAD {
   brancher() {
     const svg = this.svg;
     svg.addEventListener('contextmenu', (e) => e.preventDefault());
+
     svg.addEventListener('pointerdown', (ev) => {
+      this.appui = { t: performance.now(), x: ev.clientX, y: ev.clientY, b: ev.button, mod: ev.shiftKey || ev.ctrlKey || ev.altKey };
       const fl = ev.target.closest?.('[data-fleche]');
       if (fl && ev.button === 0 && !this.attente) { ev.preventDefault(); return this.fleche(fl.dataset.fleche); }
       const brut = this.pointEcran(ev);
@@ -6023,7 +6220,7 @@ class EditeurCAD {
       if (ev.button === 2 || ev.button === 1) { this.glisse = { pan: true, cx: ev.clientX, cy: ev.clientY, x: this.vue.x, y: this.vue.y }; return; }
       const a = this.attente;
       const acc = this.accrocher(brut, ev.shiftKey);
-      if (a?.type === 'nombre') return;
+      if (a?.type === 'nombre' || a?.type === 'texte' || a?.type === 'choix') return;
       this.accroche = acc;
       if (a?.type === 'point') { const pt = a.options.brut ? brut : acc.pt; this.dernier = pt; return this.resoudre(pt); }
       if (a?.type === 'entite') { const e = this.toucher(brut); if (e && a.options.filtre(e)) return this.resoudre({ e, pt: brut }); this.message('Clique sur une forme'); return; }
@@ -6069,6 +6266,18 @@ class EditeurCAD {
       this.dessiner();
     });
     window.addEventListener('pointerup', (ev) => {
+      // double-clic sur une forme : ses cotes s'ouvrent à côté de la souris (diamètre d'un rond, largeur × hauteur…).
+      // Détecté ici (deux clics sans bouger, sans Maj/Ctrl) : le dessin est redessiné à chaque clic, le « dblclick » du navigateur ne viendrait pas.
+      const ap = this.appui, t = performance.now();
+      this.appui = null;
+      const clicNet = ap && ap.b === 0 && !ap.mod && t - ap.t < 400 && Math.hypot(ev.clientX - ap.x, ev.clientY - ap.y) < 4;
+      const dc = this.dernierClic;
+      const double = clicNet && dc && t - dc.t < 500 && Math.hypot(ev.clientX - dc.x, ev.clientY - dc.y) < 6;
+      this.dernierClic = clicNet && !double ? { t, x: ev.clientX, y: ev.clientY } : null;
+      if (double && !this.attente && this.onEditer && this.svg.contains(ev.target)) {
+        const e = this.toucher(this.pointEcran(ev));
+        if (e) { this.glisse = null; this.sel = [e.id]; this.dessiner(); this.onSelection?.(this.selectionnees()); return this.onEditer(e, ev); }
+      }
       const gl = this.glisse;
       this.glisse = null;
       if (!gl) return;
@@ -6103,7 +6312,7 @@ class EditeurCAD {
           const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
           const croisee = b[0] < a[0], bords = [[[x0, y0], [x1, y0]], [[x1, y0], [x1, y1]], [[x1, y1], [x0, y1]], [[x0, y1], [x0, y0]]];
           const dans = ([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
-          combiner(this.etat.entites.filter((e) => {
+          combiner(this.cliquables().filter((e) => {
             const segs = G.segments(e);
             return croisee ? segs.some((s) => dans(s[0]) || dans(s[1]) || bords.some((c) => G.intersectionSegments(s, c))) : segs.every((s) => dans(s[0]) && dans(s[1]));
           }).map((e) => e.id));
@@ -6188,10 +6397,16 @@ class EditeurCAD {
       if (on) { const br = G.boite(r); s += `<line x1="${(b.x0 + b.x1) / 2}" y1="${-(b.y0 + b.y1) / 2}" x2="${(br.x0 + br.x1) / 2}" y2="${-(br.y0 + br.y1) / 2}" stroke="#7a4fa0" stroke-width="${k}" stroke-dasharray="${3 * k} ${3 * k}"/>`; }
       s += `<g class="badge-contrainte"><rect x="${x}" y="${y - 12 * k}" width="${16 * k}" height="${14 * k}" rx="${3 * k}" fill="#7a4fa0" opacity="${on ? 1 : 0.75}"/><text x="${x + 8 * k}" y="${y - 2 * k}" font-size="${10 * k}" fill="#fff" text-anchor="middle" font-family="Inter, sans-serif">${SYMBOLE_ALIGN[c.sens]}</text></g>`;
     }
-    for (const e of this.etat.entites) {
-      const on = this.sel.includes(e.id);
+    for (const e of this.affichees()) {
+      const on = this.sel.includes(e.id), coul = Calques.couleur(this.etat, e), verrou = Calques.verrouille(this.etat, e);
+      if (e.type === 'texte') {
+        const a = e.angle || 0;
+        s += `<text x="${e.x}" y="${-e.y}" font-size="${e.h}" font-family="Inter, sans-serif" font-weight="600" fill="${on ? '#d2691e' : coul}" ${verrou ? 'opacity=".45"' : ''} ${a ? `transform="rotate(${-a} ${e.x} ${-e.y})"` : ''} style="white-space:pre">${String(e.texte).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`;
+        if (on) s += `<path d="M${G.cadreTexte(e).map(([x, y]) => `${x} ${-y}`).join(' L')} Z" fill="none" stroke="#d2691e" stroke-width="${k}" stroke-dasharray="${5 * k} ${3 * k}"/>`;
+        continue;
+      }
       const ferme = G.contoursFermes(e).length > 0;
-      s += `<path d="${this.chemin(e)}" fill="${ferme ? (on ? 'rgba(232,140,60,.30)' : 'rgba(86,150,220,.22)') : 'none'}" fill-rule="evenodd" stroke="${on ? '#d2691e' : '#24221f'}" stroke-width="${(on ? 2 : 1.25) * k}" ${on ? `stroke-dasharray="${8 * k} ${3 * k}"` : ''}/>`;
+      s += `<path d="${this.chemin(e)}" fill="${ferme ? (on ? 'rgba(232,140,60,.30)' : Calques.fond(coul)) : 'none'}" fill-rule="evenodd" stroke="${on ? '#d2691e' : coul}" stroke-width="${(on ? 2 : 1.25) * k}" ${on ? `stroke-dasharray="${8 * k} ${3 * k}"` : ''} ${verrou ? 'opacity=".45"' : ''}/>`;
       if (e.type === 'courbe' && on) s += `<polyline points="${e.pts.map(([x, y]) => `${x},${-y}`).join(' ')}" fill="none" stroke="#b5652d" stroke-width="${0.8 * k}" stroke-dasharray="${3 * k} ${3 * k}"/>`;
     }
     // glisser-déplacer : aperçu des formes à la nouvelle place
@@ -6259,6 +6474,7 @@ class EditeurCAD {
     const texte = (x, y, t) => `<text pointer-events="none" x="${x}" y="${-y}" font-size="${fs}" fill="#b5652d" text-anchor="middle" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="#fbfaf8" stroke-width="${3 * k}">${t}</text>`;
     if (e.type === 'ligne') { const m = [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2]; return texte(m[0], m[1] + 8 * k, `${fmt(Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]))}`); }
     if (e.type === 'cercle') return texte(e.cx, e.cy, `Ø${fmt(e.r * 2)}`);
+    if (e.type === 'texte') return texte(e.x, e.y - 0.2 * e.h - 14 * k, `texte h ${fmt(e.h)}`);
     if (e.type === 'arc') { const m = G.pointArc(e, e.a0 + G.balayage(e) / 2); return texte(m[0], m[1] + 8 * k, `R${fmt(e.r)}`); }
     const b = G.boite(e);
     let t = `${fmt(b.x1 - b.x0)} × ${fmt(b.y1 - b.y0)}`;
@@ -6266,7 +6482,7 @@ class EditeurCAD {
     return texte((b.x0 + b.x1) / 2, b.y1 + 10 * k, t);
   }
 }
-return { ACCROCHAGES, COMMANDES, NOMS, BARRE, ICONES, SENS_ALIGN, EditeurCAD };
+return { ACCROCHAGES, COMMANDES, NOMS, BARRE, ICONES, COULEURS_CALQUES, Calques, SENS_ALIGN, EditeurCAD };
 })();
 
 const __m_main = (() => {
@@ -6277,9 +6493,9 @@ const { RESEAU_DEFAUT, SCHEMA_RESEAU } = __m_model_briques;
 const { schemaCaisson, TYPOLOGIES, SCHEMA_LIBRE, SCHEMAS, CONSTRUCTION } = __m_model_caisson;
 const { etapesPose, etapesAssemblage } = __m_model_montage;
 const { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } = __m_render_modeles3d;
-const { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES, SENS_ALIGN } = __m_cad_editeur;
+const { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES, SENS_ALIGN, Calques, COULEURS_CALQUES } = __m_cad_editeur;
 const { chargerClipper } = __m_model_dessin;
-const { sommetsDe: sommetsDeCAD, arrondirSommet: arrondirSommetCAD, chanfreinSommet: chanfreinSommetCAD, contoursFermes: contoursFermesCAD, contoursPourExtrusion: contoursPourExtrusionCAD, arcTroisPoints: arcTroisPointsCAD, epaissir: epaissirCAD } = __m_cad_geometrie;
+const { sommetsDe: sommetsDeCAD, arrondirSommet: arrondirSommetCAD, chanfreinSommet: chanfreinSommetCAD, contoursFermes: contoursFermesCAD, contoursPourExtrusion: contoursPourExtrusionCAD, arcTroisPoints: arcTroisPointsCAD, epaissir: epaissirCAD, boite: boiteCAD, transformer: transformerCAD, normAngle: normAngleCAD, balayage: balayageCAD } = __m_cad_geometrie;
 const { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, plan2dPiece, versContour, typesPourCourbe, boiteModule, aimanter, genererModule } = __m_model_projet;
 const { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } = __m_model_debit;
 const { exporterExcel } = __m_export_excel;
@@ -6324,6 +6540,7 @@ function preparerProjet() {
   projet.reglagesCal = { ...REGLAGES_DEFAUT, ...(projet.reglagesCal || {}) };
   projet.chargement = { ...REGLAGES_CHARGEMENT, ...(projet.chargement || {}) };
   projet.esquisse ||= { formes: [], compteur: 0 };
+  delete projet.esquisse.journal; // ancien historique du Dessin : remplacé par l'historique commun
   projet.montage ||= { mode: 'pose', moduleId: null, etapes: [] };
   projet.camions = JSON.parse(JSON.stringify({ ...CAMIONS_DEFAUT, ...(projet.camions || {}) }));
   appliquerBibliotheque(projet.biblio);
@@ -6337,7 +6554,127 @@ const optionsPlan = { portee: 'projet', format: 'A3', orientation: 'paysage', fa
 const vue = new Visionneuse($('#canvas-3d'));
 // ce qui est masqué ou caché dans la 3D fait partie du projet (les plans en tiennent compte)
 const affichageVersProjet = () => { projet.affichage = { masques: [...vue.masques], modulesCaches: [...vue.modulesCaches], matsCaches: [...vue.matsCaches] }; };
-const sauver = () => { try { affichageVersProjet(); localStorage.setItem(CLE, JSON.stringify(projet)); } catch {} };
+const sauver = () => { try { affichageVersProjet(); localStorage.setItem(CLE, JSON.stringify(projet)); } catch {} histoire.noter(); majTitre(); };
+// esquisses dans la 3D : couleur et visibilité de leur calque
+const optionsEsq = () => ({ couleur: (e) => Calques.couleur(projet.esquisse, e), visible: (e) => Calques.visible(projet.esquisse, e), verrou: (e) => Calques.verrouille(projet.esquisse, e) });
+function majEsquisse3D(ids = cad ? cad.sel : []) { vue.setEsquisse(projet.esquisse?.entites, ids, optionsEsq()); }
+function aide(t) { $('#aide').textContent = t; if (onglet === 'dessin' && cad) cad.message(t); }
+
+// ---------- Historique commun à toute l'application (Dessin et Modèle 3D) : Ctrl+Z revient à l'étape d'avant, Ctrl+Y refait.
+// Chaque étape est une photo du projet, prise après chaque action (création, déplacement, cote, congé, calque…).
+const CLE_HIST = 'atelier-historique';
+const histoire = {
+  etapes: [], pos: -1, nom: null, minuterie: null, gele: false,
+  photo() {
+    const { historique, enregistreLe, affichage, ...r } = projet;
+    if (r.esquisse) { const { journal, calqueActif, ...esq } = r.esquisse; r.esquisse = esq; }
+    return JSON.stringify(r);
+  },
+  // souple : l'historique vient du fichier ouvert, il est repris même si la dernière photo diffère de quelques réglages
+  depart(h, souple = false) {
+    clearTimeout(this.minuterie); this.minuterie = null; this.nom = null;
+    const s = this.photo();
+    if (h?.etapes?.length && h.etapes[h.pos] && (souple || h.etapes[h.pos].etat === s)) { this.etapes = h.etapes.slice(0, h.pos + 1); this.pos = h.pos; this.etapes[this.pos].etat = s; }
+    else { this.etapes = [{ nom: 'Début', etat: s }]; this.pos = 0; }
+    this.afficher();
+  },
+  noter(nom) {
+    if (this.gele) return;
+    if (nom) this.nom = nom;
+    clearTimeout(this.minuterie);
+    this.minuterie = setTimeout(() => this.prendre(), 150);
+  },
+  prendre() {
+    clearTimeout(this.minuterie); this.minuterie = null;
+    if (this.gele || !this.etapes.length) return;
+    if (vue.enDeplacement || vue.poussee) return this.noter(); // le geste n'est pas fini
+    const s = this.photo();
+    if (s === this.etapes[this.pos].etat) { this.nom = null; return; }
+    const nom = this.nom || this.devinerNom(this.etapes[this.pos].etat, s);
+    this.etapes = this.etapes.slice(0, this.pos + 1);
+    this.etapes.push({ nom, etat: s });
+    if (this.etapes.length > 80) this.etapes.splice(1, this.etapes.length - 80);
+    this.pos = this.etapes.length - 1;
+    this.nom = null;
+    this.afficher();
+    this.garder();
+  },
+  devinerNom(a, b) {
+    try {
+      const A = JSON.parse(a), B = JSON.parse(b), J = JSON.stringify;
+      if (B.modules.length > A.modules.length) return `Ajouter ${B.modules[B.modules.length - 1].id}`;
+      if (B.modules.length < A.modules.length) return `Supprimer ${A.modules.filter((m) => !B.modules.some((x) => x.id === m.id)).map((m) => m.id).join(', ')}`;
+      if (J(A.esquisse) !== J(B.esquisse)) return 'Esquisse';
+      const m = B.modules.find((x, i) => J(x) !== J(A.modules[i])), o = m && A.modules.find((x) => x.id === m.id);
+      if (m && o) return J(o.params) === J(m.params) && J(o.surcharges) === J(m.surcharges) ? (o.rotation !== m.rotation ? `Tourner ${m.id}` : `Déplacer ${m.id}`) : `Modifier ${m.id}`;
+    } catch {}
+    return 'Modification';
+  },
+  annuler() { this.prendre(); this.allerA(this.pos - 1); },
+  refaire() { this.prendre(); this.allerA(this.pos + 1); },
+  allerA(i) {
+    this.prendre();
+    if (i === this.pos) return;
+    if (i < 0) return aide('Rien à annuler : tu es au début de l’historique.');
+    if (i >= this.etapes.length) return aide('Rien à refaire.');
+    const nom = this.etapes[i < this.pos ? this.pos : i].nom, recul = i < this.pos;
+    this.pos = i;
+    restaurer(JSON.parse(this.etapes[i].etat));
+    this.afficher();
+    this.garder();
+    aide(`${recul ? 'Annulé' : 'Refait'} : ${nom}  ·  Ctrl+Z revient encore en arrière, Ctrl+Y refait`);
+  },
+  // gardé dans le navigateur, et les 30 dernières étapes partent dans le fichier du projet
+  exporter(n = 30) { const d = Math.max(0, this.pos - n + 1); return { etapes: this.etapes.slice(d, this.pos + 1), pos: this.pos - d }; },
+  garder() { clearTimeout(this.minGarder); this.minGarder = setTimeout(() => { try { localStorage.setItem(CLE_HIST, JSON.stringify(this.exporter(40))); } catch { try { localStorage.removeItem(CLE_HIST); } catch {} } }, 800); },
+  afficher() {
+    const b = $('#cad-historique');
+    if (b) {
+      b.innerHTML = '<span class="titre">Étapes</span>' + this.etapes.map((x, i) => `<button data-etape="${i}" class="${i === this.pos ? 'ici' : i > this.pos ? 'apres' : ''}" title="${i > this.pos ? 'Étape annulée : clique pour la refaire' : 'Revenir à cette étape'}">${i ? `<i>${i}</i>` : ''}${x.nom}</button>`).join('');
+      b.querySelectorAll('[data-etape]').forEach((x) => (x.onclick = () => this.allerA(+x.dataset.etape)));
+      b.scrollLeft = b.scrollWidth;
+    }
+    majTitre();
+  },
+};
+// remet le projet dans l'état d'une étape ; l'affichage (pièces masquées, caméra) et la sélection encore valable sont gardés
+function restaurer(p) {
+  histoire.gele = true;
+  try {
+    const aff = projet.affichage, actif = projet.esquisse?.calqueActif;
+    // remis en place dans les mêmes objets (projet, esquisse, meubles, formes) : rien ne garde une copie périmée
+    const memes = (anciens = [], nouveaux = []) => { const par = new Map(anciens.map((o) => [o.id, o])); return nouveaux.map((n) => { const o = par.get(n.id); if (!o) return n; Object.keys(o).forEach((k) => delete o[k]); return Object.assign(o, n); }); };
+    const esq = projet.esquisse || {}, mods = projet.modules, ents = esq.entites;
+    Object.keys(projet).forEach((k) => delete projet[k]);
+    Object.assign(projet, p, { affichage: aff, modules: memes(mods, p.modules) });
+    if (p.esquisse) { Object.keys(esq).forEach((k) => delete esq[k]); Object.assign(esq, p.esquisse, { entites: memes(ents, p.esquisse.entites) }); projet.esquisse = esq; }
+    preparerProjet(); migrerEsquisse();
+    if (projet.esquisse.calques?.some((c) => c.id === actif)) projet.esquisse.calqueActif = actif;
+    if (cad) cad.changerEtat(projet.esquisse);
+    if (outil3d) finirOutil3d();
+    if (esqSel && !projet.esquisse.entites.some((e) => e.id === esqSel)) esqSel = null;
+    const ids = (sel.multi || [sel.moduleId]).filter((id) => id && projet.modules.some((m) => m.id === id));
+    sel = { moduleId: ids[0] || null, pieceId: ids[0] === sel.moduleId ? sel.pieceId : null, multi: ids.length > 1 ? ids : undefined, ouverts: sel.ouverts, calques: sel.calques };
+    recalculer(true);
+    if (onglet === 'dessin' && cad) { cad.dessiner(); panneauDessin(); }
+  } finally {
+    histoire.gele = false;
+    clearTimeout(histoire.minuterie); histoire.minuterie = null; histoire.nom = null;
+  }
+  histoire.etapes[histoire.pos].etat = histoire.photo();
+}
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k !== 'z' && k !== 'y') return;
+  const t = e.target;
+  // un texte en cours de frappe garde son propre Ctrl+Z
+  if (t.matches?.('textarea, input[type=text], input:not([type])') && !['cad-saisie', 'vcb-val'].includes(t.id)) return;
+  if (['cad-saisie', 'vcb-val'].includes(t.id) && t.value) return;
+  if (t.matches?.('input, select')) t.blur();
+  e.preventDefault(); e.stopPropagation();
+  if (k === 'y' || e.shiftKey) histoire.refaire(); else histoire.annuler();
+}, true);
 const moduleSel = () => projet.modules.find((m) => m.id === sel.moduleId);
 const f2 = (n, d = 2) => n.toFixed(d).replace('.', ',');
 const nomTypo = (m) => (m.typo === 'libre' ? m.params.nom || TYPOLOGIES.libre.nom : TYPOLOGIES[m.typo].nom);
@@ -6357,7 +6694,7 @@ function recalculer(inspecteur = true) {
   quinc = nomenclatureQuinc(plat.quinc);
   boite = boiteTotale();
   vue.construire(plat, boite);
-  vue.setEsquisse(projet.esquisse?.entites, cad ? cad.sel : []);
+  majEsquisse3D();
   if (vue.ambiance !== 'studio') vue.setAmbiance(vue.ambiance, boite);
   vue.selectionner(sel);
   if (inspecteur) afficherInspecteur();
@@ -6382,11 +6719,13 @@ function afficherResume() {
 // ---------- Inspecteur (panneau gauche)
 // ---------- Barre d'outils du Modèle 3D : chaque outil guide pas à pas dans un panneau au centre
 let outil3d = null;
+vue.outilActif = () => !!outil3d;
 vue.preferEsquisse = () => !!outil3d && (outil3d === OUTILS3D.extruder || (outil3d === OUTILS3D.percer && !OUTILS3D.percer.trou));
 const I3 = (d) => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const ICONE_PERCER = I3('<rect x="3" y="6" width="14" height="10"/><circle cx="10" cy="11" r="3" stroke-dasharray="1.6 1.2"/><path d="M10 1 V6 M8.5 4.5 L10 6 L11.5 4.5"/>');
 function finirOutil3d(msg) {
   outil3d = null;
+  vue.outilSol = null; vue.apercuSol(null);
   $('#outil3d').hidden = true;
   document.querySelectorAll('#barre3d [data-o3]').forEach((b) => b.classList.remove('actif'));
   if (msg) $('#aide').textContent = msg;
@@ -6409,7 +6748,7 @@ const OUTILS3D = {
     debut() { panneauOutil3d('Extruder', '1. <b>Clique une esquisse fermée</b> (trait bleu) dans n’importe quelle vue.'); },
     esquisse(id) {
       const e = projet.esquisse.entites.find((x) => x.id === id);
-      vue.setEsquisse(projet.esquisse.entites, [id]); if (cad) cad.sel = [id];
+      majEsquisse3D([id]); if (cad) cad.sel = [id];
       const p = panneauOutil3d('Extruder', `2. Règle puis <b>Extruder</b> (esquisse ${id})`);
       const c = carteExtrusion(e);
       c.querySelector('.carte-titre')?.remove();
@@ -6424,7 +6763,7 @@ const OUTILS3D = {
     esquisse(id) {
       const e = projet.esquisse.entites.find((x) => x.id === id);
       if (!contoursFermesCAD(e).length) return panneauOutil3d('Percer', 'Cette esquisse est ouverte. <b>Clique une esquisse fermée.</b>');
-      this.trou = id; vue.setEsquisse(projet.esquisse.entites, [id]);
+      this.trou = id; majEsquisse3D([id]);
       panneauOutil3d('Percer', `2. <b>Clique le panneau</b> à percer (un panneau extrudé d’une esquisse) · trou : ${id}`);
     },
     objet(s) {
@@ -6435,6 +6774,78 @@ const OUTILS3D = {
       m.params.trous = [...new Set([...(m.params.trous || []), this.trou])];
       recalculer(true);
       finirOutil3d(`${m.id} percé par l’esquisse ${this.trou}. Le trou suit l’esquisse ; on le retire dans les réglages du panneau.`);
+    },
+  },
+  // Rectangle vu de dessus, posé au sol, tracé directement dans la 3D (vue de dessus ou perspective) : une esquisse comme dans le Dessin
+  rectangle: {
+    nom: 'Rectangle', icone: () => ICONES.rectangle, aide: 'Rectangle au sol, vu de dessus',
+    debut(note = '') {
+      this.a = null; this.dernier = null;
+      panneauOutil3d('Rectangle au sol', `${note}1. <b>Clique le premier coin</b> au sol, dans la vue de dessus ou la perspective. Tu enchaînes les rectangles ; Échap pour finir.`);
+      vue.outilSol = { clic: (p) => this.clic(p), survol: (p) => this.survol(p) };
+    },
+    coin(p) { const g = reglagesCAD.osnap?.grille ? reglagesCAD.grille || 5 : 1; return [Math.round(p[0] / g) * g, Math.round(p[2] / g) * g]; },
+    survol(p) {
+      if (!p || !this.a) return;
+      const [x0, z0] = this.a, [x1, z1] = this.coin(p);
+      this.dernier = [x1, z1];
+      vue.apercuSol([[x0, z0], [x1, z0], [x1, z1], [x0, z1], [x0, z0]]);
+      const t = $('#o3-dims'); if (t) t.textContent = `${Math.abs(x1 - x0)} × ${Math.abs(z1 - z0)} mm`;
+    },
+    clic(p) {
+      if (!p) return aide('Cette vue regarde le sol de profil : trace dans la vue de dessus ou la perspective.');
+      if (!this.a) {
+        this.a = this.coin(p);
+        const pn = panneauOutil3d('Rectangle au sol', `2. <b>Clique le coin opposé</b> (<span id="o3-dims">0 × 0 mm</span>), ou tape les cotes puis Entrée.`,
+          `<div class="trio" style="grid-template-columns:1fr 1fr"><div><label>Largeur (X)</label><input type="number" id="o3-l" placeholder="mm"></div><div><label>Profondeur</label><input type="number" id="o3-p" placeholder="mm"></div></div>`);
+        pn.querySelectorAll('#o3-l, #o3-p').forEach((i) => (i.onkeydown = (ev) => {
+          if (ev.key !== 'Enter') return;
+          const l = parseFloat($('#o3-l').value), pr = parseFloat($('#o3-p').value);
+          if (!(l > 0 && pr > 0)) return aide('Tape la largeur et la profondeur (mm), puis Entrée.');
+          const d = this.dernier || [this.a[0] + 1, this.a[1] + 1];
+          this.creer(this.a, [this.a[0] + Math.sign(d[0] - this.a[0] || 1) * l, this.a[1] + Math.sign(d[1] - this.a[1] || 1) * pr]);
+        }));
+        return;
+      }
+      this.creer(this.a, this.coin(p));
+    },
+    creer(a, b) {
+      const w = Math.abs(b[0] - a[0]), h = Math.abs(b[1] - a[1]);
+      if (!(w > 0 && h > 0)) return aide('Le rectangle est plat : clique un coin opposé qui n’est pas sur la même ligne.');
+      initCAD();
+      const n = cad.ajouter({ type: 'rect', x: Math.min(a[0], b[0]), y: Math.min(-a[1], -b[1]), w, h, plan: { type: 'sol', decal: 0 } });
+      cad.sel = [n.id]; cad.libelle = `Rectangle ${w} × ${h} (3D)`; cad.valider();
+      vue.apercuSol(null); majEsquisse3D([n.id]);
+      this.debut(`<span style="color:#2f7a3c">${n.id} créé : ${w} × ${h} mm. Double-clic dessus pour changer ses cotes.</span><br>`);
+    },
+  },
+  // Texte au sol (nom de zone, repère) posé depuis la 3D
+  texte: {
+    nom: 'Texte', icone: () => ICONES.texte, aide: 'Texte posé au sol',
+    debut(note = '') {
+      this.p = null;
+      panneauOutil3d('Texte au sol', `${note}1. <b>Clique où poser le texte</b> (son coin bas gauche), dans la vue de dessus ou la perspective.`);
+      vue.outilSol = { clic: (p) => this.clic(p) };
+    },
+    clic(p) {
+      if (!p) return aide('Cette vue regarde le sol de profil : clique dans la vue de dessus ou la perspective.');
+      this.p = [Math.round(p[0]), Math.round(-p[2])];
+      const pn = panneauOutil3d('Texte au sol', `2. <b>Tape le texte</b>, sa hauteur, puis Entrée.`,
+        `<div class="champ"><label>Texte</label><input type="text" id="o3-t" value="${ech(reglagesCAD.dernierTexte || '')}" placeholder="ex. Cuisine, Zone stock…"></div>
+         <div class="champ"><label>Hauteur des lettres</label><div class="unite"><input type="number" id="o3-h" value="${reglagesCAD.hauteurTexte ?? 100}"><span>mm</span></div></div>
+         <button class="btn btn-plein" id="o3-poser">Poser le texte</button>`);
+      const poser = () => {
+        const t = $('#o3-t').value.trim(), h = parseFloat($('#o3-h').value);
+        if (!t || !(h > 0)) return aide('Tape un texte et une hauteur.');
+        reglagesCAD.dernierTexte = t; reglagesCAD.hauteurTexte = h; sauverReglagesCAD();
+        initCAD();
+        const n = cad.ajouter({ type: 'texte', x: this.p[0], y: this.p[1], texte: t, h, angle: 0, plan: { type: 'sol', decal: 0 } });
+        cad.sel = [n.id]; cad.libelle = `Texte « ${t} »`; cad.valider(); majEsquisse3D([n.id]);
+        this.debut(`<span style="color:#2f7a3c">« ${ech(t)} » posé (${n.id}). Double-clic dessus pour le modifier.</span><br>`);
+      };
+      pn.querySelector('#o3-poser').onclick = poser;
+      pn.querySelectorAll('input').forEach((i) => (i.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') poser(); if (ev.key === 'Escape') finirOutil3d('Outil annulé.'); }));
+      $('#o3-t').focus(); $('#o3-t').select();
     },
   },
   conge: { nom: 'Congé', icone: () => ICONES.conge, aide: 'Arrondir un angle d’un panneau', debut() { angle3d(this, 'Congé', 'Rayon', 'dernierRayon', 20); }, objet(s) { this.clic(s); } },
@@ -6501,7 +6912,7 @@ function initBarre3d() {
     <div class="groupe3d"><div class="icones">${b('extruder', 'Extruder', ICONES.extruder, 'Esquisse fermée du Dessin → panneau')}${b('percer', 'Percer', ICONE_PERCER, 'Enlever la forme d’une esquisse dans un panneau')}<button data-o3b="ajouter" title="Ajouter un meuble ou une brique">＋ Meuble</button></div><span class="titre">Créer</span></div>
     <div class="groupe3d"><div class="icones">${b('conge', 'Congé', ICONES.conge, 'Arrondir un angle, tous les angles ou le chant de n’importe quelle pièce')}${b('chanfrein', 'Chanfrein', ICONES.chanfrein, 'Couper un angle, tous les angles ou le chant de n’importe quelle pièce')}<button data-o3b="pousser" title="Tirer une face pour changer une cote">${ICONES.echelle}Pousser/tirer</button></div><span class="titre">Modifier</span></div>
     <div class="groupe3d"><div class="icones"><button data-o3b="deplacer" title="Déplacer le meuble sélectionné (G)">${ICONES.deplacer}Déplacer</button><button data-o3b="tourner" title="Tourner le meuble sélectionné (T)">${ICONES.rotation}Tourner</button><button data-o3b="aligner" title="Aligner sur un autre meuble">${ICONES.aligner}Aligner</button></div><span class="titre">Placer</span></div>
-    <div class="groupe3d"><div class="icones"><button data-o3b="dessin" title="Ouvrir le Dessin pour tracer une esquisse">${ICONES.ligne}Esquisse</button><button data-o3b="esq" title="Montrer / cacher les esquisses">${ICONES.points}Esquisses</button></div><span class="titre">Esquisse</span></div>
+    <div class="groupe3d"><div class="icones">${b('rectangle', 'Rectangle', ICONES.rectangle, 'Tracer un rectangle au sol, vu de dessus, directement dans la 3D')}${b('texte', 'Texte', ICONES.texte, 'Poser un texte au sol (nom de zone, repère)')}<button data-o3b="dessin" title="Ouvrir le Dessin pour tracer une esquisse">${ICONES.ligne}Dessin</button><button data-o3b="esq" title="Montrer / cacher les esquisses (tracés)">${ICONES.points}Afficher</button></div><span class="titre">Esquisse</span></div>
     <div class="groupe3d"><div class="icones"><button data-o3b="zs" title="Zoom sur la sélection (Z puis S)">${ICONES.zoom || ''}Zoom sélection</button><button data-o3b="tout" title="Tout voir">⤢ Tout</button></div><span class="titre">Vue</span></div>`;
   document.querySelectorAll('#barre3d [data-o3]').forEach((x) => (x.onclick = () => {
     if (outil3d === OUTILS3D[x.dataset.o3]) return finirOutil3d();
@@ -6522,8 +6933,13 @@ function initBarre3d() {
   document.querySelectorAll('#barre3d [data-o3b]').forEach((x) => (x.onclick = () => actions[x.dataset.o3b]()));
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && outil3d) finirOutil3d('Outil annulé.'); }, true);
-// Ctrl+S enregistre le projet dans un fichier, partout dans l'application
-document.addEventListener('keydown', (e) => { if (e.ctrlKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); e.stopPropagation(); enregistrerFichier(); } }, true);
+// Ctrl+S enregistre (dans le même fichier une fois choisi), Ctrl+Maj+S = Enregistrer sous, Ctrl+O ouvre : partout dans l'application
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 's') { e.preventDefault(); e.stopPropagation(); enregistrerFichier(e.shiftKey); }
+  if (k === 'o') { e.preventDefault(); e.stopPropagation(); ouvrirFichier(); }
+}, true);
 
 // Extruder une esquisse depuis la 3D : plan (sol ou face, à une hauteur ou profondeur), épaisseur, sens
 function carteExtrusion(e) {
@@ -6539,7 +6955,7 @@ function carteExtrusion(e) {
     <div class="champ"><label>Matériau</label><select id="xt-mat">${matsChoisissables().map(([k, v]) => `<option value="${k}">${v.nom}</option>`).join('')}</select></div>
     <button class="btn btn-plein" id="xt-go">Extruder</button>`) : '<div class="note">Courbe ouverte : ferme-la dans le Dessin (ou « Épaissir ») pour l’extruder, ou choisis « En faire un meuble » dans le Dessin.</div>'}`;
   let sens = 1;
-  const majPlan = () => { e.plan = { type: d.querySelector('#xt-plan').value, decal: parseFloat(d.querySelector('#xt-dec').value) || 0 }; sauver(); vue.setEsquisse(projet.esquisse.entites, [e.id]); afficherInspecteur(); };
+  const majPlan = () => { e.plan = { type: d.querySelector('#xt-plan').value, decal: parseFloat(d.querySelector('#xt-dec').value) || 0 }; sauver(); majEsquisse3D([e.id]); afficherInspecteur(); };
   d.querySelector('#xt-plan').onchange = majPlan;
   d.querySelector('#xt-dec').onchange = majPlan;
   d.querySelectorAll('#xt-sens button').forEach((b) => (b.onclick = () => { sens = +b.dataset.v; d.querySelectorAll('#xt-sens button').forEach((x) => x.classList.toggle('actif', x === b)); }));
@@ -6558,6 +6974,16 @@ function afficherInspecteur() {
   const box = $('#inspecteur');
   box.innerHTML = '';
   const esq = esqSel && projet.esquisse?.entites.find((x) => x.id === esqSel);
+  if (cad?.sel.length > 1) {
+    const c = document.createElement('div');
+    c.className = 'carte';
+    c.innerHTML = `<div class="carte-titre"><b>${cad.sel.length} esquisses sélectionnées</b></div><div class="note">${cad.sel.join(', ')}</div>
+      <div class="champ"><label>Calque</label><select id="ms-cal">${projet.esquisse.calques.map((k) => `<option value="${k.id}">${ech(k.nom)}</option>`).join('')}</select></div>
+      <div class="ligne-btn"><button class="btn-mini" id="ms-cal-go">⇣ Mettre dans ce calque</button><button class="btn-mini danger" id="ms-del">✕ Supprimer</button></div>`;
+    c.querySelector('#ms-cal-go').onclick = () => { const k = c.querySelector('#ms-cal').value; cad.selectionnees().forEach((x) => (x.calque = k)); apresCalques('Changer de calque'); };
+    c.querySelector('#ms-del').onclick = supprimerEsquisses;
+    box.appendChild(c);
+  }
   if (esq) box.appendChild(carteExtrusion(esq));
   const m = moduleSel();
   if (m) {
@@ -6616,7 +7042,15 @@ function carteCalques() {
   const c = document.createElement('div');
   c.className = 'carte';
   const oeil = (cache) => (cache ? '◌' : '●');
-  let h = `<div class="carte-titre"><h2 style="margin:0">Calques</h2><div class="segment" id="cq-onglets"><button data-t="meubles" class="${(sel.calques || 'meubles') === 'meubles' ? 'actif' : ''}">Meubles</button><button data-t="materiaux" class="${sel.calques === 'materiaux' ? 'actif' : ''}">Matériaux</button></div></div>`;
+  let h = `<div class="carte-titre"><h2 style="margin:0">Calques</h2><div class="segment" id="cq-onglets"><button data-t="meubles" class="${(sel.calques || 'meubles') === 'meubles' ? 'actif' : ''}">Meubles</button><button data-t="materiaux" class="${sel.calques === 'materiaux' ? 'actif' : ''}">Matériaux</button><button data-t="esquisses" class="${sel.calques === 'esquisses' ? 'actif' : ''}">Esquisses</button></div></div>`;
+  if (sel.calques === 'esquisses') {
+    c.innerHTML = h;
+    c.querySelectorAll('#cq-onglets button').forEach((b) => (b.onclick = () => { sel.calques = b.dataset.t; afficherInspecteur(); }));
+    const ce = carteCalquesEsquisse();
+    ce.className = 'calques-esq'; ce.querySelector('h2')?.remove();
+    c.appendChild(ce);
+    return c;
+  }
   if ((sel.calques || 'meubles') === 'meubles') {
     h += projet.modules.map((x) => `<div class="calque ${vue.modulesCaches.has(x.id) ? 'cache' : ''} ${x.id === sel.moduleId ? 'mod actif' : ''}" data-mod="${x.id}" style="cursor:pointer">
       <button class="oeil" data-oeil-mod="${x.id}" title="Afficher / cacher">${oeil(vue.modulesCaches.has(x.id))}</button>
@@ -6859,9 +7293,19 @@ const AIDE = $('#aide').textContent;
 // ---------- Sélection multiple : fenêtre à la souris, ou Maj / Ctrl + clic
 const idsSel = () => (sel.multi?.length ? sel.multi : sel.moduleId ? [sel.moduleId] : []);
 const choisirPlusieurs = (ids) => choisir({ moduleId: ids[0] || null, pieceId: null, multi: ids.length > 1 ? ids : undefined });
-vue.onFenetre = (ids0, e) => {
+vue.onFenetre = (ids0, e, esq = []) => {
   const ids = [...new Set(ids0.map((x) => x.split('.')[0]))];
-  if (modeAligner) return;
+  if (modeAligner || outil3d) return;
+  // la fenêtre prend aussi les esquisses (tracés) ; s'il n'y a qu'elles, ce sont elles qui sont sélectionnées
+  if (!ids.length && esq.length) {
+    initCAD();
+    cad.sel = e.ctrlKey ? cad.sel.filter((x) => !esq.includes(x)) : e.shiftKey ? [...new Set([...cad.sel, ...esq])] : esq;
+    esqSel = cad.sel[0] || null;
+    sel = { moduleId: null, pieceId: null, ouverts: sel.ouverts, calques: sel.calques };
+    vue.selectionner(sel); majEsquisse3D(cad.sel); afficherInspecteur();
+    return;
+  }
+  if (cad && !e.shiftKey && !e.ctrlKey) { cad.sel = []; esqSel = null; majEsquisse3D([]); }
   const avant = idsSel();
   choisirPlusieurs(e.ctrlKey ? avant.filter((x) => !ids.includes(x)) : e.shiftKey ? [...new Set([...avant, ...ids])] : ids);
 };
@@ -6883,18 +7327,34 @@ function supprimerSel() {
   choisir({ moduleId: null, pieceId: null });
 }
 let esqSel = null; // esquisse cliquée dans la 3D
-vue.onEsquisse = (id) => {
+function supprimerEsquisses() {
+  const ids = cad.sel;
+  cad.etat.entites = cad.etat.entites.filter((x) => !ids.includes(x.id));
+  cad.sel = []; esqSel = null;
+  cad.libelle = ids.length > 1 ? `Supprimer ${ids.length} esquisses` : `Supprimer ${ids[0]}`;
+  cad.valider(); majEsquisse3D([]); afficherInspecteur();
+  aide(`${ids.join(', ')} supprimée${ids.length > 1 ? 's' : ''} · Ctrl+Z pour revenir`);
+}
+// double-clic dans la 3D : les cotes de l'esquisse ou du meuble s'ouvrent à côté de la souris
+vue.onDoubleEsquisse = (id, ev) => { vue.onEsquisse(id, {}); const e = projet.esquisse.entites.find((x) => x.id === id); if (e) editerEntite(e, ev.clientX, ev.clientY); };
+vue.onDoubleMeuble = (s, ev) => editerMeuble(s, ev.clientX, ev.clientY);
+vue.onEsquisse = (id, e) => {
   if (outil3d) return outil3d.esquisse?.(id);
-  esqSel = id;
-  if (cad) cad.sel = [id];
-  vue.setEsquisse(projet.esquisse?.entites, [id]);
-  sel = { moduleId: null, pieceId: null };
+  initCAD();
+  // Maj ajoute, Ctrl enlève (comme Rhino) ; la sélection est la même que dans le Dessin
+  if (e?.ctrlKey) cad.sel = cad.sel.filter((x) => x !== id);
+  else if (e?.shiftKey) cad.sel = cad.sel.includes(id) ? cad.sel.filter((x) => x !== id) : [...cad.sel, id];
+  else cad.sel = [id];
+  esqSel = cad.sel.includes(id) ? id : cad.sel[0] || null;
+  majEsquisse3D(cad.sel);
+  sel = { moduleId: null, pieceId: null, ouverts: sel.ouverts, calques: sel.calques };
   vue.selectionner(sel);
   afficherInspecteur();
 };
 vue.onSelection = (s, e) => {
   if (outil3d) return outil3d.objet?.(s, e);
   esqSel = null;
+  if (cad && !e?.shiftKey && !e?.ctrlKey) cad.sel = [];
   if (s.moduleId?.includes('.')) s = { moduleId: s.moduleId.split('.')[0], pieceId: null };
   if (modeAligner) {
     if (s.moduleId && s.moduleId !== sel.moduleId) {
@@ -7092,6 +7552,8 @@ async function exporterFiche(f = {}) {
 }
 // Ouvre un projet (fichier, nouveau, démo) : tout l'état de l'application suit, y compris le Dessin
 function chargerProjet(p) {
+  const h = p.historique;
+  delete p.historique;
   projet = p;
   projet.version ||= 1;
   preparerProjet();
@@ -7103,36 +7565,111 @@ function chargerProjet(p) {
   vue.cadre = false;
   choisir({ moduleId: projet.modules[0]?.id || null, pieceId: null });
   if (cad && onglet === 'dessin') { cad.zoomEtendu(); panneauDessin(); }
+  histoire.depart(h, true); histoire.garder();
 }
-function enregistrerFichier() {
+// ---------- Fichier du projet : « Enregistrer sous » ouvre la fenêtre de Windows (choix du dossier, Documents par défaut),
+// puis Ctrl+S réenregistre dans ce même fichier sans rien demander. Le fichier choisi est retenu d'une session à l'autre.
+const FS = typeof window.showSaveFilePicker === 'function';
+let fichierProjet = null, photoEnregistree = null;
+const TYPES_FICHIER = [{ description: 'Projet Atelier (.json)', accept: { 'application/json': ['.json'] } }];
+const base = (() => { let p; return () => (p ||= new Promise((ok) => { try { const r = indexedDB.open('atelier-fichiers', 1); r.onupgradeneeded = () => r.result.createObjectStore('h'); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); } catch { ok(null); } })); })();
+async function retenirFichier(h) { try { const db = await base(); db?.transaction('h', 'readwrite').objectStore('h').put(h, 'projet'); } catch {} }
+async function fichierRetenu() { try { const db = await base(); return await new Promise((ok) => { const r = db.transaction('h').objectStore('h').get('projet'); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); }); } catch { return null; } }
+function majTitre() {
+  const el = $('#nom-fichier');
+  if (!el || histoire.gele) return;
+  const modifie = photoEnregistree !== null && histoire.etapes[histoire.pos]?.etat !== photoEnregistree;
+  const nom = fichierProjet?.name || (projet.cartouche?.projet ? `${nomBase()}.json` : 'projet non enregistré');
+  el.textContent = (modifie ? '● ' : '') + nom;
+  el.title = fichierProjet ? `${fichierProjet.name}${modifie ? ' — modifié depuis le dernier enregistrement' : ' — enregistré'} · Ctrl+S` : 'Pas encore de fichier : Ctrl+S pour choisir où l’enregistrer';
+  el.classList.toggle('modifie', modifie || !fichierProjet);
+  document.title = `${modifie ? '● ' : ''}${fichierProjet?.name || 'Atelier'} — Atelier Paramétrique`;
+}
+function texteProjet() {
   affichageVersProjet();
+  histoire.prendre();
   projet.enregistreLe = new Date().toISOString();
-  const nom = `${nomBase()}.json`;
-  telecharger(JSON.stringify(projet, null, 1), nom, 'application/json');
-  sauver();
-  $('#aide').textContent = `Projet enregistré : ${nom} (dossier Téléchargements, ou celui que ton navigateur demande).`;
+  return JSON.stringify({ ...projet, historique: histoire.exporter() }, null, 1);
+}
+async function enregistrerFichier(sous = false) {
+  fermerMenus();
+  const texte = texteProjet();
+  if (!FS) {
+    // navigateur sans accès aux dossiers (Firefox) : téléchargement classique
+    telecharger(texte, `${nomBase()}.json`, 'application/json');
+    photoEnregistree = histoire.etapes[histoire.pos]?.etat; sauver();
+    return aide(`Projet téléchargé : ${nomBase()}.json. Pour choisir le dossier, ouvre l’Atelier dans Chrome ou Edge.`);
+  }
+  try {
+    if (fichierProjet && !sous && (await fichierProjet.queryPermission?.({ mode: 'readwrite' })) !== 'granted') {
+      if ((await fichierProjet.requestPermission?.({ mode: 'readwrite' })) !== 'granted') fichierProjet = null;
+    }
+    if (!fichierProjet || sous) {
+      const h = await window.showSaveFilePicker({ suggestedName: fichierProjet?.name || `${nomBase()}.json`, types: TYPES_FICHIER, startIn: fichierProjet || 'documents', id: 'atelier-projets' });
+      fichierProjet = h; retenirFichier(h);
+    }
+    const w = await fichierProjet.createWritable();
+    await w.write(texte); await w.close();
+    photoEnregistree = histoire.etapes[histoire.pos]?.etat;
+    sauver();
+    aide(`Enregistré dans « ${fichierProjet.name} » à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}. Ctrl+S réenregistre dans ce fichier · Fichier › Enregistrer sous pour un autre.`);
+  } catch (err) {
+    if (err.name === 'AbortError') return aide('Enregistrement annulé.');
+    console.error(err);
+    telecharger(texte, `${nomBase()}.json`, 'application/json');
+    aide(`Le dossier n’a pas pu être écrit (${err.message}) : le projet a été téléchargé à la place.`);
+  }
+}
+async function ouvrirFichier() {
+  fermerMenus();
+  if (!FS) return $('#fichier').click();
+  try {
+    const [h] = await window.showOpenFilePicker({ types: TYPES_FICHIER, startIn: fichierProjet || 'documents', id: 'atelier-projets' });
+    const f = await h.getFile();
+    ouvrirTexte(await f.text(), f.name);
+    fichierProjet = h; retenirFichier(h);
+    photoEnregistree = histoire.etapes[histoire.pos]?.etat; majTitre();
+  } catch (err) { if (err.name !== 'AbortError') alert(err.message); }
+}
+function ouvrirTexte(texte, nom) {
+  const p = JSON.parse(texte);
+  if (!Array.isArray(p.modules)) throw new Error('Ce fichier n’est pas un projet de l’Atelier');
+  chargerProjet(p);
+  aide(`Projet « ${projet.cartouche?.projet || nom} » ouvert (${nom}).`);
+}
+// ---------- Export STL (impression 3D avec Cura) : pièces visibles, en mm, Z vers le haut, à l'échelle choisie
+function exporterSTL() {
+  fermerMenus();
+  const ids = idsSel();
+  const champs = [{ label: 'Quoi', options: [['tout', 'Tout le projet (pièces visibles)'], ...(ids.length ? [['sel', `La sélection (${ids.join(', ')})`]] : [])], valeur: ids.length ? 'sel' : 'tout' },
+    { label: 'Échelle', options: [['1', '1:1 (taille réelle)'], ['0.5', '1:2'], ['0.2', '1:5'], ['0.1', '1:10'], ['0.05', '1:20'], ['0.02', '1:50']], valeur: '0.1' }];
+  popupCotes(innerWidth / 2 - 150, 80, 'Export STL pour l’impression 3D', champs, ([quoi, k]) => {
+    const r = vue.exporterSTL(quoi === 'sel' ? ids : null, parseFloat(k));
+    if (!r.triangles) return aide('Rien à exporter : aucune pièce visible.');
+    const nom = `${nomBase()}${quoi === 'sel' ? '-' + ids.join('-').toLowerCase() : ''}-1-${Math.round(1 / parseFloat(k))}.stl`;
+    telecharger(new Blob([r.buffer], { type: 'model/stl' }), nom, 'model/stl');
+    aide(`${nom} : ${r.triangles.toLocaleString('fr-FR')} triangles, en mm, Z vers le haut. Dans Cura : Fichier › Ouvrir, il se pose sur le plateau.`);
+  });
 }
 const ACTIONS = {
   excel: () => exporterFiche(),
   csv: () => telecharger(exportCSV(lignes, quinc), `fiche-debit-${nomBase()}.csv`, 'text/csv;charset=utf-8'),
   image: () => { const a = document.createElement('a'); a.href = vue.capture(2400, 1600); a.download = `rendu-${nomBase()}.png`; a.click(); },
-  sauver: () => enregistrerFichier(),
-  ouvrir: () => $('#fichier').click(),
+  sauver: () => enregistrerFichier(false),
+  sauversous: () => enregistrerFichier(true),
+  ouvrir: () => ouvrirFichier(),
+  stl: () => exporterSTL(),
   nouveau: () => {
     if (!confirm('Nouveau projet ? Le projet actuel sera remplacé : enregistre-le d’abord (Fichier › Enregistrer, ou Ctrl+S).')) return;
     chargerProjet(nouveauProjet());
+    fichierProjet = null; photoEnregistree = null; retenirFichier(null); majTitre();
   },
 };
 document.querySelectorAll('[data-action]').forEach((b) => (b.onclick = () => { fermerMenus(); ACTIONS[b.dataset.action](); }));
 $('#fichier').onchange = async (e) => {
   const f = e.target.files[0];
   if (!f) return;
-  try {
-    const p = JSON.parse(await f.text());
-    if (!Array.isArray(p.modules)) throw new Error('Ce fichier n’est pas un projet de l’Atelier');
-    chargerProjet(p);
-    $('#aide').textContent = `Projet « ${projet.cartouche?.projet || f.name} » ouvert (${f.name}).`;
-  } catch (err) { alert(err.message); }
+  try { ouvrirTexte(await f.text(), f.name); fichierProjet = null; majTitre(); } catch (err) { alert(err.message); }
   e.target.value = '';
 };
 
@@ -7201,8 +7738,9 @@ document.addEventListener('keydown', (e) => {
     if (modeAligner) finAligner();
     else if (vue.outilPousser) $('#btn-pousser').click();
     else if (outil) choisirOutil(null);
-    else choisir({ moduleId: null, pieceId: null });
+    else if (onglet !== 'dessin') { esqSel = null; if (cad) cad.sel = []; choisir({ moduleId: null, pieceId: null }); }
   }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && onglet === '3d' && !sel.moduleId && cad?.sel.length) { e.preventDefault(); supprimerEsquisses(); }
   if (e.key.toLowerCase() === 'd' && e.ctrlKey && sel.moduleId) { e.preventDefault(); dupliquerSel(); }
   if (e.key === 'Delete' && onglet === '3d' && sel.moduleId) supprimerSel();
   if (e.key.toLowerCase() === 'g' && !e.ctrlKey && onglet === '3d') $('#btn-deplacer').click();
@@ -7677,6 +8215,7 @@ function migrerEsquisse() {
     e.compteur = e.entites.length;
     delete e.formes;
   }
+  Calques.preparer(e);
 }
 migrerEsquisse();
 let cad = null;
@@ -7687,9 +8226,10 @@ function initCAD() {
   $('#cad-barre').innerHTML = BARRE.map(([t, cs]) => `<div class="cad-groupe"><div class="icones">${cs.map(bouton).join('')}</div>${t ? `<span class="titre">${t}</span>` : ''}</div>`).join('')
     + '<div class="cad-groupe" style="margin-left:auto"><div class="icones"><button id="cad-ze" title="Zoom étendu (tout voir)"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg><span>Tout voir</span></button></div><span class="titre">Vue</span></div>';
   cad = new EditeurCAD({
-    svg: $('#ds-svg'), invite: $('#cad-invite'), saisie: $('#cad-saisie'), etat: projet.esquisse, reglages: reglagesCAD,
-    onChange: (quoi) => { if (quoi === 'reglages') { sauverReglagesCAD(); barreOsnap(); } else if (projet.modules.some((m) => m.source)) recalculer(false); else sauver(); },
-    onSelection: () => panneauDessin(),
+    svg: $('#ds-svg'), invite: $('#cad-invite'), saisie: $('#cad-saisie'), etat: projet.esquisse, reglages: reglagesCAD, histoire,
+    onEditer: (e, ev) => editerEntite(e, ev.clientX, ev.clientY),
+    onChange: (quoi) => { if (quoi === 'reglages') { sauverReglagesCAD(); barreOsnap(); } else if (projet.modules.some((m) => m.source)) recalculer(false); else { sauver(); majEsquisse3D(); } },
+    onSelection: () => { if (onglet === 'dessin') panneauDessin(); },
     onCoord: (t) => ($('#ds-coord').textContent = t),
     historique: $('#cad-historique'),
     onExtruder: (ents, ep, vue) => { let m; for (const e of ents) m = creerMeubleSurCourbe(e, 'libre', { ep, orientation: vue, decal: e.plan?.decal ?? (vue === 'face' ? 0 : 740) }); $('#cad-invite').textContent = `${ents.length > 1 ? ents.length + ' panneaux créés' : m.id + ' créé'} : il suit sa forme. « Voir en 3D » à gauche.`; },
@@ -7795,13 +8335,14 @@ function panneauDessin() {
     const L = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]), A = (Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]) * 180) / Math.PI;
     props = `<div class="trio" style="grid-template-columns:repeat(2,1fr)">${num('ax', 'Début X', e.a[0])}${num('ay', 'Début Y', e.a[1])}${num('long', 'Longueur', L)}${num('angle', 'Angle (°)', A, 0.5)}</div>`;
   } else if (e?.type === 'rect') props = `<div class="trio" style="grid-template-columns:repeat(2,1fr)">${num('x', 'X', e.x)}${num('y', 'Y', e.y)}${num('w', 'Largeur', e.w)}${num('h', 'Hauteur', e.h)}${num('rayon', 'Rayon des angles', e.rayon || 0)}</div>`;
-  else if (e?.type === 'cercle') props = `<div class="trio">${num('cx', 'Centre X', e.cx)}${num('cy', 'Centre Y', e.cy)}${num('r', 'Rayon', e.r)}</div>`;
+  else if (e?.type === 'cercle') props = `<div class="trio" style="grid-template-columns:repeat(2,1fr)">${num('cx', 'Centre X', e.cx)}${num('cy', 'Centre Y', e.cy)}${num('d', 'Diamètre', e.r * 2)}${num('r', 'Rayon', e.r)}</div>`;
+  else if (e?.type === 'texte') props = `<div class="trio">${num('x', 'X', e.x)}${num('y', 'Y', e.y)}${num('h', 'Hauteur', e.h)}</div><div class="note">« ${String(e.texte).replace(/</g, '&lt;')} » · double-clic pour changer le texte</div>`;
   else if (e?.type === 'arc') props = `<div class="trio">${num('acx', 'Centre X', e.c[0])}${num('acy', 'Centre Y', e.c[1])}${num('ar', 'Rayon', e.r)}</div><div class="note">Ouverture ${Math.round((Math.atan2(Math.sin(e.a1 - e.a0), Math.cos(e.a1 - e.a0)) * 180) / Math.PI)}° · déplace ses 3 poignées pour la modifier</div>`;
   else if (e) props = `<div class="note">${{ poly: `Polyligne de ${e.pts?.length} sommets${e.ferme ? ', fermée' : ''}`, courbe: `Courbe ${e.mode === 'ctrl' ? 'à points de contrôle' : 'interpolée'} (${e.pts?.length} points)`, chemin: `Courbe jointe${e.ferme ? ', fermée' : ', ouverte'}`, region: `Contour fermé${e.contours?.length > 1 ? ` (${e.contours.length} contours)` : ''}` }[e.type] || e.type}${e.meta?.cintre ? `<br><b>Panneau cintré</b> : épaisseur ${e.meta.ep} mm, développé ${e.meta.developpe} mm` : ''}</div>`;
   const fermes = sel.filter((x) => contoursFermesCAD(x).length);
   const matOpts = matsChoisissables().map(([k, v]) => `<option value="${k}">${v.nom}</option>`).join('');
   $('#panneau-dessin').innerHTML = `
-    <div class="carte"><h2>Sélection (${sel.length})</h2>${props || '<div class="note">Clique un objet, ou trace une fenêtre (de gauche à droite : objets entièrement dedans ; de droite à gauche : objets touchés). Maj ou Ctrl pour ajouter.</div>'}</div>
+    <div class="carte"><h2>Sélection (${sel.length})</h2>${e ? '<div class="note">Double-clic sur la forme : ses cotes à côté de la souris.</div>' : ''}${props || '<div class="note">Clique un objet, ou trace une fenêtre (de gauche à droite : objets entièrement dedans ; de droite à gauche : objets touchés). Maj ou Ctrl pour ajouter.</div>'}</div>
     <div class="carte"><h2>Extruder en panneau</h2>
       <div class="champ"><label>Nom</label><input type="text" id="ex-nom" value="${sel.some((x) => x.meta?.cintre) ? 'Panneau cintré' : 'Panneau dessiné'}"></div>
       <div class="champ"><label>Le dessin est vu</label><select id="ex-or"><option value="face">de face (panneau debout)</option><option value="vertical" ${sel.some((x) => x.meta?.cintre) ? 'selected' : ''}>de dessus (extrusion en hauteur)</option><option value="plat">de dessus (panneau à plat)</option><option value="cote">de côté</option></select></div>
@@ -7813,6 +8354,7 @@ function panneauDessin() {
     <div class="carte"><h2>Souris et clavier</h2><div class="note" style="line-height:1.6">
     Fenêtre vers la droite : ce qui est dedans. Vers la gauche : ce qu’elle touche. Maj ajoute, Ctrl enlève.<br>Clic droit = Entrée · Maj ou F8 = ortho · F10 = points de contrôle<br><b>600</b> longueur · <b>600,400</b> cotes ou point · <b>@dx,dy</b> relatif · <b>@800&lt;45</b> longueur et angle · <b>&lt;45</b> bloque l’angle</div></div>`;
   $('#panneau-dessin').firstElementChild.after(carteMeubleCourbe(e));
+  $('#panneau-dessin').firstElementChild.after(carteCalquesEsquisse());
   // contraintes de la forme sélectionnée : lisibles, décalage modifiable, suppression
   const cs = e ? cad.contraintesDe(e.id) : [];
   if (cs.length) {
@@ -7835,7 +8377,8 @@ function panneauDessin() {
       if (k === 'ax' || k === 'ay') { const d = [e.b[0] - e.a[0], e.b[1] - e.a[1]]; e.a = k === 'ax' ? [v, e.a[1]] : [e.a[0], v]; e.b = [e.a[0] + d[0], e.a[1] + d[1]]; }
       else { const L = k === 'long' ? v : Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]); const A = k === 'angle' ? (v * Math.PI) / 180 : Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]); e.b = [e.a[0] + L * Math.cos(A), e.a[1] + L * Math.sin(A)]; }
     } else if (e.type === 'arc') { if (k === 'acx') e.c = [v, e.c[1]]; if (k === 'acy') e.c = [e.c[0], v]; if (k === 'ar') e.r = Math.max(0.1, v); }
-    else if ((k === 'w' || k === 'h' || k === 'r') && v <= 0) return;
+    else if ((k === 'w' || k === 'h' || k === 'r' || k === 'd') && v <= 0) return;
+    else if (k === 'd') e.r = v / 2;
     else e[k] = v;
     cad.valider();
   }));
@@ -7858,6 +8401,152 @@ function panneauDessin() {
     recalculer(false);
     $('#cad-invite').textContent = `${m.id} « ${m.params.nom} » créé : ouvre l’onglet Modèle 3D pour le voir et le placer.`;
   };
+}
+
+// ---------- Cotes au double-clic (comme Rhino / Fusion) : une petite fenêtre à côté de la souris, Entrée applique
+const ech = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+function fermerPopup() { $('#popup-cotes')?.remove(); }
+function popupCotes(x, y, titre, champs, appliquer, extra) {
+  fermerPopup();
+  const d = document.createElement('div');
+  d.className = 'popup-cotes'; d.id = 'popup-cotes';
+  d.innerHTML = `<div class="tete"><b>${titre}</b><button class="btn-mini" data-x title="Échap">✕</button></div>`
+    + champs.map((c, i) => `<label><span>${c.label}</span>${c.options ? `<select data-i="${i}">${c.options.map(([v, t]) => `<option value="${ech(v)}" ${v === c.valeur ? 'selected' : ''}>${ech(t)}</option>`).join('')}</select>`
+      : `<input data-i="${i}" ${c.texte ? 'type="text"' : 'type="number" step="any"'} value="${c.texte ? ech(c.valeur) : Math.round(c.valeur * 100) / 100}">`}${c.unite ? `<i>${c.unite}</i>` : '<i></i>'}</label>`).join('')
+    + `<div class="ligne-btn"><button class="btn btn-plein" data-ok>OK · Entrée</button>${extra ? `<button class="btn-mini" data-extra>${extra.label}</button>` : ''}</div>`;
+  document.body.appendChild(d);
+  const r = d.getBoundingClientRect();
+  Object.assign(d.style, { left: Math.max(8, Math.min(x + 14, innerWidth - r.width - 8)) + 'px', top: Math.max(8, Math.min(y + 14, innerHeight - r.height - 8)) + 'px' });
+  const lire = () => champs.map((c, i) => { const el = d.querySelector(`[data-i="${i}"]`); return c.texte || c.options ? el.value : parseFloat(String(el.value).replace(',', '.')); });
+  const valider = () => { const v = lire(); fermerPopup(); window.removeEventListener('pointerdown', dehors, true); appliquer(v); };
+  const dehors = (ev) => { if (!d.isConnected) return window.removeEventListener('pointerdown', dehors, true); if (!d.contains(ev.target)) { fermerPopup(); window.removeEventListener('pointerdown', dehors, true); } };
+  setTimeout(() => window.addEventListener('pointerdown', dehors, true), 0);
+  d.addEventListener('keydown', (ev) => {
+    ev.stopPropagation();
+    if (ev.key === 'Enter') { ev.preventDefault(); valider(); }
+    if (ev.key === 'Escape') { ev.preventDefault(); fermerPopup(); }
+  });
+  d.querySelector('[data-x]').onclick = fermerPopup;
+  d.querySelector('[data-ok]').onclick = valider;
+  if (extra) d.querySelector('[data-extra]').onclick = () => { fermerPopup(); extra.action(); };
+  const premier = d.querySelector('[data-i]');
+  premier?.focus(); premier?.select?.();
+  return d;
+}
+const NOMS_FORMES = { ligne: 'Ligne', poly: 'Polyligne', rect: 'Rectangle', cercle: 'Rond', arc: 'Arc', courbe: 'Courbe', chemin: 'Courbe jointe', region: 'Contour', texte: 'Texte' };
+// champs modifiables d'une forme du Dessin, et la fonction qui les applique (null = valeur gardée)
+function champsEntite(e) {
+  const ok = (v, ancien) => (Number.isFinite(v) ? v : ancien), DEGR = Math.PI / 180;
+  const mm = (label, valeur) => ({ label, valeur, unite: 'mm' });
+  if (e.type === 'cercle') return { champs: [mm('Diamètre', 2 * e.r), mm('Centre X', e.cx), mm('Centre Y', e.cy)], f: ([d, cx, cy]) => { if (!(d > 0)) return 'Le diamètre doit être plus grand que 0'; Object.assign(e, { r: d / 2, cx: ok(cx, e.cx), cy: ok(cy, e.cy) }); } };
+  if (e.type === 'rect') return { champs: [mm('Largeur', e.w), mm('Hauteur', e.h), mm('Rayon des angles', e.rayon || 0), mm('X (coin bas gauche)', e.x), mm('Y (coin bas gauche)', e.y)],
+    f: ([w, h, r, x, y]) => { if (!(w > 0 && h > 0)) return 'Largeur et hauteur doivent être plus grandes que 0'; Object.assign(e, { w, h, x: ok(x, e.x), y: ok(y, e.y) }); if (r > 0) e.rayon = Math.min(r, w / 2, h / 2); else delete e.rayon; } };
+  if (e.type === 'ligne') {
+    const L = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]), A = Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]) / DEGR;
+    return { champs: [mm('Longueur', L), { label: 'Angle', valeur: A, unite: '°' }, mm('Début X', e.a[0]), mm('Début Y', e.a[1])],
+      f: ([l, a, x, y]) => { if (!(l > 0)) return 'La longueur doit être plus grande que 0'; const an = ok(a, A) * DEGR; e.a = [ok(x, e.a[0]), ok(y, e.a[1])]; e.b = [e.a[0] + l * Math.cos(an), e.a[1] + l * Math.sin(an)]; } };
+  }
+  if (e.type === 'arc') {
+    const o = balayageCAD(e) / DEGR;
+    return { champs: [mm('Rayon', e.r), { label: 'Ouverture', valeur: o, unite: '°' }, mm('Centre X', e.c[0]), mm('Centre Y', e.c[1])],
+      f: ([r, ouv, x, y]) => { if (!(r > 0) || !(ouv > 0 && ouv < 360)) return 'Rayon > 0 et ouverture entre 0 et 360°'; Object.assign(e, { r, c: [ok(x, e.c[0]), ok(y, e.c[1])], a1: normAngleCAD(e.a0 + ouv * DEGR) }); } };
+  }
+  if (e.type === 'texte') return { champs: [{ label: 'Texte', valeur: e.texte, texte: true }, mm('Hauteur des lettres', e.h), { label: 'Angle', valeur: e.angle || 0, unite: '°' }, mm('X', e.x), mm('Y', e.y)],
+    f: ([t, h, a, x, y]) => { if (!t.trim()) return 'Le texte est vide'; if (!(h > 0)) return 'La hauteur doit être plus grande que 0'; Object.assign(e, { texte: t, h, angle: ok(a, e.angle || 0), x: ok(x, e.x), y: ok(y, e.y) }); } };
+  // polyligne, courbe, contour : on règle la boîte (largeur × hauteur), le coin bas gauche reste en place
+  const b = boiteCAD(e), W = b.x1 - b.x0, H = b.y1 - b.y0;
+  return { champs: [mm('Largeur', W), mm('Hauteur', H), mm('X (coin bas gauche)', b.x0), mm('Y (coin bas gauche)', b.y0)],
+    f: ([w, h, x, y]) => {
+      const sx = W > 1e-9 && w > 0 ? w / W : 1, sy = H > 1e-9 && h > 0 ? h / H : 1, X = ok(x, b.x0), Y = ok(y, b.y0);
+      cad.remplacer(e, transformerCAD(e, (q) => [X + (q[0] - b.x0) * sx, Y + (q[1] - b.y0) * sy]));
+    } };
+}
+function editerEntite(e, x, y, plus = null) {
+  initCAD();
+  const { champs, f } = champsEntite(e);
+  Calques.preparer(projet.esquisse);
+  const cals = projet.esquisse.calques.map((c) => [c.id, c.nom]);
+  champs.push({ label: 'Calque', options: cals, valeur: e.calque });
+  if (plus) champs.push(...plus.champs);
+  popupCotes(x, y, `${NOMS_FORMES[e.type] || e.type} ${e.id}`, champs, (v) => {
+    const extra = plus ? v.splice(v.length - plus.champs.length) : [];
+    const cal = v.pop(), err = f(v);
+    if (err) return aide(err);
+    e.calque = cal;
+    plus?.f(extra);
+    cad.libelle = `Cotes ${e.id}`;
+    cad.valider();
+    majEsquisse3D();
+    if (onglet === '3d') afficherInspecteur();
+  });
+}
+// double-clic sur un meuble en 3D : ses dimensions ; un panneau dessiné : les cotes de son esquisse + l'épaisseur
+function editerMeuble(s, x, y) {
+  const id = s.moduleId?.split('.')[0], m = projet.modules.find((q) => q.id === id);
+  if (!m) return;
+  if (sel.moduleId !== id) choisir({ moduleId: id, pieceId: null });
+  const pieceSeule = { label: 'Pièce seule', action: () => choisir({ moduleId: id, pieceId: s.pieceId }) };
+  const esq = m.typo === 'libre' && m.source && projet.esquisse.entites.find((q) => q.id === m.source);
+  if (esq) return editerEntite(esq, x, y, { champs: [{ label: 'Épaisseur', valeur: m.params.ep, unite: 'mm' }], f: ([ep]) => { if (ep > 0) m.params.ep = ep; } });
+  const schema = (m.typo === 'libre' ? SCHEMA_LIBRE : SCHEMAS[m.typo] || SCHEMA).flatMap((g) => g.champs);
+  const cles = ['largeur', 'hauteur', 'profondeur', 'ep'].map((k) => schema.find((c) => c.cle === k && m.params[k] !== undefined)).filter(Boolean);
+  if (!cles.length) return choisir({ moduleId: id, pieceId: s.pieceId });
+  popupCotes(x, y, `${m.id} · ${nomTypo(m)}`, cles.map((c) => ({ label: c.label, valeur: m.params[c.cle], unite: 'mm' })), (v) => {
+    cles.forEach((c, i) => { if (Number.isFinite(v[i])) m.params[c.cle] = Math.max(c.min ?? 1, Math.min(c.max ?? 1e6, v[i])); });
+    histoire.nom = `Cotes ${m.id}`;
+    recalculer(true);
+  }, pieceSeule);
+}
+
+// ---------- Calques des esquisses : arborescence, couleur, affichés / cachés, verrouillés, calque actif
+function apresCalques(nom) { cad.libelle = nom; cad.valider(); majEsquisse3D(); if (onglet === '3d') afficherInspecteur(); else panneauDessin(); }
+function carteCalquesEsquisse() {
+  initCAD();
+  const E = projet.esquisse, c = document.createElement('div');
+  Calques.preparer(E);
+  c.className = 'carte calques-esq';
+  const n = (id) => (E.entites || []).filter((x) => x.calque === id).length;
+  const ligne = (k, prof) => `<div class="cq ${k.id === E.calqueActif ? 'actif' : ''} ${k.visible === false ? 'cache' : ''}" data-c="${k.id}" style="padding-left:${4 + prof * 14}px">
+      <input type="radio" name="cq-actif" data-a ${k.id === E.calqueActif ? 'checked' : ''} title="Calque actif : les nouvelles formes y vont">
+      <button class="oeil" data-v title="Afficher / cacher">${k.visible === false ? '◌' : '●'}</button>
+      <button class="oeil" data-l title="${k.verrou ? 'Verrouillé : visible mais pas sélectionnable' : 'Verrouiller'}">${k.verrou ? '🔒' : '🔓'}</button>
+      <input type="color" data-col value="${k.couleur}" title="Couleur du calque">
+      <input type="text" class="nom" data-nom value="${ech(k.nom)}" title="Nom du calque (clique pour renommer)">
+      <small>${n(k.id)}</small>
+      <button class="btn-mini" data-m title="Mettre la sélection dans ce calque">⇣</button>
+      <button class="btn-mini" data-s title="Ajouter un sous-calque">＋</button>
+      <button class="btn-mini danger" data-x title="Supprimer le calque (ses formes vont dans le calque parent)">✕</button></div>`;
+  const arbre = (parent, prof) => E.calques.filter((k) => (k.parent || null) === parent).map((k) => ligne(k, prof) + arbre(k.id, prof + 1)).join('');
+  c.innerHTML = `<div class="carte-titre"><h2 style="margin:0">Calques d’esquisse</h2><button class="btn-mini" data-nouveau>＋ Calque</button></div>${arbre(null, 0)}
+    <div class="note">● actif · ⇣ y met la sélection (${cad.sel.length}) · ＋ sous-calque. Un calque caché cache ses sous-calques.</div>`;
+  const nouveau = (parent) => {
+    const num = Math.max(0, ...E.calques.map((k) => +String(k.id).slice(1) || 0)) + 1;
+    E.calques.push({ id: 'C' + num, nom: parent ? `${E.calques.find((k) => k.id === parent).nom} · ${num}` : `Calque ${num}`, couleur: COULEURS_CALQUES[num % COULEURS_CALQUES.length], visible: true, verrou: false, parent: parent || null });
+    E.calqueActif = 'C' + num;
+    apresCalques('Nouveau calque');
+  };
+  c.querySelector('[data-nouveau]').onclick = () => nouveau(null);
+  c.querySelectorAll('[data-c]').forEach((row) => {
+    const k = E.calques.find((x) => x.id === row.dataset.c);
+    row.querySelector('[data-a]').onchange = () => { E.calqueActif = k.id; sauver(); apresCalques('Calque actif'); };
+    row.querySelector('[data-v]').onclick = () => { k.visible = k.visible === false; if (k.visible === false) cad.sel = cad.sel.filter((id) => Calques.visible(E, E.entites.find((x) => x.id === id) || {})); apresCalques(k.visible === false ? `Cacher ${k.nom}` : `Afficher ${k.nom}`); };
+    row.querySelector('[data-l]').onclick = () => { k.verrou = !k.verrou; apresCalques(k.verrou ? `Verrouiller ${k.nom}` : `Déverrouiller ${k.nom}`); };
+    row.querySelector('[data-col]').onchange = (ev) => { k.couleur = ev.target.value; apresCalques(`Couleur ${k.nom}`); };
+    row.querySelector('[data-nom]').onchange = (ev) => { k.nom = ev.target.value.trim() || k.nom; apresCalques('Renommer le calque'); };
+    row.querySelector('[data-nom]').onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') ev.target.blur(); };
+    row.querySelector('[data-m]').onclick = () => { if (!cad.sel.length) return aide('Sélectionne d’abord des formes (clic, ou fenêtre), puis ⇣ sur le calque.'); cad.selectionnees().forEach((x) => (x.calque = k.id)); apresCalques(`Vers ${k.nom}`); };
+    row.querySelector('[data-s]').onclick = () => nouveau(k.id);
+    row.querySelector('[data-x]').onclick = () => {
+      if (E.calques.length < 2) return aide('Il faut garder au moins un calque.');
+      const dest = k.parent || E.calques.find((x) => x.id !== k.id && x.parent !== k.id)?.id || E.calques.find((x) => x.id !== k.id).id;
+      E.entites.forEach((x) => { if (x.calque === k.id) x.calque = dest; });
+      E.calques.forEach((x) => { if (x.parent === k.id) x.parent = k.parent || null; });
+      E.calques = E.calques.filter((x) => x !== k);
+      if (E.calqueActif === k.id) E.calqueActif = dest;
+      apresCalques(`Supprimer ${k.nom}`);
+    };
+  });
+  return c;
 }
 
 // ---------- Storyboard de montage (onglet)
@@ -8252,7 +8941,7 @@ function changerOnglet(o) {
     // la courbe sélectionnée dans le Dessin reste sélectionnée en 3D (et son meuble, s'il en a un)
     const e = cad?.selectionnees()?.[0], mm = e && meubleDe(e);
     if (mm && sel.moduleId !== mm.id) sel = { moduleId: mm.id, pieceId: null };
-    vue.setEsquisse(projet.esquisse?.entites, cad ? cad.sel : []);
+    majEsquisse3D();
     vue.selectionner(sel);
     afficherInspecteur();
   }
@@ -8286,7 +8975,11 @@ function changerOnglet(o) {
 document.querySelectorAll('.onglet').forEach((b) => (b.onclick = () => changerOnglet(b.dataset.onglet)));
 
 initBarre3d();
+initCAD();
 recalculer(true);
+{ let h = null; try { h = JSON.parse(localStorage.getItem(CLE_HIST)); } catch {} histoire.depart(h); }
+// le dernier fichier enregistré ou ouvert est retenu : Ctrl+S réécrit dedans (Chrome redemande l'accès une fois)
+if (FS) fichierRetenu().then((h) => { if (h && !fichierProjet) { fichierProjet = h; photoEnregistree = histoire.etapes[histoire.pos]?.etat; majTitre(); } });
 chargerModeles();
 chargerClipper().then(() => { if (projet.modules.some((m) => m.params.trous?.length)) recalculer(false); }).catch(() => {});
 
@@ -8312,6 +9005,8 @@ if (q.get('demo') === 'cuisine') {
   sel = { moduleId: null, pieceId: null };
   recalculer(true);
 }
+// ?leger : rendu allégé (pas d'ombres, basse définition), pour les tests automatiques sans carte graphique
+if (q.has('leger')) { vue.renderer.shadowMap.enabled = false; vue.soleil.castShadow = false; vue.renderer.setPixelRatio(0.35); vue.redimensionner(); }
 if (q.has('piece')) { const [mid, pid] = q.get('piece').split('/'); choisir({ moduleId: mid, pieceId: pid }); }
 if (q.has('eclate')) { $('#eclate').value = q.get('eclate'); vue.setEclate(parseFloat(q.get('eclate'))); }
 if (q.has('mode')) document.querySelector(`#modes [data-mode="${q.get('mode')}"]`)?.click();
@@ -8587,7 +9282,7 @@ if (q.has('testcourbe')) setTimeout(async () => {
     const h = [...document.querySelectorAll('.meuble-courbe .champ')].find((x) => x.textContent.startsWith('Hauteur du comptoir')).querySelector('input');
     h.value = 1000; h.dispatchEvent(new Event('input', { bubbles: true })); await att();
     ok('hauteur réglée dans le Dessin', boite.y1 === 1000, boite.y1);
-    cad.annuler(); await att(); ok('Ctrl+Z sur la courbe : le meuble revient', Math.abs(m.position[0] - x0) < 1.5, m.position[0] - x0);
+    cad.annuler(); cad.annuler(); await att(); ok('Ctrl+Z (hauteur, puis glissé) : le meuble revient', Math.abs(m.position[0] - x0) < 1.5, m.position[0] - x0);
     cad.etat.entites = []; cad.valider(); await att(); ok('courbe supprimée : le meuble reste', m.sourceAbsente && plat.panneaux.length > 5, m.sourceAbsente);
     supprimer(projet, m.id);
     const essais = { 'arc': { type: 'arc', c: [0, 0], r: 1800, a0: 3.5, a1: 5.9 }, 'courbe en S': { type: 'courbe', mode: 'interp', pts: [[0, 0], [1200, -500], [2600, 200], [4000, -200]] }, 'ligne': { type: 'ligne', a: [0, 0], b: [2400, 0] },
@@ -8734,8 +9429,9 @@ if (q.has('testdessin2')) setTimeout(async () => {
     ok('AL L + décalage 50 : bord gauche à 50 mm du bord gauche du rond', B(carre) === '650,150,950,450', B(carre));
     $('#cad-invite').querySelector('[data-opt]') || true;
     // historique
-    const n = cad.journal.length; ok('historique : une étape par commande', n === 4 && cad.journal.map((x) => x.nom).slice(-2).every((x) => /^(Aligner|Contrainte)/.test(x)), cad.journal.map((x) => x.nom).join(' > '));
-    cad.allerA(1); ok('clic sur l’étape 1 : retour avant les alignements', B(cad.entite(carre.id)) === '-700,-600,-400,-300', B(cad.entite(carre.id)));
+    histoire.prendre();
+    const J = histoire.etapes.slice(histoire.pos - 3), n = J.length; ok('historique : une étape par commande', n === 4 && J.map((x) => x.nom).slice(-2).every((x) => /^(Aligner|Contrainte)/.test(x)), J.map((x) => x.nom).join(' > '));
+    cad.allerA(histoire.pos - 2); ok('clic sur l’étape 1 : retour avant les alignements', B(cad.entite(carre.id)) === '-700,-600,-400,-300', B(cad.entite(carre.id)));
     cad.refaire(); cad.refaire(); ok('refaire jusqu’au bout', B(cad.entite(carre.id)) === '650,150,950,450', B(cad.entite(carre.id)));
     // aperçu de la longueur tapée
     $('#cad-barre [data-cmd="ligne"]').click(); await att(); await clic(0, 0); ev('pointermove', 500, 0);
@@ -8844,7 +9540,7 @@ if (q.has('testesquisse3d')) setTimeout(async () => {
     ok('emprise = esquisse', Math.abs(gp.boite.t[0] - 800) < 0.01 && Math.abs(gp.boite.t[2] - 500) < 0.01, gp.boite.t.map((x) => x.toFixed(2)));
     vue.setVisible('esquisse', false); ok('calque Esquisses masquable', vue.esquisse.visible === false, '');
     vue.setVisible('esquisse', true);
-    if (q.get('testesquisse3d') === 'vue') { esqSel = rond; cad.sel = [rond]; vue.setEsquisse(projet.esquisse.entites, [rond]); vue.setDisposition(vue.vues.findIndex((x) => x.type === 'perspective')); vue.recadrer({ x0: -200, x1: 2400, y0: 0, y1: 900, z0: -800, z1: 200 }); afficherInspecteur(); }
+    if (q.get('testesquisse3d') === 'vue') { esqSel = rond; cad.sel = [rond]; majEsquisse3D([rond]); vue.setDisposition(vue.vues.findIndex((x) => x.type === 'perspective')); vue.recadrer({ x0: -200, x1: 2400, y0: 0, y1: 900, z0: -800, z1: 200 }); afficherInspecteur(); }
   } catch (err) { res.push('ERREUR ' + err.stack); }
   console.log('TESTCAD ' + res.join(' | '));
 }, 500);

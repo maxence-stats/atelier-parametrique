@@ -20,6 +20,7 @@
   <header class="barre">
     <div class="gauche">
       <div class="marque"><span class="logo">▣</span> Atelier <span class="version">V5</span></div>
+      <span id="nom-fichier" class="nom-fichier" title="Ctrl+S"></span>
       <nav class="menus">
         <details class="menu">
           <summary>Ajouter</summary>
@@ -35,9 +36,11 @@
             <button data-action="excel">Fiche de débit (Excel / Google Sheets)</button>
             <button data-action="csv">Fiche de débit (CSV optimiseur)</button>
             <button data-action="image">Image 3D (PNG)</button>
+            <button data-action="stl">Export STL (impression 3D, Cura)…</button>
             <hr>
-            <button data-action="sauver">Enregistrer le projet (.json) <small>Ctrl+S</small></button>
-            <button data-action="ouvrir">Ouvrir un projet…</button>
+            <button data-action="sauver">Enregistrer <small>Ctrl+S</small></button>
+            <button data-action="sauversous">Enregistrer sous… <small>Ctrl+Maj+S</small></button>
+            <button data-action="ouvrir">Ouvrir un projet… <small>Ctrl+O</small></button>
             <button data-action="nouveau">Nouveau projet</button>
           </div>
         </details>
@@ -98,7 +101,7 @@
       </div>
       <div id="resume" class="resume"></div>
       <div class="vcb" id="vcb" hidden>Déplacer <span class="axe" id="vcb-axe" style="background:#c0392b">X</span><input id="vcb-val" placeholder="distance mm"><span class="note">Entrée : déplacer · ← → ↑ : axe · Ctrl+Entrée : copier</span></div>
-      <div id="aide" class="aide">Clic : le meuble · Double-clic : le panneau seul · Fenêtre vers la droite : dedans, vers la gauche : touché · Molette : zoom · Clic droit : panoramique</div>
+      <div id="aide" class="aide">Clic : le meuble ou le tracé · Double-clic : ses cotes · Ctrl+Z : étape d’avant · Fenêtre vers la droite : dedans, vers la gauche : touché · Molette : zoom · Clic droit : panoramique</div>
     </section>
 
     <section class="vue vue-plans" id="vue-plans" hidden>
