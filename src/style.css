@@ -332,3 +332,13 @@ table.edit td { vertical-align: middle; }
 /* ---------- Fichier du projet dans la barre */
 .nom-fichier { font-size: 12px; color: var(--texte-2); margin: 0 10px 0 2px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
 .nom-fichier.modifie { color: #b5652d; }
+/* Calques des meubles et matériaux (panneau 3D) */
+.rendu3d { margin: 4px 0 8px; }
+.rendu3d .segment button { font-size: 11px; padding: 3px 6px; }
+.calques-meubles .cq.meuble { cursor: pointer; font-size: 12px; }
+.calques-meubles .cq.meuble.choisi { background: #fbf1e7; }
+.calques-meubles .cq.meuble .nom-m { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 4px; }
+.liste-mats .cq .nom { border: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.liste-mats .nouveau-mat { display: flex; gap: 4px; align-items: center; margin-top: 6px; }
+.liste-mats .nouveau-mat input[type=text] { flex: 1; min-width: 0; font-size: 12px; padding: 3px 6px; }
+.liste-mats .nouveau-mat input[type=color] { width: 26px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }

@@ -9,7 +9,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { materiauPanneau, uvSensDuFil, MAT_INOX, MAT_NICKEL, MAT_PLASTIQUE } from './materiaux3d.js';
+import { materiauPanneau, materiauUni, uvSensDuFil, MAT_INOX, MAT_NICKEL, MAT_PLASTIQUE } from './materiaux3d.js';
 import { couleurApercu } from '../data/materiaux.js';
 
 const MAT_ARETE = new THREE.LineBasicMaterial({ color: 0x2a2826 });
@@ -69,12 +69,13 @@ function texteMesh(coins, texte, couleur) {
   m.renderOrder = 6;
   return m;
 }
-function matOmbre(id) {
-  if (!cacheOmbre[id]) {
-    cacheOmbre[id] = new THREE.MeshStandardMaterial({ color: couleurApercu(id), roughness: 0.85, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-    cacheOmbre[id].userData.partage = true;
+function matOmbre(id, couleur) {
+  const c = couleur || couleurApercu(id), k = id + c; // la couleur d'un matériau peut changer : on la met dans la clé
+  if (!cacheOmbre[k]) {
+    cacheOmbre[k] = new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    cacheOmbre[k].userData.partage = true;
   }
-  return cacheOmbre[id];
+  return cacheOmbre[k];
 }
 
 const MM = 0.001;
@@ -407,11 +408,12 @@ export class Visionneuse {
           geo = new RoundedBoxGeometry(pan.taille[0], pan.taille[1], pan.taille[2], pan.rayon ? 5 : 2, pan.rayon ?? Math.min(1.2, pan.ep / 8));
           uvSensDuFil(geo, pan.axeFil, (graine++ * 137) % 600);
         }
-        const matR = materiauPanneau(pan.materiau);
+        const coulCalque = this.couleurModule?.(m);
+        const matR = coulCalque ? materiauUni(coulCalque) : materiauPanneau(pan.materiau);
         const mesh = new THREE.Mesh(geo, matR);
         if (pan.rotY) mesh.rotation.y = pan.rotY;
         if (pan.rotX) mesh.rotation.x = pan.rotX;
-        mesh.userData = { moduleId: m.id, pieceId: pan.id, categorie: pan.categorie, materiau: pan.materiau, base: new THREE.Vector3(...pan.centre), eclate: new THREE.Vector3(...pan.eclate), matPropre: true, matRendu: matR };
+        mesh.userData = { moduleId: m.id, pieceId: pan.id, categorie: pan.categorie, materiau: pan.materiau, coulCalque, base: new THREE.Vector3(...pan.centre), eclate: new THREE.Vector3(...pan.eclate), matPropre: true, matRendu: matR };
         mesh.castShadow = mesh.receiveShadow = true;
         const bx = pan.forme ? geo : new THREE.BoxGeometry(...pan.taille);
         const aretes = new THREE.LineSegments(new THREE.EdgesGeometry(bx, 25), MAT_ARETE);
@@ -585,11 +587,12 @@ export class Visionneuse {
         const u = o.userData;
         o.visible = this.visibles[u.categorie] !== false
           && !this.modulesCaches.has(mid)
+          && !this.calquesCaches?.has(mid)
           && !(u.materiau && this.matsCaches.has(u.materiau))
           && !(u.pieceId && this.masques.has(mid + '/' + u.pieceId));
         // Mode d'affichage
         if (u.pieceId) {
-          o.material = mode === 'filaire' ? MAT_INVISIBLE : mode === 'ombre' ? matOmbre(u.materiau) : u.matRendu;
+          o.material = mode === 'filaire' ? MAT_INVISIBLE : mode === 'ombre' ? matOmbre(u.materiau, u.coulCalque) : u.matRendu;
           o.castShadow = o.receiveShadow = mode !== 'filaire';
           o.children.forEach((c) => (c.visible = mode !== 'rendu'));
         } else {
@@ -614,7 +617,8 @@ export class Visionneuse {
     const r = vue.div.getBoundingClientRect();
     const p = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(p, vue.camera);
-    const cibles = Object.values(this.mesh || {}).filter((m) => m.visible);
+    // un meuble d'un calque verrouillé se voit mais ne se sélectionne pas
+    const cibles = Object.values(this.mesh || {}).filter((m) => m.visible && !this.modulesVerrou?.has(m.userData.moduleId));
     return this.raycaster.intersectObjects(cibles, false)[0];
   }
 
@@ -812,6 +816,7 @@ export class Visionneuse {
     vue.camera.updateMatrixWorld();
     const res = [];
     for (const [id, g] of Object.entries(this.groupes || {})) {
+      if (this.modulesVerrou?.has(id)) continue;
       const contours = [];
       for (const m of Object.values(this.mesh || {})) {
         if (m.userData.moduleId !== id || !m.visible) continue;
@@ -877,7 +882,7 @@ export class Visionneuse {
         if (on) { m.material = mat.clone(); m.material.userData = { copie: true }; m.material.color.set(0xe8894a); }
         continue;
       }
-      if (mat.userData.copie && !on) { m.material = matOmbre(m.userData.materiau); continue; }
+      if (mat.userData.copie && !on) { m.material = matOmbre(m.userData.materiau, m.userData.coulCalque); continue; }
       if (!mat.userData.couleur) mat.userData.couleur = mat.color.clone();
       if (on) mat.color.set(0xe8894a); else mat.color.copy(mat.userData.couleur);
       if (mat.emissive) { mat.emissive.set(on ? 0xb5652d : 0x000000); mat.emissiveIntensity = on ? 0.25 : 0; }

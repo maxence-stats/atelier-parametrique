@@ -1,6 +1,10 @@
 // Matériaux 3D : textures bois procédurales (aucun fichier image requis), mélaminé, laque, métal.
 import * as THREE from 'three';
-import { MATERIAUX } from '../data/materiaux.js';
+import { MATERIAUX, couleurApercu } from '../data/materiaux.js';
+
+// Affichage 3D : 'texture' (rendu), 'uni' (chaque matériau dans sa couleur, sans texture), 'calque' (couleur du calque du meuble)
+export const RENDU = { couleurs: 'texture' };
+export function materiauUni(couleur) { return new THREE.MeshStandardMaterial({ color: couleur, roughness: 0.62 }); }
 
 const TAILLE = 1024;
 const cacheTextures = {};
@@ -64,6 +68,8 @@ function textureBois(essence) {
 
 export function materiauPanneau(id) {
   const m = MATERIAUX[id];
+  if (!m) return materiauUni('#cccccc');
+  if (m.aspect === 'uni' || RENDU.couleurs === 'uni') return materiauUni(couleurApercu(id));
   if (m.aspect === 'bois') {
     return new THREE.MeshPhysicalMaterial({
       map: textureBois(m.essence), roughness: m.vernis ? 0.45 : 0.58,

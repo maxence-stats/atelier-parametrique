@@ -1,4 +1,5 @@
 import { Visionneuse } from './render/visionneuse.js';
+import { RENDU } from './render/materiaux3d.js';
 import { SIGNATURE } from './plans/signature.js';
 import { controlerModule } from './model/controle.js';
 import { RESEAU_DEFAUT, SCHEMA_RESEAU } from './model/briques.js';
@@ -56,6 +57,26 @@ function preparerProjet() {
   projet.montage ||= { mode: 'pose', moduleId: null, etapes: [] };
   projet.camions = JSON.parse(JSON.stringify({ ...CAMIONS_DEFAUT, ...(projet.camions || {}) }));
   appliquerBibliotheque(projet.biblio);
+  projet.rendu3d ||= 'texture';
+  etatMeubles();
+}
+// Calques des meubles et extrusions : même arborescence que les esquisses (couleur, caché, verrouillé, calque actif)
+function etatMeubles() {
+  const K = (projet.calquesMeubles ||= []);
+  if (!K.length) K.push({ id: 'K0', nom: 'Calque 0', couleur: COULEURS_CALQUES[0], visible: true, verrou: false, parent: null });
+  if (!K.some((k) => k.id === projet.calqueMeublesActif)) projet.calqueMeublesActif = K[0].id;
+  for (const m of projet.modules || []) if (!m.calque || !K.some((k) => k.id === m.calque)) m.calque = projet.calqueMeublesActif;
+  return { calques: K, calqueActif: projet.calqueMeublesActif, entites: projet.modules };
+}
+function majCalquesMeubles() {
+  const E = etatMeubles();
+  RENDU.couleurs = projet.rendu3d || 'texture';
+  vue.calquesCaches = new Set(); vue.modulesVerrou = new Set();
+  for (const x of plat?.modules?.map((y) => y.module) || projet.modules) {
+    if (!Calques.visible(E, x)) vue.calquesCaches.add(x.id);
+    if (Calques.verrouille(E, x)) vue.modulesVerrou.add(x.id);
+  }
+  vue.couleurModule = projet.rendu3d === 'calque' ? (x) => Calques.couleur(E, x) : null;
 }
 preparerProjet();
 const matsChoisissables = () => Object.entries(MATERIAUX).filter(([, v]) => !v.feuille);
@@ -205,6 +226,7 @@ function recalculer(inspecteur = true) {
   plat.lignesFiche = lignes;
   quinc = nomenclatureQuinc(plat.quinc);
   boite = boiteTotale();
+  majCalquesMeubles();
   vue.construire(plat, boite);
   majEsquisse3D();
   if (vue.ambiance !== 'studio') vue.setAmbiance(vue.ambiance, boite);
@@ -536,8 +558,12 @@ function afficherInspecteur() {
   if (sel.multi) {
     const c = document.createElement('div');
     c.className = 'carte';
-    c.innerHTML = `<div class="carte-titre"><b>${sel.multi.length} meubles sélectionnés</b></div><div class="ligne-btn"><button class="btn-mini" data-a="dup">⧉ Dupliquer</button><button class="btn-mini danger" data-a="del">✕ Supprimer</button></div>
+    c.innerHTML = `<div class="carte-titre"><b>${sel.multi.length} meubles sélectionnés</b></div>
+      <div class="champ"><label>Calque</label><select id="mm-cal">${etatMeubles().calques.map((k) => `<option value="${k.id}">${ech(k.nom)}</option>`).join('')}</select></div><div class="ligne-btn"><button class="btn-mini" data-a="dup">⧉ Dupliquer</button><button class="btn-mini danger" data-a="del">✕ Supprimer</button></div>
       <div class="note" style="margin-top:8px">✥ Déplacer et les distances tapées au clavier s’appliquent à toute la sélection.</div>`;
+    const mc = c.querySelector('#mm-cal'), l0 = meublesChoisis();
+    if (l0.every((x) => x.calque === l0[0]?.calque)) mc.value = l0[0]?.calque; else mc.selectedIndex = -1;
+    mc.onchange = () => { meublesChoisis().forEach((x) => (x.calque = mc.value)); recalculer(true); };
     c.querySelector('[data-a=dup]').onclick = dupliquerSel;
     c.querySelector('[data-a=del]').onclick = supprimerSel;
     box.appendChild(c);
@@ -554,36 +580,158 @@ function carteCalques() {
   const c = document.createElement('div');
   c.className = 'carte';
   const oeil = (cache) => (cache ? '◌' : '●');
-  let h = `<div class="carte-titre"><h2 style="margin:0">Calques</h2><div class="segment" id="cq-onglets"><button data-t="meubles" class="${(sel.calques || 'meubles') === 'meubles' ? 'actif' : ''}">Meubles</button><button data-t="materiaux" class="${sel.calques === 'materiaux' ? 'actif' : ''}">Matériaux</button><button data-t="esquisses" class="${sel.calques === 'esquisses' ? 'actif' : ''}">Esquisses</button></div></div>`;
-  if (sel.calques === 'esquisses') {
-    c.innerHTML = h;
+  const t = sel.calques || 'meubles';
+  let h = `<div class="carte-titre"><h2 style="margin:0">Calques</h2><div class="segment" id="cq-onglets"><button data-t="meubles" class="${t === 'meubles' ? 'actif' : ''}">Meubles</button><button data-t="materiaux" class="${t === 'materiaux' ? 'actif' : ''}">Matériaux</button><button data-t="esquisses" class="${t === 'esquisses' ? 'actif' : ''}">Esquisses</button></div></div>
+    <div class="champ rendu3d"><label>Couleurs en 3D</label><div class="segment" id="rendu3d">${[['texture', 'Textures'], ['uni', 'Unies'], ['calque', 'Par calque']].map(([v, l]) => `<button data-r="${v}" class="${projet.rendu3d === v ? 'actif' : ''}">${l}</button>`).join('')}</div></div>`;
+  const brancher = () => {
     c.querySelectorAll('#cq-onglets button').forEach((b) => (b.onclick = () => { sel.calques = b.dataset.t; afficherInspecteur(); }));
+    c.querySelectorAll('#rendu3d button').forEach((b) => (b.onclick = () => { projet.rendu3d = b.dataset.r; recalculer(true); }));
+  };
+  if (t === 'esquisses') {
+    c.innerHTML = h;
+    brancher();
     const ce = carteCalquesEsquisse();
     ce.className = 'calques-esq'; ce.querySelector('h2')?.remove();
     c.appendChild(ce);
     return c;
   }
-  if ((sel.calques || 'meubles') === 'meubles') {
-    h += projet.modules.map((x) => `<div class="calque ${vue.modulesCaches.has(x.id) ? 'cache' : ''} ${x.id === sel.moduleId ? 'mod actif' : ''}" data-mod="${x.id}" style="cursor:pointer">
-      <button class="oeil" data-oeil-mod="${x.id}" title="Afficher / cacher">${oeil(vue.modulesCaches.has(x.id))}</button>
-      <span class="pastille" style="font-family:var(--mono);font-size:11px;background:var(--texte);color:#fff;border-radius:4px;padding:1px 5px">${x.id}</span>${nomTypo(x)}
-      <span class="fin"><small>${x.params.largeur}×${x.params.hauteur}</small></span></div>`).join('') || '<div class="note">Projet vide : menu « Ajouter ».</div>';
+  if (t === 'meubles') {
+    c.innerHTML = h;
+    brancher();
+    c.appendChild(arbreCalquesMeubles());
   } else {
-    const parMat = {};
-    for (const l of lignes) parMat[l.materiauId] = (parMat[l.materiauId] || 0) + l.qte;
-    h += Object.entries(parMat).map(([k, n]) => `<div class="calque ${vue.matsCaches.has(k) ? 'cache' : ''}">
-      <button class="oeil" data-oeil-mat="${k}">${oeil(vue.matsCaches.has(k))}</button>
-      <span class="pastille-mat" style="background:${couleurApercu(k)}"></span>${MATERIAUX[k].nom}
-      <span class="fin"><small>${n} p.</small><button class="btn-mini" data-fiche-mat="${k}" title="Fiche de débit de ce matériau (Excel)">⤓</button></span></div>`).join('');
+    c.innerHTML = h;
+    brancher();
+    c.appendChild(listeMateriaux3d());
   }
-  if (vue.masques.size) h += `<div class="ligne-btn"><button class="btn-mini" data-a="reafficher">Réafficher les ${vue.masques.size} pièce(s) masquée(s)</button></div>`;
-  c.innerHTML = h;
-  c.querySelectorAll('#cq-onglets button').forEach((b) => (b.onclick = () => { sel.calques = b.dataset.t; afficherInspecteur(); }));
-  c.querySelectorAll('[data-mod]').forEach((d) => (d.onclick = (e) => { if (!e.target.closest('.oeil')) choisir({ moduleId: d.dataset.mod, pieceId: null }); }));
+  if (vue.masques.size) {
+    const d = document.createElement('div');
+    d.className = 'ligne-btn';
+    d.innerHTML = `<button class="btn-mini">Réafficher les ${vue.masques.size} pièce(s) masquée(s)</button>`;
+    d.firstChild.onclick = () => { vue.masques.clear(); vue.appliquer(); afficherInspecteur(); };
+    c.appendChild(d);
+  }
+  return c;
+}
+// meubles choisis : sélection multiple ou meuble seul
+const meublesChoisis = () => (sel.multi || [sel.moduleId]).map((id) => projet.modules.find((m) => m.id === id)).filter(Boolean);
+function arbreCalquesMeubles() {
+  const E = etatMeubles(), K = E.calques, c = document.createElement('div');
+  c.className = 'calques-esq calques-meubles';
+  const oeil = (cache) => (cache ? '◌' : '●');
+  const n = (id) => projet.modules.filter((m) => m.calque === id).length;
+  const ligneMeuble = (x, prof) => `<div class="cq meuble ${vue.modulesCaches.has(x.id) ? 'cache' : ''} ${(sel.multi || [sel.moduleId]).includes(x.id) ? 'choisi' : ''}" data-mod="${x.id}" style="padding-left:${22 + prof * 14}px">
+      <button class="oeil" data-oeil-mod="${x.id}" title="Afficher / cacher ce meuble">${oeil(vue.modulesCaches.has(x.id))}</button>
+      <span class="pastille" style="font-family:var(--mono);font-size:10.5px;background:var(--texte);color:#fff;border-radius:4px;padding:0 4px">${x.id}</span><span class="nom-m">${nomTypo(x)}</span>
+      <small>${x.params.largeur ?? x.params.L ?? ''}×${x.params.hauteur ?? x.params.H ?? ''}</small></div>`;
+  const ligne = (k, prof) => `<div class="cq ${k.id === projet.calqueMeublesActif ? 'actif' : ''} ${k.visible === false ? 'cache' : ''}" data-c="${k.id}" style="padding-left:${4 + prof * 14}px">
+      <input type="radio" name="cqm-actif" data-a ${k.id === projet.calqueMeublesActif ? 'checked' : ''} title="Calque actif : les nouveaux meubles et extrusions y vont">
+      <button class="oeil" data-v title="Afficher / cacher le calque">${oeil(k.visible === false)}</button>
+      <button class="oeil" data-l title="${k.verrou ? 'Verrouillé : visible mais pas sélectionnable' : 'Verrouiller'}">${k.verrou ? '🔒' : '🔓'}</button>
+      <input type="color" data-col value="${k.couleur}" title="Couleur du calque (affichage « Couleur des calques »)">
+      <input type="text" class="nom" data-nom value="${ech(k.nom)}" title="Nom du calque (clique pour renommer)">
+      <small>${n(k.id)}</small>
+      <button class="btn-mini" data-m title="Mettre les meubles sélectionnés dans ce calque">⇣</button>
+      <button class="btn-mini" data-s title="Ajouter un sous-calque">＋</button>
+      <button class="btn-mini danger" data-x title="Supprimer le calque (ses meubles vont dans le calque parent)">✕</button></div>`;
+  const arbre = (parent, prof) => K.filter((k) => (k.parent || null) === parent).map((k) => ligne(k, prof) + projet.modules.filter((m) => m.calque === k.id).map((m) => ligneMeuble(m, prof)).join('') + arbre(k.id, prof + 1)).join('');
+  c.innerHTML = `<div class="ligne-btn" style="margin:0 0 4px"><button class="btn-mini" data-nouveau>＋ Calque</button></div>${projet.modules.length || K.length > 1 ? arbre(null, 0) : ''}
+    ${projet.modules.length ? '' : '<div class="note">Projet vide : menu « Ajouter », ou extrude une esquisse.</div>'}
+    <div class="note">● actif : les nouveaux meubles et extrusions y vont · ⇣ y met la sélection (${meublesChoisis().length}) · 🔒 visible mais pas cliquable.</div>`;
+  const apres = () => recalculer(true);
+  const nouveau = (parent) => {
+    const num = Math.max(0, ...K.map((k) => +String(k.id).slice(1) || 0)) + 1;
+    K.push({ id: 'K' + num, nom: parent ? `${K.find((k) => k.id === parent).nom} · ${num}` : `Calque ${num}`, couleur: COULEURS_CALQUES[num % COULEURS_CALQUES.length], visible: true, verrou: false, parent: parent || null });
+    projet.calqueMeublesActif = 'K' + num;
+    apres();
+  };
+  c.querySelector('[data-nouveau]').onclick = () => nouveau(null);
+  c.querySelectorAll('[data-mod]').forEach((d) => (d.onclick = (e) => {
+    if (e.target.closest('.oeil')) return;
+    const id = d.dataset.mod;
+    if (e.ctrlKey || e.shiftKey || e.metaKey) { const l = new Set(sel.multi || [sel.moduleId].filter(Boolean)); l.has(id) ? l.delete(id) : l.add(id); const ids = [...l]; sel = { ...sel, moduleId: ids[0] || null, pieceId: null, multi: ids.length > 1 ? ids : undefined }; vue.selectionner(sel); afficherInspecteur(); }
+    else choisir({ moduleId: id, pieceId: null });
+  }));
   c.querySelectorAll('[data-oeil-mod]').forEach((b) => (b.onclick = () => { basculer(vue.modulesCaches, b.dataset.oeilMod); }));
+  c.querySelectorAll('[data-c]').forEach((row) => {
+    const k = K.find((x) => x.id === row.dataset.c);
+    row.querySelector('[data-a]').onchange = () => { projet.calqueMeublesActif = k.id; apres(); };
+    row.querySelector('[data-v]').onclick = () => { k.visible = k.visible === false; apres(); };
+    row.querySelector('[data-l]').onclick = () => { k.verrou = !k.verrou; apres(); };
+    row.querySelector('[data-col]').onchange = (ev) => { k.couleur = ev.target.value; apres(); };
+    row.querySelector('[data-nom]').onchange = (ev) => { k.nom = ev.target.value.trim() || k.nom; apres(); };
+    row.querySelector('[data-nom]').onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') ev.target.blur(); };
+    row.querySelector('[data-m]').onclick = () => { const l = meublesChoisis(); if (!l.length) return aide('Sélectionne d’abord des meubles (clic, Ctrl+clic ou fenêtre), puis ⇣ sur le calque.'); l.forEach((m) => (m.calque = k.id)); apres(); };
+    row.querySelector('[data-s]').onclick = () => nouveau(k.id);
+    row.querySelector('[data-x]').onclick = () => {
+      if (K.length < 2) return aide('Il faut garder au moins un calque.');
+      const dest = k.parent || K.find((x) => x.id !== k.id && x.parent !== k.id)?.id || K.find((x) => x.id !== k.id).id;
+      projet.modules.forEach((m) => { if (m.calque === k.id) m.calque = dest; });
+      K.forEach((x) => { if (x.parent === k.id) x.parent = k.parent || null; });
+      projet.calquesMeubles = K.filter((x) => x !== k);
+      if (projet.calqueMeublesActif === k.id) projet.calqueMeublesActif = dest;
+      apres();
+    };
+  });
+  return c;
+}
+// Matériaux : ceux du projet en premier, couleur modifiable, création d'un matériau couleur unie, application à la sélection
+function appliquerMateriau(k) {
+  const m = moduleSel();
+  if (m && sel.pieceId) { (m.surcharges[sel.pieceId] ||= {}).materiau = k; return recalculer(true); }
+  const l = meublesChoisis();
+  if (!l.length) return aide('Sélectionne d’abord un meuble ou une pièce, puis « Appliquer ».');
+  for (const x of l) {
+    if ('materiau' in x.params) x.params.materiau = k;
+    else { if ('matCorps' in x.params) x.params.matCorps = k; if ('matFacade' in x.params) x.params.matFacade = k; }
+  }
+  recalculer(true);
+}
+function creerMateriau(nom, couleur, aspect = 'uni', o = {}) {
+  const id = 'perso-' + (nom.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'mat') + '-' + Date.now().toString(36);
+  projet.biblio[id] = { famille: o.famille || 'Mes matériaux', nom, densite: o.densite || 650, aspect, couleur, format: o.format || [2800, 2070], fil: !!o.fil, perso: true };
+  appliquerBibliotheque(projet.biblio);
+  return id;
+}
+function changerCouleurMateriau(k, couleur) {
+  const b = (projet.biblio[k] ||= {});
+  b.couleur = couleur;
+  // un matériau texturé (bois) devient une couleur unie dès qu'on lui donne une couleur
+  if (MATERIAUX[k].aspect === 'bois') b.aspect = 'uni';
+  appliquerBibliotheque(projet.biblio);
+}
+function listeMateriaux3d() {
+  const c = document.createElement('div');
+  c.className = 'calques-esq liste-mats';
+  const parMat = {};
+  for (const l of lignes) parMat[l.materiauId] = (parMat[l.materiauId] || 0) + l.qte;
+  const perso = Object.keys(MATERIAUX).filter((k) => MATERIAUX[k].perso && !parMat[k]);
+  const ligne = (k, n) => `<div class="cq ${vue.matsCaches.has(k) ? 'cache' : ''}" data-mk="${k}">
+      ${n ? `<button class="oeil" data-oeil-mat="${k}" title="Afficher / cacher">${vue.matsCaches.has(k) ? '◌' : '●'}</button>` : '<span class="oeil"></span>'}
+      <input type="color" data-coul value="${couleurApercu(k)}" title="Couleur du matériau">
+      <span class="nom">${ech(MATERIAUX[k].nom)}${MATERIAUX[k].aspect === 'bois' ? ' <small>texture</small>' : ''}</span>
+      <small>${n ? n + ' p.' : ''}</small>
+      <button class="btn-mini" data-app title="Appliquer à la pièce ou aux meubles sélectionnés">Appliquer</button>
+      ${n ? `<button class="btn-mini" data-fiche-mat="${k}" title="Fiche de débit de ce matériau (Excel)">⤓</button>` : ''}</div>`;
+  c.innerHTML = Object.entries(parMat).map(([k, n]) => ligne(k, n)).join('') + perso.map((k) => ligne(k, 0)).join('')
+    + `<div class="nouveau-mat"><input type="text" id="nm3-nom" placeholder="Nouveau matériau (ex. Laqué jaune)"><input type="color" id="nm3-coul" value="#e3b23c" title="Couleur"><button class="btn-mini" id="nm3-ok">＋ Créer</button></div>
+    <div class="note">Couleur unie, sans texture. Le pot de couleur change la couleur partout (3D, plans, fiche). « Appliquer » met le matériau sur la pièce ou les meubles sélectionnés. Masse volumique et format : onglet Matériaux.</div>`;
+  c.querySelectorAll('[data-mk]').forEach((row) => {
+    const k = row.dataset.mk;
+    row.querySelector('[data-coul]').onchange = (ev) => { changerCouleurMateriau(k, ev.target.value); recalculer(true); };
+    row.querySelector('[data-app]').onclick = () => appliquerMateriau(k);
+  });
   c.querySelectorAll('[data-oeil-mat]').forEach((b) => (b.onclick = () => { basculer(vue.matsCaches, b.dataset.oeilMat); }));
   c.querySelectorAll('[data-fiche-mat]').forEach((b) => (b.onclick = () => exporterFiche({ materiau: b.dataset.ficheMat })));
-  c.querySelector('[data-a=reafficher]')?.addEventListener('click', () => { vue.masques.clear(); vue.appliquer(); afficherInspecteur(); });
+  const ok = () => {
+    const nom = c.querySelector('#nm3-nom').value.trim();
+    if (!nom) { c.querySelector('#nm3-nom').focus(); return aide('Donne un nom au nouveau matériau.'); }
+    const k = creerMateriau(nom, c.querySelector('#nm3-coul').value);
+    if (meublesChoisis().length) appliquerMateriau(k); else recalculer(true);
+    aide(`Matériau « ${nom} » créé${meublesChoisis().length ? ' et appliqué à la sélection' : ''}.`);
+  };
+  c.querySelector('#nm3-ok').onclick = ok;
+  c.querySelector('#nm3-nom').onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') ok(); };
   return c;
 }
 function basculer(ens, k) { if (ens.has(k)) ens.delete(k); else ens.add(k); vue.appliquer(); afficherInspecteur(); }
@@ -593,6 +741,7 @@ function carteModule(m) {
   cm.className = 'carte';
   const autres = projet.modules.filter((x) => x.id !== m.id);
   cm.innerHTML = `<div class="carte-titre"><b>${m.id} · ${nomTypo(m)}</b></div>
+    <div class="champ"><label>Calque</label><select id="mod-cal">${etatMeubles().calques.map((k) => `<option value="${k.id}" ${m.calque === k.id ? 'selected' : ''}>${ech(k.nom)}</option>`).join('')}</select></div>
     ${m.source ? `<div class="note" style="margin-bottom:6px">${m.sourceAbsente ? 'Sa courbe a été supprimée : la forme est figée.' : 'Construit sur une courbe de l’onglet Dessin : sa forme se change là-bas.'}</div>` : ''}
     <div class="ligne-btn">
       <button class="btn-mini" data-a="dup">⧉ Dupliquer à côté</button>
@@ -611,6 +760,7 @@ function carteModule(m) {
     choisir({ moduleId: projet.modules[0]?.id || null, pieceId: null });
   };
   cm.querySelectorAll('[data-pos]').forEach((inp) => (inp.onchange = () => { m.position[+inp.dataset.pos] = parseFloat(inp.value) || 0; recalculer(false); }));
+  cm.querySelector('#mod-cal').onchange = (e) => { m.calque = e.target.value; recalculer(true); };
   cm.querySelector('#rot-mod').onchange = (e) => { m.rotation = ((parseFloat(e.target.value) || 0) % 360 + 360) % 360; recalculer(false); };
 
   (m.typo === 'libre' ? SCHEMA_LIBRE : SCHEMAS[m.typo] || SCHEMA).forEach((g, gi) => {
@@ -1295,7 +1445,7 @@ let imagePlan = null, imagePerso = false, feuilleCourante = null;
 const imagesModules = new Map();
 function imagePour(portee) {
   if (portee === 'projet' && imagePerso) return { url: imagePlan, ratio: 14 / 9 };
-  const cle = portee + JSON.stringify(portee === 'projet' ? projet.modules : projet.modules.find((m) => m.id === portee)) + [...vue.masques] + [...vue.modulesCaches] + [...vue.matsCaches] + vue.mode + vue.eclate;
+  const cle = portee + JSON.stringify(portee === 'projet' ? projet.modules : projet.modules.find((m) => m.id === portee)) + [...vue.masques] + [...vue.modulesCaches] + [...(vue.calquesCaches || [])] + [...vue.matsCaches] + projet.rendu3d + vue.mode + vue.eclate;
   if (!imagesModules.has(cle)) { if (imagesModules.size > 40) imagesModules.clear(); imagesModules.set(cle, vue.captureCadree(portee === 'projet' ? null : [portee])); }
   return imagesModules.get(cle);
 }
@@ -2388,24 +2538,28 @@ function afficherStandards() {
 }
 
 // ---------- Bibliothèque de matériaux (onglet)
+const ASPECTS = [['uni', 'Couleur unie'], ['melamine', 'Mélaminé'], ['laque', 'Laqué brillant'], ['tissu', 'Tissu'], ['bois', 'Texture bois']];
 function afficherMateriaux() {
   const lignesMat = Object.entries(MATERIAUX);
   $('#materiaux-page').innerHTML = `
     <div class="fiche-entete"><div><div class="note">Les valeurs sont enregistrées avec le projet et servent au poids, à la fiche de débit et au calepinage.</div><h1>Bibliothèque de matériaux</h1></div>
       <div class="fiche-filtres"><button class="btn" id="mat-reset">Revenir aux valeurs par défaut</button></div></div>
     <div class="groupe-mat"><h3><span>Matériaux</span><small>${lignesMat.length}</small></h3>
-    <table class="fiche edit"><thead><tr><th></th><th>Nom</th><th>Famille</th><th class="n">Masse vol. kg/m³</th><th class="n">Format brut L × l (mm)</th><th>Fil</th><th>Double calepinage</th></tr></thead><tbody>
-    ${lignesMat.map(([k, m]) => `<tr><td><span class="pastille-mat" style="display:inline-block;width:16px;height:16px;border-radius:3px;background:${couleurApercu(k)};box-shadow:0 0 0 1px var(--ligne)"></span></td>
-      <td>${m.nom}${projet.biblio[k] ? ' <span class="badge">modifié</span>' : ''}</td><td>${m.famille}</td>
+    <table class="fiche edit"><thead><tr><th>Couleur</th><th>Aspect 3D</th><th>Nom</th><th>Famille</th><th class="n">Masse vol. kg/m³</th><th class="n">Format brut L × l (mm)</th><th>Fil</th><th>Double calepinage</th><th></th></tr></thead><tbody>
+    ${lignesMat.map(([k, m]) => `<tr><td><input type="color" data-k="${k}" data-champ="couleur" value="${couleurApercu(k)}" title="Couleur du matériau" style="width:34px;height:22px;padding:0;border:0;background:none;cursor:pointer"></td>
+      <td><select data-k="${k}" data-champ="aspect">${ASPECTS.filter(([a]) => a !== 'bois' || m.essence || m.aspect === 'bois').map(([a, l]) => `<option value="${a}" ${(m.aspect || 'melamine') === a ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+      <td>${m.perso ? `<input type="text" data-k="${k}" data-champ="nom" value="${ech(m.nom)}" style="min-width:150px">` : m.nom}${projet.biblio[k] && !m.perso ? ' <span class="badge">modifié</span>' : ''}</td><td>${m.famille}</td>
       <td class="n"><input type="number" data-k="${k}" data-champ="densite" value="${m.densite}" step="10"></td>
       <td class="n"><input type="number" data-k="${k}" data-champ="f0" value="${m.format[0]}" step="10"> × <input type="number" data-k="${k}" data-champ="f1" value="${m.format[1]}" step="10"></td>
       <td><input type="checkbox" data-k="${k}" data-champ="fil" ${m.fil ? 'checked' : ''}></td>
-      <td class="us">${m.parement ? `+ ${m.parement.faces} feuille(s) ${MATERIAUX[m.parement.feuille]?.nom || ''}` : m.feuille ? 'feuille de parement' : ''}</td></tr>`).join('')}
+      <td class="us">${m.parement ? `+ ${m.parement.faces} feuille(s) ${MATERIAUX[m.parement.feuille]?.nom || ''}` : m.feuille ? 'feuille de parement' : ''}</td>
+      <td>${m.perso ? `<button class="btn-mini danger" data-suppr-mat="${k}" title="Supprimer ce matériau">✕</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div>
     <div class="groupe-mat"><h3><span>Ajouter un matériau</span></h3>
       <div class="ajout-mat">
         <div><label>Nom</label><input type="text" id="nm-nom" placeholder="ex. Mélaminé lin"></div>
-        <div><label>Famille</label><select id="nm-fam">${[...new Set(Object.values(MATERIAUX).map((m) => m.famille))].map((f) => `<option>${f}</option>`).join('')}</select></div>
+        <div><label>Famille</label><select id="nm-fam">${[...new Set(['Mes matériaux', ...Object.values(MATERIAUX).map((m) => m.famille)])].map((f) => `<option>${f}</option>`).join('')}</select></div>
+        <div><label>Aspect 3D</label><select id="nm-asp">${ASPECTS.filter(([a]) => a !== 'bois').map(([a, l]) => `<option value="${a}">${l}</option>`).join('')}</select></div>
         <div><label>Couleur</label><input type="color" id="nm-coul" value="#d9d2c5" style="width:100%;height:32px"></div>
         <div><label>kg/m³</label><input type="number" id="nm-dens" value="650"></div>
         <div><label>Format L</label><input type="number" id="nm-L" value="2800"></div>
@@ -2416,12 +2570,15 @@ function afficherMateriaux() {
     <div class="note" style="margin-bottom:16px">Valeurs par défaut indicatives, à confirmer avec la fiche technique de ton fournisseur. Sources : voir docs/materiaux.md.</div>
     ${sectionQuincaillerie()}`;
   brancherQuincaillerie();
-  document.querySelectorAll('[data-k]').forEach((i) => (i.onchange = () => {
+  document.querySelectorAll('#materiaux-page [data-k]').forEach((i) => (i.onchange = () => {
     const k = i.dataset.k, c = i.dataset.champ, m = MATERIAUX[k];
     const b = (projet.biblio[k] ||= {});
     if (c === 'densite') b.densite = parseFloat(i.value) || m.densite;
     if (c === 'f0' || c === 'f1') { b.format = [...(b.format || m.format)]; b.format[c === 'f0' ? 0 : 1] = parseFloat(i.value) || m.format[c === 'f0' ? 0 : 1]; }
     if (c === 'fil') b.fil = i.checked;
+    if (c === 'nom') b.nom = i.value.trim() || m.nom;
+    if (c === 'aspect') { b.aspect = i.value; if (i.value === 'bois' && !m.essence) b.essence = 'chene'; }
+    if (c === 'couleur') { changerCouleurMateriau(k, i.value); return recalculer(true); }
     appliquerBibliotheque(projet.biblio);
     recalculer(true);
   }));
@@ -2432,12 +2589,15 @@ function afficherMateriaux() {
   $('#nm-ajout').onclick = () => {
     const nom = $('#nm-nom').value.trim();
     if (!nom) return alert('Donne un nom au matériau.');
-    const id = 'perso-' + nom.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + Date.now().toString(36);
-    projet.biblio[id] = { famille: $('#nm-fam').value, nom, densite: parseFloat($('#nm-dens').value) || 650, aspect: 'melamine', couleur: $('#nm-coul').value,
-      format: [parseFloat($('#nm-L').value) || 2800, parseFloat($('#nm-l').value) || 2070], fil: $('#nm-fil').checked, perso: true };
-    appliquerBibliotheque(projet.biblio);
+    creerMateriau(nom, $('#nm-coul').value, $('#nm-asp').value, { famille: $('#nm-fam').value, densite: parseFloat($('#nm-dens').value) || 650,
+      format: [parseFloat($('#nm-L').value) || 2800, parseFloat($('#nm-l').value) || 2070], fil: $('#nm-fil').checked });
     recalculer(true);
   };
+  document.querySelectorAll('[data-suppr-mat]').forEach((b) => (b.onclick = () => {
+    const k = b.dataset.supprMat, utilise = lignes.some((l) => l.materiauId === k);
+    if (utilise) return alert('Ce matériau est utilisé par des pièces du projet : change-leur de matériau avant de le supprimer.');
+    delete projet.biblio[k]; appliquerBibliotheque(projet.biblio); recalculer(true);
+  }));
 }
 
 function changerOnglet(o) {
