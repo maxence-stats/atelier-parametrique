@@ -120,7 +120,7 @@ function finirOutil3d(msg) {
 function panneauOutil3d(nom, etape, corps = '') {
   const p = $('#outil3d');
   p.hidden = false;
-  p.innerHTML = `<div class="tete">${nom}<button class="btn-mini" id="o3-x" title="Échap">✕ Annuler</button></div><div class="etape">${etape}</div>${corps}`;
+  p.innerHTML = `<div class="tete">${nom}<button class="btn-mini" id="o3-x" title="Échap">✕ Annuler</button></div><div class="o3-etape">${etape}</div>${corps}`;
   p.querySelector('#o3-x').onclick = () => finirOutil3d('Outil annulé.');
   return p;
 }

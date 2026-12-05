@@ -311,8 +311,8 @@ table.edit td { vertical-align: middle; }
 .outil3d { position: absolute; top: 54px; left: 50%; transform: translateX(-50%); z-index: 7; min-width: 340px; max-width: 520px; background: var(--surface); border: 2px solid #2f6fb3; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 10px 12px; }
 .outil3d .tete { display: flex; align-items: center; gap: 8px; font-weight: 600; color: #2f6fb3; }
 .outil3d .tete button { margin-left: auto; }
-.outil3d .etape { font-size: 13px; margin: 6px 0 2px; }
-.outil3d .etape b { color: #2f6fb3; }
+.outil3d .o3-etape { font-size: 13px; margin: 6px 0 2px; line-height: 1.45; }
+.outil3d .o3-etape b { color: #2f6fb3; }
 .outil3d .champ { margin: 6px 0; }
 .outil3d .ligne-btn { margin-top: 8px; }
 </style>
@@ -6277,7 +6277,7 @@ function finirOutil3d(msg) {
 function panneauOutil3d(nom, etape, corps = '') {
   const p = $('#outil3d');
   p.hidden = false;
-  p.innerHTML = `<div class="tete">${nom}<button class="btn-mini" id="o3-x" title="Échap">✕ Annuler</button></div><div class="etape">${etape}</div>${corps}`;
+  p.innerHTML = `<div class="tete">${nom}<button class="btn-mini" id="o3-x" title="Échap">✕ Annuler</button></div><div class="o3-etape">${etape}</div>${corps}`;
   p.querySelector('#o3-x').onclick = () => finirOutil3d('Outil annulé.');
   return p;
 }
