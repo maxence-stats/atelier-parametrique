@@ -1,4 +1,4 @@
-// Éditeur de dessin précis (onglet Dessin), sur le modèle de Rhino :
+﻿// Éditeur de dessin précis (onglet Dessin), sur le modèle de Rhino :
 // commandes avec invite, points cliqués ou tapés (x,y · @dx,dy · @d<angle · distance · <angle), accrochages,
 // mode Ortho (F8 ou Maj), repères d'alignement, poignées d'édition, annuler.
 import * as G from './geometrie.js';
@@ -24,6 +24,7 @@ export const COMMANDES = {
   reseau: ['Réseau', 'RE'], reseaupolaire: ['Réseau polaire', 'RP'],
   decaler: ['Décaler', 'O'], conge: ['Congé', 'F'], chanfrein: ['Chanfrein', 'CH'], joindre: ['Joindre', 'J'], eclater: ['Éclater', 'X'], epaissir: ['Épaissir (panneau cintré)', 'EP'],
   echelle1d: ['Échelle sur un axe', 'E1'], pousser: ['Déplacer d’une distance', 'DD'],
+  selection: ['Pointeur (sélection)', 'SEL'],
   aligner: ['Aligner', 'AL'], extruder: ['Extruder en 3D', 'EX'], zoomsel: ['Zoom sur la sélection', 'ZS'],
   courbebool: ['Booléen de courbes', 'CB'], points: ['Points de contrôle', 'PO'], toutsel: ['Tout sélectionner', 'TS'], zoom: ['Zoom étendu', 'ZE'],
   union: ['Union', 'U'], difference: ['Différence', 'D'], intersection: ['Intersection', 'I'], supprimer: ['Supprimer', 'DEL'], annuler: ['Annuler', 'Z'],
@@ -40,6 +41,7 @@ export const NOMS = {
 
 // Barre d'outils regroupée (comme les panneaux de Fusion 360 / Rhino) et icônes
 export const BARRE = [
+  ['', ['selection']],
   ['Créer', ['ligne', 'rectangle', 'cercle', 'arc', 'arccentre', 'courbe', 'courbecp']],
   ['Modifier', ['deplacer', 'copier', 'rotation', 'miroir', 'echelle', 'echelle1d', 'aligner', 'points']],
   ['Répéter', ['reseau', 'reseaupolaire']],
@@ -72,6 +74,7 @@ export const ICONES = {
   eclater: I('<path d="M3 15 L8.5 9.5 M11.5 9.5 L17 15 M10 4 V7"/>'),
   epaissir: I('<path d="M3 14 C7 6 13 6 17 14"/><path d="M3 17 C7 9 13 9 17 17"/><path d="M3 14 V17 M17 14 V17"/>'),
   echelle1d: I('<rect x="3" y="7" width="8" height="6"/><rect x="3" y="7" width="14" height="6" stroke-dasharray="2 1.5"/><path d="M12 10 H17 M15 8 L17 10 L15 12"/>'),
+  selection: I('<path d="M5 3 L15 11 L10.5 12 L13 17 L11 18 L8.5 13 L5 16 Z" fill="currentColor" fill-opacity=".15"/>'),
   aligner: I('<path d="M10 2 V18" stroke-dasharray="2 1.5"/><rect x="4" y="4" width="12" height="4"/><rect x="6.5" y="12" width="7" height="4"/>'),
   extruder: I('<path d="M3 15 L9 18 L17 14 L11 11 Z"/><path d="M3 15 V8 L11 4 L17 7 V14 M3 8 L9 11 L17 7 M9 11 V18" stroke-width="1.2"/><path d="M14 2 V6 M12.5 3.5 L14 2 L15.5 3.5" stroke-width="1.2"/>'),
   courbebool: I('<circle cx="7.5" cy="8" r="5"/><circle cx="12.5" cy="8" r="5"/><path d="M10 3.7 A5 5 0 0 1 10 12.3 A5 5 0 0 1 10 3.7" fill="currentColor"/><path d="M14 13 L18 16 L16 16.4 L15 18 Z" fill="currentColor"/>'),
@@ -423,7 +426,7 @@ export class EditeurCAD {
     if (nom === 'annuler') return this.annuler();
     if (nom === 'supprimer') { if (this.sel.length) { this.memoriser(); this.etat.entites = this.etat.entites.filter((e) => !this.sel.includes(e.id)); this.sel = []; this.valider(); } return; }
     this.commande = nom;
-    if (nom !== 'zoom') this.derniereCommande = nom; // rappelée par Entrée à vide
+    if (!['zoom', 'selection', 'pousser', 'zoomsel'].includes(nom)) this.derniereCommande = nom; // rappelée par Entrée à vide
     const jeton = (this.jeton = (this.jeton || 0) + 1); // une commande interrompue ne doit pas effacer la suivante
     this.onCommande?.(nom);
     try {
@@ -905,6 +908,8 @@ export class EditeurCAD {
     this.vue.w = Math.max(W, H / ratio); this.vue.x = (b.x0 + b.x1) / 2 - this.vue.w / 2; this.vue.y = -(b.y0 + b.y1) / 2 - (this.vue.w * ratio) / 2;
   }
   // Flèches de la sélection (comme le manipulateur de Fusion) : clic sur une flèche, puis la distance
+  // Pointeur : arrête la commande en cours, on revient à la sélection (Échap fait pareil)
+  async cmd_selection() { this.message('Pointeur : clique une forme, ou trace une fenêtre'); }
   async cmd_pousser() {
     const ents = await this.demanderSelection('Objets à déplacer');
     const dir = this.flecheDir || 'R', nom = { R: 'à droite', L: 'à gauche', T: 'vers le haut', B: 'vers le bas' }[dir], u = { R: [1, 0], L: [-1, 0], T: [0, 1], B: [0, -1] }[dir];
@@ -1185,15 +1190,15 @@ export class EditeurCAD {
     }
     // poignées
     for (const [, p] of this.poignees()) s += `<rect x="${p[0] - 4 * k}" y="${-p[1] - 4 * k}" width="${8 * k}" height="${8 * k}" fill="#fff" stroke="#d2691e" stroke-width="${1.5 * k}"/>`;
+    // cotes de la sélection
+    for (const e of this.selectionnees().slice(0, 6)) s += this.coteEntite(e, k);
     // flèches de déplacement sur la sélection
     if (!this.attente && !this.glisse && this.sel.length) {
       const bs = this.selectionnees().map(G.boite), b = { x0: Math.min(...bs.map((x) => x.x0)), x1: Math.max(...bs.map((x) => x.x1)), y0: Math.min(...bs.map((x) => x.y0)), y1: Math.max(...bs.map((x) => x.y1)) };
-      const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, g = 22 * k, L = 18 * k, w = 7 * k;
-      const fl = (d, x, y, ux, uy) => `<g class="fleche" data-fleche="${d}" style="cursor:pointer"><circle cx="${x + ux * L / 2}" cy="${-(y + uy * L / 2)}" r="${13 * k}" fill="transparent"/><path d="M${x} ${-y} L${x + ux * L} ${-(y + uy * L)} M${x + ux * L - uy * w - ux * w} ${-(y + uy * L + ux * w - uy * w)} L${x + ux * L} ${-(y + uy * L)} L${x + ux * L + uy * w - ux * w} ${-(y + uy * L - ux * w - uy * w)}" stroke="#7a4fa0" stroke-width="${2.4 * k}" fill="none" stroke-linecap="round"/></g>`;
+      const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, g = 34 * k, L = 22 * k, w = 8 * k;
+      const fl = (d, x, y, ux, uy) => `<g class="fleche" data-fleche="${d}" style="cursor:pointer"><circle cx="${x + ux * L / 2}" cy="${-(y + uy * L / 2)}" r="${16 * k}" fill="transparent"/><path d="M${x} ${-y} L${x + ux * L} ${-(y + uy * L)} M${x + ux * L - uy * w - ux * w} ${-(y + uy * L + ux * w - uy * w)} L${x + ux * L} ${-(y + uy * L)} L${x + ux * L + uy * w - ux * w} ${-(y + uy * L - ux * w - uy * w)}" stroke="#7a4fa0" stroke-width="${2.4 * k}" fill="none" stroke-linecap="round"/></g>`;
       s += fl('R', b.x1 + g * 0.4, cy, 1, 0) + fl('L', b.x0 - g * 0.4, cy, -1, 0) + fl('T', cx, b.y1 + g * 0.4, 0, 1) + fl('B', cx, b.y0 - g * 0.4, 0, -1);
     }
-    // cotes de la sélection
-    for (const e of this.selectionnees().slice(0, 6)) s += this.coteEntite(e, k);
     // boîte de sélection
     if (this.glisse?.boite) {
       const [a, b] = [this.glisse.boite, this.glisse.fin];
@@ -1234,7 +1239,7 @@ export class EditeurCAD {
   }
   coteEntite(e, k) {
     const fs = 11 * k;
-    const texte = (x, y, t) => `<text x="${x}" y="${-y}" font-size="${fs}" fill="#b5652d" text-anchor="middle" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="#fbfaf8" stroke-width="${3 * k}">${t}</text>`;
+    const texte = (x, y, t) => `<text pointer-events="none" x="${x}" y="${-y}" font-size="${fs}" fill="#b5652d" text-anchor="middle" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="#fbfaf8" stroke-width="${3 * k}">${t}</text>`;
     if (e.type === 'ligne') { const m = [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2]; return texte(m[0], m[1] + 8 * k, `${fmt(Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]))}`); }
     if (e.type === 'cercle') return texte(e.cx, e.cy, `Ø${fmt(e.r * 2)}`);
     if (e.type === 'arc') { const m = G.pointArc(e, e.a0 + G.balayage(e) / 2); return texte(m[0], m[1] + 8 * k, `R${fmt(e.r)}`); }

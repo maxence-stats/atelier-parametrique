@@ -173,9 +173,14 @@ function angle3d(o, nom, lab, cle, defaut) {
   o.clic = (s) => {
     const v = parseFloat(p.querySelector('#o3-v').value), tous = p.querySelector('#o3-tous').checked;
     const m = projet.modules.find((x) => x.id === s.moduleId), e = m?.source && projet.esquisse.entites.find((x) => x.id === m.source);
-    if (!e || m.typo !== 'libre' || m.rotation) return panneauOutil3d(nom, `${nom} s’applique aux panneaux extrudés d’une esquisse (non tournés). <b>Clique un de ces panneaux.</b>`, p.querySelector('.champ').outerHTML);
+    // l'outil reste ouvert et explique, au centre de l'écran, pourquoi rien ne s'est passé
+    const garder = (texte) => { const v0 = p.querySelector('#o3-v')?.value, tous0 = p.querySelector('#o3-tous')?.checked; angle3d(o, nom, lab, cle, defaut); const p2 = $('#outil3d'); p2.querySelector('.o3-etape').innerHTML = `<span style="color:#b3261e">${texte}</span><br>${p2.querySelector('.o3-etape').innerHTML}`; p2.querySelector('#o3-v').value = v0; p2.querySelector('#o3-tous').checked = tous0; };
+    if (!m) return garder('Tu as cliqué dans le vide.');
+    if (!e || m.typo !== 'libre') return garder(`${m.id} (${nomTypo(m)}) n’est pas un panneau extrudé d’une esquisse : ${nom} ne s’applique pas encore aux caissons et aux briques.`);
+    if (m.rotation) return garder(`${m.id} est tourné : remets sa rotation à 0 pour lui appliquer un ${nom.toLowerCase()}.`);
     const sm = sommetsDeCAD(e);
-    if (!sm || !(v > 0)) return finirOutil3d(`${nom} impossible sur cette forme (rond ou valeur nulle).`);
+    if (!sm) return garder(`${m.id} est rond : il n’a pas d’angle à arrondir.`);
+    if (!(v > 0)) return garder('La valeur doit être plus grande que 0.');
     reglagesCAD[cle] = v; sauverReglagesCAD();
     const q = versDessin(m, s.pt), fn = nom === 'Congé' ? arrondirSommetCAD : chanfreinSommetCAD;
     let pts = sm.pts;
@@ -210,7 +215,7 @@ function initBarre3d() {
     aligner: () => { const s = $('#sel-aligner'); s.focus(); s.showPicker?.(); },
     dessin: () => changerOnglet('dessin'),
     esq: () => { vue.setVisible('esquisse', vue.visibles.esquisse === false); afficherInspecteur(); },
-    zs: () => zoomSelection(), tout: () => boite && vue.recadrer(boite),
+    zs: () => zoomSelection(), tout: () => boite && vue.vues.forEach((v) => vue.cadrerVue(v, boite)),
   };
   document.querySelectorAll('#barre3d [data-o3b]').forEach((x) => (x.onclick = () => actions[x.dataset.o3b]()));
 }
@@ -855,14 +860,16 @@ function zoomSelection() {
     b = bs.reduce((a, c) => ({ x0: Math.min(a.x0, c.x0), x1: Math.max(a.x1, c.x1), y0: Math.min(a.y0, c.y0), y1: Math.max(a.y1, c.y1), z0: Math.min(a.z0, c.z0), z1: Math.max(a.z1, c.z1) }));
   } else if (cad?.sel.length) b = vue.boiteEsquisse(cad.sel);
   if (!b) b = boite;
-  if (b) { vue.recadrer(b); $('#aide').textContent = ids.length || cad?.sel.length ? 'Zoom sur la sélection (ZS) dans toutes les vues' : 'Rien de sélectionné : zoom sur tout'; }
+  // seule la fenêtre active (celle sous la souris) est cadrée, comme ZS dans Rhino
+  const v = vue.vueActive || vue.vues.find((x) => x.type === 'perspective');
+  if (b) { vue.cadrerVue(v, b); $('#aide').textContent = ids.length || cad?.sel.length ? `Zoom sur la sélection (ZS) dans la vue ${v.type}` : 'Rien de sélectionné : zoom sur tout'; }
 }
 document.addEventListener('keydown', (e) => {
   if (e.target.matches('input, select, textarea')) return;
   if (onglet === '3d' && !e.ctrlKey) {
     if (e.key.toLowerCase() === 's' && Date.now() - toucheZ < 1200) { toucheZ = 0; zoomSelection(); e.preventDefault(); return; }
     if (e.key.toLowerCase() === 'z') { toucheZ = Date.now(); $('#aide').textContent = 'Z… puis S : zoom sur la sélection · E : tout voir'; return; }
-    if (e.key.toLowerCase() === 'e' && Date.now() - toucheZ < 1200) { toucheZ = 0; if (boite) vue.recadrer(boite); return; }
+    if (e.key.toLowerCase() === 'e' && Date.now() - toucheZ < 1200) { toucheZ = 0; if (boite) vue.cadrerVue(vue.vueActive, boite); return; }
   }
   if (e.key === 'Escape') {
     if (modeAligner) finAligner();
@@ -2515,6 +2522,15 @@ if (q.has('testesquisse3d')) setTimeout(async () => {
   } catch (err) { res.push('ERREUR ' + err.stack); }
   console.log('TESTCAD ' + res.join(' | '));
 }, 500);
+if (q.has('parcours')) {
+  // crochets pour le parcours piloté à la vraie souris (outil de test hors de la page)
+  Object.assign(window, {
+    __vue: vue, __boite: () => boite, __cad: () => cad, __changerOnglet: (o) => changerOnglet(o), __sel: () => sel, __projet: () => projet, __ids: {},
+    __centreModule: (id) => { const { module: m, gen } = plat.modules.find((x) => x.module.id === id), b = boiteModule(m, gen); return [(b.x0 + b.x1) / 2, b.y1, (b.z0 + b.z1) / 2]; },
+    __preparerEsquisse: () => { initCAD(); const e = cad.ajouter({ type: 'cercle', cx: 3000, cy: 1200, r: 300 }); window.__ids.rond = e.id; cad.valider(); recalculer(false); },
+    __extruderRect: () => { const e = cad.ajouter({ type: 'rect', x: 2700, y: 600, w: 1200, h: 600 }); window.__ids.rect = e.id; cad.valider(); creerMeubleSurCourbe(e, 'libre', { ep: 20, orientation: 'plat', decal: 740 }); recalculer(false); },
+  });
+}
 if (q.has('testoutils3d')) setTimeout(async () => {
   projet = nouveauProjet(); preparerProjet(); sel = { moduleId: null, pieceId: null };
   changerOnglet('dessin'); await new Promise((r) => setTimeout(r, 150));
@@ -2560,6 +2576,18 @@ if (q.has('testoutils3d')) setTimeout(async () => {
     await clic3d(20, 740, -580);
     ok('chanfrein 30 sur tous les autres angles', cad.entite(plateau).pts.length >= nCong + 3, cad.entite(plateau).pts.length);
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    // vraie difficulté signalée : viser un rond à quelques pixels près, et dans chaque vue (dessus, face, côté, perspective)
+    const vues = vue.vues;
+    for (const vv of vues) {
+      const z = (yy) => vue.versEcran(vv, [400, yy, -300]); // bord droit du rond (centre 300, -300 ; rayon 100)
+      const [px, py] = vv.type === 'dessus' || vv.type === 'perspective' ? z(1.5) : z(1.5);
+      const essai = (dx, dy) => { let got = null; const av = vue.onEsquisse; vue.onEsquisse = (id) => (got = id); vue.preferEsquisse = () => true; vue.clic({ clientX: px + dx, clientY: py + dy }, vv); vue.onEsquisse = av; return got; };
+      ok(`vue ${vv.type} : clic à 7 px du rond`, essai(7, 0) === trou || essai(-7, 0) === trou, '');
+    }
+    const vd = vues.find((x) => x.type === 'dessus') || vues[0], [cx, cy] = vue.versEcran(vd, [300, 1.5, -300]);
+    let got = null; const av = vue.onEsquisse; vue.onEsquisse = (id) => (got = id); vue.preferEsquisse = () => true; vue.clic({ clientX: cx + 2, clientY: cy + 3 }, vd); vue.onEsquisse = av;
+    vue.preferEsquisse = () => !!outil3d && (outil3d === OUTILS3D.extruder || (outil3d === OUTILS3D.percer && !OUTILS3D.percer.trou));
+    ok('vue de dessus : clic au milieu du rond = le rond (pas le rectangle autour)', got === trou, got);
     if (q.get('testoutils3d') === 'vue') { vue.setDisposition(vue.vues.findIndex((x) => x.type === 'perspective')); vue.recadrer({ x0: -100, x1: 1300, y0: 0, y1: 900, z0: -700, z1: 100 }); $('#barre3d [data-o3="extruder"]').click(); }
   } catch (err) { res.push('ERREUR ' + err.stack); }
   console.log('TESTCAD ' + res.join(' | '));

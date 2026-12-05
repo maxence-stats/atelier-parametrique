@@ -1,4 +1,4 @@
-// Visionneuse 3D : scène studio, modules, quincailleries, cotes, vue éclatée, sélection, déplacement, rendu HD.
+﻿// Visionneuse 3D : scène studio, modules, quincailleries, cotes, vue éclatée, sélection, déplacement, rendu HD.
 import * as G2 from '../cad/geometrie.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -272,7 +272,7 @@ export class Visionneuse {
       vue.camera = this.camera;
       if (!this.controlsPersp) {
         this.controlsPersp = new OrbitControls(this.camera, vue.div);
-        this.controlsPersp.enableDamping = true;
+        this.controlsPersp.enableDamping = false; // pas d'inertie : la vue s'arrête quand la souris s'arrête (comme Rhino)
         this.controlsPersp.maxPolarAngle = Math.PI * 0.495;
       } else this.controlsPersp.connect(vue.div);
       vue.controls = this.controlsPersp;
@@ -430,6 +430,32 @@ export class Visionneuse {
     for (const v of this.vues) this.cadrerOrtho(v, b);
   }
 
+  // Cadre UNE vue sur une boîte (mm) : vue à plat → centrée et zoomée ; perspective → même angle de vue,
+  // la cible au centre et la distance juste suffisante. Les autres fenêtres ne bougent pas.
+  cadrerVue(vue, b) {
+    if (!vue || !b) return;
+    if (vue.type !== 'perspective') {
+      const t = TYPES_VUE[vue.type], c = new THREE.Vector3((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2).multiplyScalar(MM);
+      const ext = new THREE.Vector3(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0).multiplyScalar(MM);
+      // demi-hauteur visible : selon les axes vus dans cette vue, et le rapport de la fenêtre
+      const up = new THREE.Vector3(...t.up), dir = new THREE.Vector3(...t.dir), droite = new THREE.Vector3().crossVectors(up, dir);
+      const lw = Math.abs(droite.x) * ext.x + Math.abs(droite.y) * ext.y + Math.abs(droite.z) * ext.z, lh = Math.abs(up.x) * ext.x + Math.abs(up.y) * ext.y + Math.abs(up.z) * ext.z;
+      const a = vue.rect?.w && vue.rect?.h ? vue.rect.w / vue.rect.h : 1;
+      vue.demi = Math.max(lh / 2, lw / 2 / a, 0.05) * 1.25;
+      vue.camera.position.copy(c).addScaledVector(dir, 8);
+      vue.camera.up.copy(up); vue.camera.lookAt(c); vue.camera.zoom = 1;
+      vue.controls.target.copy(c); vue.controls.update();
+      this.cadrerCamera(vue);
+      return;
+    }
+    const cam = this.camera, ctl = this.controlsPersp || this.controls;
+    const c = new THREE.Vector3((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2).multiplyScalar(MM);
+    const R = 0.5 * Math.hypot(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0) * MM;
+    const dir = cam.position.clone().sub(ctl.target).normalize();
+    const d = Math.max(0.3, (R / Math.sin(((cam.fov * Math.PI) / 180) / 2)) * 1.05);
+    ctl.target.copy(c); cam.position.copy(c).addScaledVector(dir, d); ctl.update();
+  }
+
   quincaillerie(q) {
     // Modèle officiel importé pour cet article ?
     const modele = q.article && this.modeles?.get(q.article);
@@ -572,12 +598,8 @@ export class Visionneuse {
     const hit = avant ? null : this.viser(e, vue || this.vues[1]);
     // pas de meuble sous la souris : une esquisse ?
     if (!hit && this.esquisse?.visible && this.esquisse.children.length) {
-      const v = vue || this.vues[1], r = v.div.getBoundingClientRect();
-      this.raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), v.camera);
-      this.raycaster.params.Line.threshold = v.camera.isOrthographicCamera ? (v.demi || 1) / v.camera.zoom / 60 : 0.015;
-      this.esquisse.updateMatrixWorld(true);
-      const h = this.raycaster.intersectObjects(this.esquisse.children, false)[0];
-      if (h) return this.onEsquisse(h.object.userData.esquisse, e);
+      const id = this.esquisseSous(e, vue || this.vues[1]);
+      if (id) return this.onEsquisse(id, e);
     }
     if (avant) { const h2 = this.viser(e, vue || this.vues[1]); if (h2) return this.onSelection({ moduleId: h2.object.userData.moduleId, pieceId: null, piece: h2.object.userData.pieceId, pt: this.meuble.worldToLocal(h2.point.clone()).toArray() }, e); }
     this.onSelection(hit ? { moduleId: hit.object.userData.moduleId, pieceId: piece ? hit.object.userData.pieceId : null, piece: hit.object.userData.pieceId, pt: this.meuble.worldToLocal(hit.point.clone()).toArray() } : { moduleId: null, pieceId: null }, piece ? null : e);
@@ -595,7 +617,7 @@ export class Visionneuse {
       for (const { pts, ferme } of G2.echantillonner(e)) {
         const v = (ferme ? [...pts, pts[0]] : pts).map(([x, y]) => (pl.type === 'face' ? new THREE.Vector3(x, y, pl.decal || 0) : new THREE.Vector3(x, (pl.decal || 0) + 1.5, -y)));
         const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(v), on ? MAT_ESQ_SEL : MAT_ESQ);
-        l.userData = { esquisse: e.id };
+        l.userData = { esquisse: e.id, ferme };
         this.esquisse.add(l);
       }
     }
@@ -606,6 +628,40 @@ export class Visionneuse {
   versEcran(vue, [x, y, z]) {
     const r = vue.div.getBoundingClientRect(), p = this.meuble.localToWorld(new THREE.Vector3(x, y, z)).project(vue.camera);
     return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height];
+  }
+  // Esquisse sous la souris, mesurée en pixels à l'écran (comme Rhino) : à moins de 10 px du trait,
+  // ou à l'intérieur d'une forme fermée (la plus petite gagne). Marche dans toutes les vues, à tout zoom.
+  esquisseSous(e, vue, rayon = 10) {
+    const r = vue.div.getBoundingClientRect(), mx = e.clientX, my = e.clientY;
+    this.esquisse.updateMatrixWorld(true);
+    vue.camera.updateMatrixWorld();
+    const v = new THREE.Vector3();
+    let trait = null, dedansId = null, aireMin = Infinity;
+    for (const l of this.esquisse.children) {
+      const pos = l.geometry.attributes.position, pts = [];
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(l.matrixWorld).project(vue.camera);
+        if (v.z > 1) { pts.length = 0; break; } // derrière la caméra
+        pts.push([r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height]);
+      }
+      if (pts.length < 2) continue;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [a, b] = [pts[i], pts[i + 1]], dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy || 1;
+        const k = Math.max(0, Math.min(1, ((mx - a[0]) * dx + (my - a[1]) * dy) / L)), d = Math.hypot(a[0] + k * dx - mx, a[1] + k * dy - my);
+        if (d <= rayon && (!trait || d < trait.d)) trait = { d, id: l.userData.esquisse };
+      }
+      if (l.userData.ferme && pts.length > 3) {
+        let ok = false, aire = 0;
+        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          const [xi, yi] = pts[i], [xj, yj] = pts[j];
+          if ((yi > my) !== (yj > my) && mx < ((xj - xi) * (my - yi)) / (yj - yi) + xi) ok = !ok;
+          aire += xj * yi - xi * yj;
+        }
+        aire = Math.abs(aire / 2);
+        if (ok && aire > 30 && aire < aireMin) { aireMin = aire; dedansId = l.userData.esquisse; }
+      }
+    }
+    return trait?.id || dedansId;
   }
   boiteEsquisse(ids) {
     const b = new THREE.Box3();
