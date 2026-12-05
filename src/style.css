@@ -299,7 +299,8 @@ table.edit td { vertical-align: middle; }
 .barre3d button svg { width: 18px; height: 18px; }
 .barre3d button:hover { background: var(--accent-doux); border-color: #e6c9b2; }
 .barre3d button.actif { background: var(--texte); color: white; }
-.outil3d { position: absolute; top: 54px; left: 50%; transform: translateX(-50%); z-index: 7; min-width: 340px; max-width: 520px; background: var(--surface); border: 2px solid #2f6fb3; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 10px 12px; }
+/* en bas, au-dessus de la barre du bas : il ne cache pas le haut des vues où l'on vise */
+.outil3d { position: absolute; bottom: 66px; left: 50%; transform: translateX(-50%); z-index: 7; min-width: 340px; max-width: 520px; background: var(--surface); border: 2px solid #2f6fb3; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 10px 12px; }
 .outil3d .tete { display: flex; align-items: center; gap: 8px; font-weight: 600; color: #2f6fb3; }
 .outil3d .tete button { margin-left: auto; }
 .outil3d .o3-etape { font-size: 13px; margin: 6px 0 2px; line-height: 1.45; }

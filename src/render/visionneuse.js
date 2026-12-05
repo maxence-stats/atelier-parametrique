@@ -1,4 +1,4 @@
-﻿// Visionneuse 3D : scène studio, modules, quincailleries, cotes, vue éclatée, sélection, déplacement, rendu HD.
+// Visionneuse 3D : scène studio, modules, quincailleries, cotes, vue éclatée, sélection, déplacement, rendu HD.
 import * as G2 from '../cad/geometrie.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -36,9 +36,9 @@ function geometrieForme(pan) {
     for (const t of trous) if (dedans(t[0], c)) s.holes.push(new THREE.Path(vers(t)));
     return s;
   });
-  const b = Math.min(f.arrondi || 0, ep / 3);
+  const b = Math.min(f.arrondi || f.chanfreinA || 0, ep / 2 - 0.1), segs = f.chanfreinA ? 1 : 4;
   // arêtes arrondies (pièces de massif) : chanfrein arrondi de rayon b, contour conservé
-  const geo = new THREE.ExtrudeGeometry(formes, b ? { depth: ep - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 3, curveSegments: 4 } : { depth: ep, bevelEnabled: false, curveSegments: 4 });
+  const geo = new THREE.ExtrudeGeometry(formes, b ? { depth: ep - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: segs, curveSegments: 4 } : { depth: ep, bevelEnabled: false, curveSegments: 4 });
   geo.translate(0, 0, b ? -(ep - 2 * b) / 2 : -ep / 2);
   if (f.orientation === 'plat') geo.rotateX(-Math.PI / 2);
   if (f.orientation === 'cote') geo.rotateY(Math.PI / 2);

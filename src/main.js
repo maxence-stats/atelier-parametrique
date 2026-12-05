@@ -8,7 +8,7 @@ import { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGL
 import { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES, SENS_ALIGN } from './cad/editeur.js';
 import { chargerClipper } from './model/dessin.js';
 import { sommetsDe as sommetsDeCAD, arrondirSommet as arrondirSommetCAD, chanfreinSommet as chanfreinSommetCAD, contoursFermes as contoursFermesCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD } from './cad/geometrie.js';
-import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, typesPourCourbe, boiteModule, aimanter, genererModule } from './model/projet.js';
+import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, plan2dPiece, versContour, typesPourCourbe, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
 import { exporterExcel } from './export/excel.js';
 import { genererFeuille, FORMATS, TRAITS } from './plans/plans.js';
@@ -166,38 +166,66 @@ const OUTILS3D = {
   conge: { nom: 'Congé', icone: () => ICONES.conge, aide: 'Arrondir un angle d’un panneau', debut() { angle3d(this, 'Congé', 'Rayon', 'dernierRayon', 20); }, objet(s) { this.clic(s); } },
   chanfrein: { nom: 'Chanfrein', icone: () => ICONES.chanfrein, aide: 'Couper un angle d’un panneau', debut() { angle3d(this, 'Chanfrein', 'Distance', 'dernierChanfrein', 10); }, objet(s) { this.clic(s); } },
 };
-// Congé / chanfrein en 3D : sur un panneau extrudé d'une esquisse, l'angle cliqué (ou tous) est traité dans l'esquisse elle-même
+// Congé / chanfrein en 3D, sur n'importe quelle pièce : un angle (clic près de l'angle), tous les angles,
+// ou les arêtes de l'épaisseur (chant arrondi). Panneau extrudé d'une esquisse : les angles se font dans l'esquisse.
 function angle3d(o, nom, lab, cle, defaut) {
-  const p = panneauOutil3d(nom, '1. Règle la valeur, puis <b>clique un panneau près de l’angle</b> à traiter.',
-    `<div class="champ"><label>${lab}</label><div class="unite"><input type="number" id="o3-v" value="${reglagesCAD[cle] ?? defaut}"><span>mm</span></div></div><label class="champ-case"><input type="checkbox" id="o3-tous"> Tous les angles du panneau</label>`);
+  const t = nom === 'Congé' ? 'conge' : 'chanfrein';
+  o.mode ||= 'angle';
+  const p = panneauOutil3d(nom, `Choisis où, la valeur, puis <b>clique la pièce</b>${o.mode === 'angle' ? ' <b>près de l’angle</b>' : ''}. Tu peux enchaîner les clics ; Échap pour finir.`,
+    `<div class="segment" id="o3-mode"><button data-m="angle">Un angle</button><button data-m="tous">Tous les angles</button><button data-m="aretes">Arêtes de l’épaisseur</button></div>
+     <div class="champ"><label>${o.mode === 'aretes' ? (t === 'conge' ? 'Rayon du chant' : 'Chanfrein du chant') : lab}</label><div class="unite"><input type="number" id="o3-v" value="${reglagesCAD[cle + (o.mode === 'aretes' ? 'A' : '')] ?? (o.mode === 'aretes' ? 3 : defaut)}"><span>mm</span></div></div>
+     <input type="checkbox" id="o3-tous" hidden ${o.mode === 'tous' ? 'checked' : ''}>`);
+  p.querySelectorAll('#o3-mode [data-m]').forEach((b) => { b.classList.toggle('actif', b.dataset.m === o.mode); b.onclick = () => { o.mode = b.dataset.m; angle3d(o, nom, lab, cle, defaut); }; });
+  const message = (texte, ok = true) => { const e2 = p.querySelector('.o3-etape'); e2.innerHTML = `<span style="color:${ok ? '#2f7a3c' : '#a0621a'}">${texte}</span><br>${e2.dataset.base || (e2.dataset.base = e2.innerHTML)}`; };
   o.clic = (s) => {
-    const v = parseFloat(p.querySelector('#o3-v').value), tous = p.querySelector('#o3-tous').checked;
-    const m = projet.modules.find((x) => x.id === s.moduleId), e = m?.source && projet.esquisse.entites.find((x) => x.id === m.source);
-    // l'outil reste ouvert et explique, au centre de l'écran, pourquoi rien ne s'est passé
-    const garder = (texte) => { const v0 = p.querySelector('#o3-v')?.value, tous0 = p.querySelector('#o3-tous')?.checked; angle3d(o, nom, lab, cle, defaut); const p2 = $('#outil3d'); p2.querySelector('.o3-etape').innerHTML = `<span style="color:#b3261e">${texte}</span><br>${p2.querySelector('.o3-etape').innerHTML}`; p2.querySelector('#o3-v').value = v0; p2.querySelector('#o3-tous').checked = tous0; };
-    if (!m) return garder('Tu as cliqué dans le vide.');
-    if (!e || m.typo !== 'libre') return garder(`${m.id} (${nomTypo(m)}) n’est pas un panneau extrudé d’une esquisse : ${nom} ne s’applique pas encore aux caissons et aux briques.`);
-    if (m.rotation) return garder(`${m.id} est tourné : remets sa rotation à 0 pour lui appliquer un ${nom.toLowerCase()}.`);
-    const sm = sommetsDeCAD(e);
-    if (!sm) return garder(`${m.id} est rond : il n’a pas d’angle à arrondir.`);
-    if (!(v > 0)) return garder('La valeur doit être plus grande que 0.');
-    reglagesCAD[cle] = v; sauverReglagesCAD();
-    const q = versDessin(m, s.pt), fn = nom === 'Congé' ? arrondirSommetCAD : chanfreinSommetCAD;
-    let pts = sm.pts;
-    const ordre = tous ? sm.pts.map((_, i) => i).reverse() : [sm.pts.reduce((b, w, i) => (Math.hypot(w[0] - q[0], w[1] - q[1]) < Math.hypot(sm.pts[b][0] - q[0], sm.pts[b][1] - q[1]) ? i : b), 0)];
-    for (const i of ordre) pts = fn(pts, i, v, sm.ferme) || pts;
-    Object.keys(e).forEach((k) => !['id', 'plan'].includes(k) && delete e[k]);
-    Object.assign(e, { type: 'poly', pts, ferme: sm.ferme });
-    if (cad) { cad.libelle = `${nom} ${v} mm (3D)`; cad.valider(); } else recalculer(true);
+    const v = parseFloat(p.querySelector('#o3-v').value) || 0, mode = p.querySelector('#o3-tous').checked ? 'tous' : o.mode;
+    if (!s.moduleId) return message('Clique sur une pièce (pas dans le vide).', false);
+    const id = s.moduleId.split('.')[0], m = projet.modules.find((x) => x.id === id), pm = plat.modules.find((x) => x.module.id === s.moduleId);
+    const pan = pm?.gen.panneaux.find((x) => x.id === s.piece) || pm?.gen.panneaux[0];
+    if (!m || !pan) return message('Clique sur une pièce.', false);
+    reglagesCAD[cle + (mode === 'aretes' ? 'A' : '')] = v; sauverReglagesCAD();
+    // point cliqué dans le repère de la pièce
+    const mm = pm.module, a = ((mm.rotation || 0) * Math.PI) / 180, d = [s.pt[0] - mm.position[0], s.pt[1] - mm.position[1], s.pt[2] - mm.position[2]];
+    let loc = [d[0] * Math.cos(a) - d[2] * Math.sin(a) - pan.centre[0], d[1] - pan.centre[1], d[0] * Math.sin(a) + d[2] * Math.cos(a) - pan.centre[2]];
+    if (pan.rotY) { const b = pan.rotY; loc = [loc[0] * Math.cos(b) - loc[2] * Math.sin(b), loc[1], loc[0] * Math.sin(b) + loc[2] * Math.cos(b)]; }
+    const f = plan2dPiece(pan), q = versContour(f, loc), sommets = f.contours[0];
+    const esq = m.typo === 'libre' && m.source && projet.esquisse.entites.find((x) => x.id === m.source);
+    const surch = (m.surcharges[pan.id] ||= {});
+    const rond = !sommetsDeCAD(esq || { type: 'poly', pts: sommets, ferme: true }) || (esq && esq.type === 'cercle') || sommets.length > 40 && !esq;
+    // un rond n'a pas d'angle : son congé, c'est le chant arrondi
+    const modeEff = mode !== 'aretes' && rond ? 'aretes' : mode;
+    if (modeEff === 'aretes') {
+      if (v > 0) surch.aretes = { t, v }; else delete surch.aretes;
+      recalculer(true);
+      return message(`${nom} de ${v} mm sur les arêtes de l’épaisseur de « ${pan.nom} » (${m.id})${rond && mode !== 'aretes' ? ' — pièce ronde : c’est son chant qui est traité' : ''}.`);
+    }
+    if (esq && !m.rotation) {
+      // panneau dessiné : on modifie l'esquisse (elle reste la source de vérité)
+      const sm = sommetsDeCAD(esq), qd = versDessin(m, s.pt), fn = t === 'conge' ? arrondirSommetCAD : chanfreinSommetCAD;
+      let pts = sm.pts;
+      const ordre = modeEff === 'tous' ? sm.pts.map((_, i) => i).reverse() : [sm.pts.reduce((b, w, i) => (Math.hypot(w[0] - qd[0], w[1] - qd[1]) < Math.hypot(sm.pts[b][0] - qd[0], sm.pts[b][1] - qd[1]) ? i : b), 0)];
+      for (const i of ordre) pts = fn(pts, i, v, sm.ferme) || pts;
+      Object.keys(esq).forEach((k) => !['id', 'plan'].includes(k) && delete esq[k]);
+      Object.assign(esq, { type: 'poly', pts, ferme: sm.ferme });
+      if (cad) { cad.libelle = `${nom} ${v} mm (3D)`; cad.valider(); }
+      recalculer(true);
+      return message(`${nom} de ${v} mm sur ${modeEff === 'tous' ? 'tous les angles' : 'l’angle cliqué'} de ${m.id}. Ctrl+Z dans le Dessin pour revenir.`);
+    }
+    // pièce de caisson, de brique, de table… : le contour de la pièce est réglé sur la pièce elle-même
+    const base = plan2dPiece({ ...pan, forme: m.typo === 'libre' ? pan.forme : undefined, taille: pan.taille });
+    const coins = (surch.coins ||= {}), n = (m.typo === 'libre' ? base.contours[0] : [[0, 0], [base.L, 0], [base.L, base.H], [0, base.H]]).length;
+    const som = m.typo === 'libre' ? base.contours[0] : [[0, 0], [base.L, 0], [base.L, base.H], [0, base.H]];
+    const idx = modeEff === 'tous' ? [...Array(n).keys()] : [som.reduce((b, w, i, l) => (Math.hypot(w[0] - q[0], w[1] - q[1]) < Math.hypot(l[b][0] - q[0], l[b][1] - q[1]) ? i : b), 0)];
+    for (const i of idx) { if (v > 0) coins[i] = { t, v }; else delete coins[i]; }
     recalculer(true);
-    finirOutil3d(`${nom} de ${v} mm appliqué sur ${m.id}${tous ? ' (tous les angles)' : ''}. Ctrl+Z dans le Dessin pour revenir.`);
+    message(`${nom} de ${v} mm sur ${modeEff === 'tous' ? 'les 4 angles' : 'l’angle cliqué'} de « ${pan.nom} » (${m.id}). Valeur 0 pour retirer.`);
   };
 }
 function initBarre3d() {
   const b = (id, label, icone, titre) => `<button data-o3="${id}" title="${titre}">${icone}${label}</button>`;
   $('#barre3d').innerHTML = `
     <div class="groupe3d"><div class="icones">${b('extruder', 'Extruder', ICONES.extruder, 'Esquisse fermée du Dessin → panneau')}${b('percer', 'Percer', ICONE_PERCER, 'Enlever la forme d’une esquisse dans un panneau')}<button data-o3b="ajouter" title="Ajouter un meuble ou une brique">＋ Meuble</button></div><span class="titre">Créer</span></div>
-    <div class="groupe3d"><div class="icones">${b('conge', 'Congé', ICONES.conge, 'Arrondir un angle d’un panneau')}${b('chanfrein', 'Chanfrein', ICONES.chanfrein, 'Couper un angle d’un panneau')}<button data-o3b="pousser" title="Tirer une face pour changer une cote">${ICONES.echelle}Pousser/tirer</button></div><span class="titre">Modifier</span></div>
+    <div class="groupe3d"><div class="icones">${b('conge', 'Congé', ICONES.conge, 'Arrondir un angle, tous les angles ou le chant de n’importe quelle pièce')}${b('chanfrein', 'Chanfrein', ICONES.chanfrein, 'Couper un angle, tous les angles ou le chant de n’importe quelle pièce')}<button data-o3b="pousser" title="Tirer une face pour changer une cote">${ICONES.echelle}Pousser/tirer</button></div><span class="titre">Modifier</span></div>
     <div class="groupe3d"><div class="icones"><button data-o3b="deplacer" title="Déplacer le meuble sélectionné (G)">${ICONES.deplacer}Déplacer</button><button data-o3b="tourner" title="Tourner le meuble sélectionné (T)">${ICONES.rotation}Tourner</button><button data-o3b="aligner" title="Aligner sur un autre meuble">${ICONES.aligner}Aligner</button></div><span class="titre">Placer</span></div>
     <div class="groupe3d"><div class="icones"><button data-o3b="dessin" title="Ouvrir le Dessin pour tracer une esquisse">${ICONES.ligne}Esquisse</button><button data-o3b="esq" title="Montrer / cacher les esquisses">${ICONES.points}Esquisses</button></div><span class="titre">Esquisse</span></div>
     <div class="groupe3d"><div class="icones"><button data-o3b="zs" title="Zoom sur la sélection (Z puis S)">${ICONES.zoom || ''}Zoom sélection</button><button data-o3b="tout" title="Tout voir">⤢ Tout</button></div><span class="titre">Vue</span></div>`;
@@ -501,6 +529,7 @@ function cartePiece(m, pan) {
     <div class="ligne-btn">
       <button class="btn-mini" data-a="fil">↻ Tourner le sens du fil</button>
       <button class="btn-mini" data-a="masquer">◌ Masquer la pièce</button>
+      ${s.coins && Object.keys(s.coins).length || s.aretes ? '<button class="btn-mini" data-a="angles">Retirer congés et chanfreins</button>' : ''}
       <button class="btn-mini" data-a="reset">Réinitialiser</button>
       <button class="btn-mini" data-a="fermer">Fermer</button>
     </div>`;
@@ -515,6 +544,7 @@ function cartePiece(m, pan) {
   d.querySelector('[data-a=fil]').onclick = () => { s.filTourne = !s.filTourne; recalculer(true); };
   d.querySelector('[data-a=masquer]').onclick = () => { vue.masques.add(m.id + '/' + pan.id); choisir({ moduleId: m.id, pieceId: null }); };
   d.querySelector('[data-a=reset]').onclick = () => { delete m.surcharges[pan.id]; recalculer(true); };
+  if (d.querySelector('[data-a=angles]')) d.querySelector('[data-a=angles]').onclick = () => { delete s.coins; delete s.aretes; recalculer(true); };
   d.querySelector('[data-a=fermer]').onclick = () => choisir({ moduleId: m.id, pieceId: null });
   return d;
 }
@@ -2525,6 +2555,18 @@ if (q.has('testesquisse3d')) setTimeout(async () => {
 if (q.has('parcours')) {
   // crochets pour le parcours piloté à la vraie souris (outil de test hors de la page)
   Object.assign(window, {
+    __plat: () => plat, __lignes: () => lignes, __controle: (id) => controlerModule(plat.modules.find((x) => x.module.id === id).gen).ok,
+    __scene: () => {
+      // caisson M1 (600 × 800, porte), table M2 et plateau rond extrudé d'une esquisse
+      projet = nouveauProjet(); preparerProjet(); initCAD(); cad.etat = projet.esquisse; projet.esquisse.entites = [];
+      const c = ajouterModule(projet, 'caisson-bas'); c.position = [0, 0, 300];
+      const t = ajouterModule(projet, 'table'); t.position = [2000, 0, 0];
+      const e = cad.ajouter({ type: 'cercle', cx: 4000, cy: 1000, r: 400 }); cad.valider();
+      const r = creerMeubleSurCourbe(e, 'libre', { ep: 30, orientation: 'plat', decal: 740 }); window.__ids.rondM = r.id;
+      changerOnglet('3d'); vue.setDisposition('4'); sel = { moduleId: null, pieceId: null }; recalculer(true);
+      const b = { x0: -500, x1: 4600, y0: 0, y1: 900, z0: -1500, z1: 600 };
+      vue.vues.forEach((v) => vue.cadrerVue(v, b));
+    },
     __vue: vue, __boite: () => boite, __cad: () => cad, __changerOnglet: (o) => changerOnglet(o), __sel: () => sel, __projet: () => projet, __ids: {},
     __centreModule: (id) => { const { module: m, gen } = plat.modules.find((x) => x.module.id === id), b = boiteModule(m, gen); return [(b.x0 + b.x1) / 2, b.y1, (b.z0 + b.z1) / 2]; },
     __preparerEsquisse: () => { initCAD(); const e = cad.ajouter({ type: 'cercle', cx: 3000, cy: 1200, r: 300 }); window.__ids.rond = e.id; cad.valider(); recalculer(false); },

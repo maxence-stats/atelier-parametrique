@@ -3,7 +3,7 @@ import { TYPOLOGIES, POSE_Y, genererCaisson, genererLibre, genererPlanTravail, g
 import { genererBanque } from './banque.js';
 import { genererFauteuil } from './fauteuil.js';
 import { genererClaireVoie, genererTable } from './briques.js';
-import { echantillonner, contoursFermes, contoursPourExtrusion, boite, longueurPolyligne } from '../cad/geometrie.js';
+import { echantillonner, contoursFermes, contoursPourExtrusion, boite, longueurPolyligne, arrondirSommet, chanfreinSommet } from '../cad/geometrie.js';
 
 export function nouveauProjet() {
   return {
@@ -63,6 +63,43 @@ export function supprimer(projet, id) {
   projet.modules = projet.modules.filter((m) => m.id !== id);
 }
 
+// Contour plan d'une pièce : une pièce droite devient un contour (rectangle) dans le plan de ses deux grandes cotes
+export function plan2dPiece(p) {
+  if (p.forme) return { orientation: p.forme.orientation, L: p.forme.L, H: p.forme.H, ep: p.forme.profondeur ?? p.ep, contours: p.forme.contours };
+  const [a, b, c] = p.taille, i = [a, b, c].indexOf(Math.min(a, b, c));
+  const [orientation, L, H] = i === 2 ? ['face', a, b] : i === 1 ? ['plat', a, c] : ['cote', c, b];
+  return { orientation, L, H, ep: p.taille[i], contours: [[[0, 0], [L, 0], [L, H], [0, H]]] };
+}
+// Point de la pièce (repère de la pièce, mm) → coordonnées de son contour plan
+export function versContour(f, [x, y, z]) {
+  return f.orientation === 'face' ? [x + f.L / 2, y + f.H / 2] : f.orientation === 'plat' ? [x + f.L / 2, -z + f.H / 2] : [-z + f.L / 2, y + f.H / 2];
+}
+const fmt1 = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
+function formerPiece(pan, s) {
+  const f = plan2dPiece(pan);
+  let contours = f.contours.map((c) => c.map((q) => [...q]));
+  const us = [];
+  const coins = Object.entries(s.coins || {}).map(([i, c]) => [+i, c]).sort((a, b) => b[0] - a[0]);
+  if (coins.length) {
+    let pts = contours[0];
+    for (const [i, c] of coins) {
+      if (i >= pts.length) continue;
+      const max = Math.min(f.L, f.H) / 2 - 0.5, v = Math.min(c.v, max);
+      pts = (c.t === 'chanfrein' ? chanfreinSommet : arrondirSommet)(pts, i, v, true) || pts;
+    }
+    contours = [pts, ...contours.slice(1)];
+    const n = coins.length, c0 = coins[0][1];
+    us.push(`${c0.t === 'chanfrein' ? 'Chanfrein' : 'Congé R'} ${fmt1(c0.v)} sur ${n === f.contours[0].length ? 'tous les angles' : n + ' angle' + (n > 1 ? 's' : '')} (découpe CN)`);
+  }
+  const forme = { ...(pan.forme || {}), contours, L: f.L, H: f.H, orientation: f.orientation, profondeur: f.ep };
+  if (s.aretes?.v > 0) {
+    const v = Math.min(s.aretes.v, f.ep / 2 - 0.1);
+    if (s.aretes.t === 'chanfrein') { forme.chanfreinA = v; delete forme.arrondi; } else { forme.arrondi = v; delete forme.chanfreinA; }
+    us.push(`Arêtes ${s.aretes.t === 'chanfrein' ? 'chanfreinées' : 'arrondies R'} ${fmt1(v)} sur le pourtour, deux faces`);
+  }
+  return { ...pan, forme, usinages: [...pan.usinages, ...us] };
+}
+
 // Applique les réglages faits pièce par pièce (matériau, chants, sens du fil).
 function appliquerSurcharges(pan, s) {
   if (!s) return pan;
@@ -79,7 +116,7 @@ function appliquerSurcharges(pan, s) {
     p.fil = true;
   }
   p.surcharge = true;
-  return p;
+  return (s.coins && Object.keys(s.coins).length) || s.aretes?.v > 0 ? formerPiece(p, s) : p;
 }
 
 export function genererModule(m) {
