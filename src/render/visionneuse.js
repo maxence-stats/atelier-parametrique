@@ -211,6 +211,7 @@ export class Visionneuse {
     this.sel = { moduleId: null, pieceId: null };
     this.onSelection = () => {};
     this.onFenetre = () => {};
+    this.onEsquisse = () => {};
     this.cadresMulti = new THREE.Group();
     this.scene.add(this.cadresMulti);
     this.onDeplacement = () => {};
@@ -547,6 +548,7 @@ export class Visionneuse {
     this.soleil.castShadow = mode !== 'filaire';
     if (this.mesh) this.selectionner(this.sel);
     this.cotes.visible = this.visibles.cotes && this.eclate < 0.02;
+    if (this.esquisse) this.esquisse.visible = this.visibles.esquisse !== false;
     this.labels.domElement.style.display = this.cotes.visible ? '' : 'none';
     this.majCadre();
   }
@@ -566,6 +568,15 @@ export class Visionneuse {
 
   clic(e, vue, piece = e.ctrlKey && e.shiftKey) {
     const hit = this.viser(e, vue || this.vues[1]);
+    // pas de meuble sous la souris : une esquisse ?
+    if (!hit && this.esquisse?.visible && this.esquisse.children.length) {
+      const v = vue || this.vues[1], r = v.div.getBoundingClientRect();
+      this.raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), v.camera);
+      this.raycaster.params.Line.threshold = v.camera.isOrthographicCamera ? (v.demi || 1) / v.camera.zoom / 60 : 0.015;
+      this.esquisse.updateMatrixWorld(true);
+      const h = this.raycaster.intersectObjects(this.esquisse.children, false)[0];
+      if (h) return this.onEsquisse(h.object.userData.esquisse, e);
+    }
     this.onSelection(hit ? { moduleId: hit.object.userData.moduleId, pieceId: piece ? hit.object.userData.pieceId : null } : { moduleId: null, pieceId: null }, piece ? null : e);
   }
 
@@ -576,14 +587,22 @@ export class Visionneuse {
     for (const o of [...this.esquisse.children]) { this.esquisse.remove(o); o.geometry.dispose(); }
     for (const e of entites) {
       const on = sel.includes(e.id);
+      // plan de l'esquisse : au sol (vue de dessus, à une hauteur) ou de face (vertical, à une profondeur)
+      const pl = e.plan || { type: 'sol', decal: 0 };
       for (const { pts, ferme } of G2.echantillonner(e)) {
-        const v = (ferme ? [...pts, pts[0]] : pts).map(([x, y]) => new THREE.Vector3(x, 1.5, -y));
+        const v = (ferme ? [...pts, pts[0]] : pts).map(([x, y]) => (pl.type === 'face' ? new THREE.Vector3(x, y, pl.decal || 0) : new THREE.Vector3(x, (pl.decal || 0) + 1.5, -y)));
         const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(v), on ? MAT_ESQ_SEL : MAT_ESQ);
         l.userData = { esquisse: e.id };
         this.esquisse.add(l);
       }
     }
     this.esquisseSel = sel;
+    this.esquisse.visible = this.visibles?.esquisse !== false;
+  }
+  // point de la pièce (mm) → pixel à l'écran dans une vue
+  versEcran(vue, [x, y, z]) {
+    const r = vue.div.getBoundingClientRect(), p = this.meuble.localToWorld(new THREE.Vector3(x, y, z)).project(vue.camera);
+    return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height];
   }
   boiteEsquisse(ids) {
     const b = new THREE.Box3();

@@ -23,6 +23,7 @@ export const COMMANDES = {
   deplacer: ['Déplacer', 'M'], copier: ['Copier', 'CO'], rotation: ['Rotation', 'RO'], miroir: ['Miroir', 'MI'], echelle: ['Échelle', 'E'],
   reseau: ['Réseau', 'RE'], reseaupolaire: ['Réseau polaire', 'RP'],
   decaler: ['Décaler', 'O'], conge: ['Congé', 'F'], chanfrein: ['Chanfrein', 'CH'], joindre: ['Joindre', 'J'], eclater: ['Éclater', 'X'], epaissir: ['Épaissir (panneau cintré)', 'EP'],
+  echelle1d: ['Échelle sur un axe', 'E1'], pousser: ['Déplacer d’une distance', 'DD'],
   aligner: ['Aligner', 'AL'], extruder: ['Extruder en 3D', 'EX'], zoomsel: ['Zoom sur la sélection', 'ZS'],
   courbebool: ['Booléen de courbes', 'CB'], points: ['Points de contrôle', 'PO'], toutsel: ['Tout sélectionner', 'TS'], zoom: ['Zoom étendu', 'ZE'],
   union: ['Union', 'U'], difference: ['Différence', 'D'], intersection: ['Intersection', 'I'], supprimer: ['Supprimer', 'DEL'], annuler: ['Annuler', 'Z'],
@@ -31,7 +32,7 @@ export const COMMANDES = {
 // Noms anglais de Rhino et variantes, pour les propositions pendant la frappe
 export const NOMS = {
   ligne: ['Line', 'Polyline'], polyligne: ['Polyline'], arc: ['Arc', 'Arc3Pt'], arccentre: ['Arc', 'ArcCenter'], cercle: ['Circle'], rectangle: ['Rectangle'],
-  courbe: ['InterpCrv', 'Curve'], courbecp: ['Curve', 'ControlPointCurve'], aligner: ['Align', 'Centrer', 'Alignement'], extruder: ['Extrude', 'ExtrudeCrv', 'Extrusion'], zoomsel: ['ZoomSelected', 'Zoom sélection'], deplacer: ['Move'], copier: ['Copy'], rotation: ['Rotate', 'Tourner'], miroir: ['Mirror', 'Symétrie'], echelle: ['Scale'],
+  courbe: ['InterpCrv', 'Curve'], courbecp: ['Curve', 'ControlPointCurve'], aligner: ['Align', 'Centrer', 'Alignement'], extruder: ['Extrude', 'ExtrudeCrv', 'Extrusion'], zoomsel: ['ZoomSelected', 'Zoom sélection'], echelle1d: ['Scale1D', 'Étirer', 'Redimensionner'], pousser: ['Nudge', 'Déplacer de'], deplacer: ['Move'], copier: ['Copy'], rotation: ['Rotate', 'Tourner'], miroir: ['Mirror', 'Symétrie'], echelle: ['Scale'],
   reseau: ['Array'], reseaupolaire: ['ArrayPolar'], decaler: ['Offset', 'Décalage de courbe'], conge: ['Fillet', 'FilletCorners', 'Raccord'], chanfrein: ['Chamfer'], joindre: ['Join'], eclater: ['Explode', 'Décomposer'],
   epaissir: ['OffsetCap', 'Thicken', 'Épaisseur'], courbebool: ['CurveBoolean', 'Curve booléenne', 'Courbe booléenne'], union: ['BooleanUnion', 'Booléen union'], difference: ['BooleanDifference', 'Booléen différence'],
   intersection: ['BooleanIntersection', 'Booléen intersection'], points: ['PointsOn'], toutsel: ['SelAll'], zoom: ['ZoomExtents', 'ZEA'], supprimer: ['Delete', 'Effacer'], annuler: ['Undo'],
@@ -40,7 +41,7 @@ export const NOMS = {
 // Barre d'outils regroupée (comme les panneaux de Fusion 360 / Rhino) et icônes
 export const BARRE = [
   ['Créer', ['ligne', 'rectangle', 'cercle', 'arc', 'arccentre', 'courbe', 'courbecp']],
-  ['Modifier', ['deplacer', 'copier', 'rotation', 'miroir', 'echelle', 'aligner', 'points']],
+  ['Modifier', ['deplacer', 'copier', 'rotation', 'miroir', 'echelle', 'echelle1d', 'aligner', 'points']],
   ['Répéter', ['reseau', 'reseaupolaire']],
   ['Courbes', ['decaler', 'conge', 'chanfrein', 'joindre', 'eclater', 'epaissir']],
   ['3D', ['extruder']],
@@ -70,6 +71,7 @@ export const ICONES = {
   joindre: I('<path d="M3 14 L10 7 L17 14"/><circle cx="10" cy="7" r="2" fill="currentColor"/>'),
   eclater: I('<path d="M3 15 L8.5 9.5 M11.5 9.5 L17 15 M10 4 V7"/>'),
   epaissir: I('<path d="M3 14 C7 6 13 6 17 14"/><path d="M3 17 C7 9 13 9 17 17"/><path d="M3 14 V17 M17 14 V17"/>'),
+  echelle1d: I('<rect x="3" y="7" width="8" height="6"/><rect x="3" y="7" width="14" height="6" stroke-dasharray="2 1.5"/><path d="M12 10 H17 M15 8 L17 10 L15 12"/>'),
   aligner: I('<path d="M10 2 V18" stroke-dasharray="2 1.5"/><rect x="4" y="4" width="12" height="4"/><rect x="6.5" y="12" width="7" height="4"/>'),
   extruder: I('<path d="M3 15 L9 18 L17 14 L11 11 Z"/><path d="M3 15 V8 L11 4 L17 7 V14 M3 8 L9 11 L17 7 M9 11 V18" stroke-width="1.2"/><path d="M14 2 V6 M12.5 3.5 L14 2 L15.5 3.5" stroke-width="1.2"/>'),
   courbebool: I('<circle cx="7.5" cy="8" r="5"/><circle cx="12.5" cy="8" r="5"/><path d="M10 3.7 A5 5 0 0 1 10 12.3 A5 5 0 0 1 10 3.7" fill="currentColor"/><path d="M14 13 L18 16 L16 16.4 L15 18 Z" fill="currentColor"/>'),
@@ -902,6 +904,40 @@ export class EditeurCAD {
     const W = (b.x1 - b.x0) * 1.4 + 60, H = (b.y1 - b.y0) * 1.4 + 60, ratio = this.svg.clientHeight / Math.max(1, this.svg.clientWidth);
     this.vue.w = Math.max(W, H / ratio); this.vue.x = (b.x0 + b.x1) / 2 - this.vue.w / 2; this.vue.y = -(b.y0 + b.y1) / 2 - (this.vue.w * ratio) / 2;
   }
+  // Flèches de la sélection (comme le manipulateur de Fusion) : clic sur une flèche, puis la distance
+  async cmd_pousser() {
+    const ents = await this.demanderSelection('Objets à déplacer');
+    const dir = this.flecheDir || 'R', nom = { R: 'à droite', L: 'à gauche', T: 'vers le haut', B: 'vers le bas' }[dir], u = { R: [1, 0], L: [-1, 0], T: [0, 1], B: [0, -1] }[dir];
+    this.flecheDir = null;
+    this.apercu = null;
+    const d = await this.demanderNombre(`Déplacer ${nom} de (mm)`, this.reglages.dernierePousse ?? 50);
+    this.reglages.dernierePousse = d;
+    for (const e of ents) this.remplacer(e, G.transformer(e, G.translation(u[0] * d, u[1] * d), { conserveRect: true }));
+    this.libelle = `Déplacer ${fmt(d)} mm ${nom}`;
+  }
+  fleche(dir) { this.flecheDir = dir; this.lancer('pousser'); }
+  // Échelle sur un axe (Scale1D de Rhino) : point fixe, puis la cote actuelle (2e point), puis la nouvelle cote tapée ou cliquée
+  async cmd_echelle1d() {
+    const ents = await this.demanderSelection('Objets à étirer');
+    const base = await this.demanderPoint('Point fixe (le côté qui ne bouge pas)');
+    let p1;
+    do p1 = await this.demanderPoint('Cote actuelle : clique l’autre extrémité', { base }); while (Math.hypot(p1[0] - base[0], p1[1] - base[1]) < 1e-6);
+    const L0 = Math.hypot(p1[0] - base[0], p1[1] - base[1]), u = [(p1[0] - base[0]) / L0, (p1[1] - base[1]) / L0];
+    const droit = Math.abs(u[0]) < 1e-9 || Math.abs(u[1]) < 1e-9;
+    const f = (s) => (p) => { const d = (p[0] - base[0]) * u[0] + (p[1] - base[1]) * u[1]; return [p[0] + u[0] * d * (s - 1), p[1] + u[1] * d * (s - 1)]; };
+    // un rond étiré sur un axe n'est plus un rond : il devient un contour
+    // un rond : 4 × n points, dont les quatre points cardinaux, pour que les cotes restent exactes
+    const pointsRond = (e) => (e.type === 'cercle' ? ((n) => Array.from({ length: n }, (_, i) => [e.cx + e.r * Math.cos((2 * Math.PI * i) / n), e.cy + e.r * Math.sin((2 * Math.PI * i) / n)]))(4 * Math.max(24, Math.ceil(e.r / 10))) : G.echantillonner(e)[0].pts);
+    const etire = (e, s) => (['cercle', 'arc'].includes(e.type) && Math.abs(s - 1) > 1e-12 ? G.transformer({ ...e, type: 'poly', pts: pointsRond(e), ferme: e.type === 'cercle' }, f(s)) : G.transformer(e, f(s), { conserveRect: droit }));
+    const longueur = (p) => (p[0] - base[0]) * u[0] + (p[1] - base[1]) * u[1];
+    this.apercu = (p) => (Math.abs(longueur(p)) > 1e-6 ? ents.map((e) => etire(e, longueur(p) / L0)) : null);
+    const r = await this.demanderPoint(`Nouvelle cote (actuelle ${fmt(L0)}) : tape la longueur puis Entrée, ou clique`, { base, valeur: true, infos: (p) => `${fmt(longueur(p))} (× ${(longueur(p) / L0).toFixed(3).replace('.', ',')})` });
+    const s = Array.isArray(r) ? longueur(r) / L0 : r.valeur / L0;
+    if (!(Math.abs(s) > 1e-9)) return;
+    const res = ents.map((e) => etire(e, s));
+    ents.forEach((e, i) => this.remplacer(e, res[i]));
+    this.libelle = `Étirer ${fmt(L0)} → ${fmt(L0 * s)}`;
+  }
   async cmd_points() { this.pointsActifs = !this.pointsActifs; }
   async cmd_toutsel() { this.sel = this.etat.entites.map((e) => e.id); }
   async cmd_zoom() { this.zoomEtendu(); }
@@ -958,6 +994,8 @@ export class EditeurCAD {
     const svg = this.svg;
     svg.addEventListener('contextmenu', (e) => e.preventDefault());
     svg.addEventListener('pointerdown', (ev) => {
+      const fl = ev.target.closest?.('[data-fleche]');
+      if (fl && ev.button === 0 && !this.attente) { ev.preventDefault(); return this.fleche(fl.dataset.fleche); }
       const brut = this.pointEcran(ev);
       this.curseur = brut;
       if (ev.button === 2 || ev.button === 1) { this.glisse = { pan: true, cx: ev.clientX, cy: ev.clientY, x: this.vue.x, y: this.vue.y }; return; }
@@ -1147,6 +1185,13 @@ export class EditeurCAD {
     }
     // poignées
     for (const [, p] of this.poignees()) s += `<rect x="${p[0] - 4 * k}" y="${-p[1] - 4 * k}" width="${8 * k}" height="${8 * k}" fill="#fff" stroke="#d2691e" stroke-width="${1.5 * k}"/>`;
+    // flèches de déplacement sur la sélection
+    if (!this.attente && !this.glisse && this.sel.length) {
+      const bs = this.selectionnees().map(G.boite), b = { x0: Math.min(...bs.map((x) => x.x0)), x1: Math.max(...bs.map((x) => x.x1)), y0: Math.min(...bs.map((x) => x.y0)), y1: Math.max(...bs.map((x) => x.y1)) };
+      const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, g = 22 * k, L = 18 * k, w = 7 * k;
+      const fl = (d, x, y, ux, uy) => `<g class="fleche" data-fleche="${d}" style="cursor:pointer"><circle cx="${x + ux * L / 2}" cy="${-(y + uy * L / 2)}" r="${13 * k}" fill="transparent"/><path d="M${x} ${-y} L${x + ux * L} ${-(y + uy * L)} M${x + ux * L - uy * w - ux * w} ${-(y + uy * L + ux * w - uy * w)} L${x + ux * L} ${-(y + uy * L)} L${x + ux * L + uy * w - ux * w} ${-(y + uy * L - ux * w - uy * w)}" stroke="#7a4fa0" stroke-width="${2.4 * k}" fill="none" stroke-linecap="round"/></g>`;
+      s += fl('R', b.x1 + g * 0.4, cy, 1, 0) + fl('L', b.x0 - g * 0.4, cy, -1, 0) + fl('T', cx, b.y1 + g * 0.4, 0, 1) + fl('B', cx, b.y0 - g * 0.4, 0, -1);
+    }
     // cotes de la sélection
     for (const e of this.selectionnees().slice(0, 6)) s += this.coteEntite(e, k);
     // boîte de sélection

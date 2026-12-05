@@ -284,3 +284,7 @@ table.edit td { vertical-align: middle; }
 .carte.contraintes .contrainte b { color: #7a4fa0; }
 .carte.contraintes .unite { width: 90px; margin-left: auto; }
 .carte.contraintes { border-color: #b89ad1; }
+
+.carte.extrusion { border-color: #2f6fb3; }
+.carte.extrusion .carte-titre b { color: #2f6fb3; }
+#ds-svg .fleche:hover path { stroke: #d2691e; }
