@@ -279,3 +279,8 @@ table.edit td { vertical-align: middle; }
 .cad-invite button.opt { border: 1px solid var(--ligne); background: white; border-radius: 4px; padding: 0 5px; margin: 0 1px; font: inherit; font-size: 11px; cursor: pointer; color: var(--texte); }
 .cad-invite button.opt b { color: var(--accent); }
 .cad-invite button.opt:hover { background: var(--accent-doux); }
+
+.carte.contraintes .contrainte { display: flex; align-items: center; gap: 6px; font-size: 12.5px; margin: 4px 0; }
+.carte.contraintes .contrainte b { color: #7a4fa0; }
+.carte.contraintes .unite { width: 90px; margin-left: auto; }
+.carte.contraintes { border-color: #b89ad1; }

@@ -288,6 +288,11 @@ table.edit td { vertical-align: middle; }
 .cad-invite button.opt { border: 1px solid var(--ligne); background: white; border-radius: 4px; padding: 0 5px; margin: 0 1px; font: inherit; font-size: 11px; cursor: pointer; color: var(--texte); }
 .cad-invite button.opt b { color: var(--accent); }
 .cad-invite button.opt:hover { background: var(--accent-doux); }
+
+.carte.contraintes .contrainte { display: flex; align-items: center; gap: 6px; font-size: 12.5px; margin: 4px 0; }
+.carte.contraintes .contrainte b { color: #7a4fa0; }
+.carte.contraintes .unite { width: 90px; margin-left: auto; }
+.carte.contraintes { border-color: #b89ad1; }
 </style>
   <script type="importmap">
   {
@@ -4932,6 +4937,14 @@ const ICONES = {
 
 class Annule extends Error {}
 
+// Alignement d'une boîte b sur une référence : déplacement (dx, dy) à appliquer
+const SENS_ALIGN = { H: 'sur la même horizontale', V: 'sur la même verticale', C: 'centré', L: 'aligné à gauche', R: 'aligné à droite', T: 'aligné en haut', B: 'aligné en bas' };
+const SYMBOLE_ALIGN = { H: '═', V: '‖', C: '⊕', L: '⇤', R: '⇥', T: '⤒', B: '⤓' };
+function deplacementAlign(sens, decal, ref, b) {
+  const cx = (ref.x0 + ref.x1) / 2, cy = (ref.y0 + ref.y1) / 2, bx = (b.x0 + b.x1) / 2, by = (b.y0 + b.y1) / 2;
+  return { H: [0, cy - by + decal], V: [cx - bx + decal, 0], C: [cx - bx, cy - by], L: [ref.x0 - b.x0 + decal, 0], R: [ref.x1 - b.x1 - decal, 0], T: [0, ref.y1 - b.y1 - decal], B: [0, ref.y0 - b.y0 + decal] }[sens];
+}
+
 class EditeurCAD {
   static boite(e) { return G.boite(e); }
   constructor({ svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord, onCommande, historique, onExtruder }) {
@@ -4945,6 +4958,7 @@ class EditeurCAD {
     this.apercu = null;
     this.contrainteAngle = null;
     etat.entites ||= [];
+    etat.contraintes ||= [];
     etat.compteur ||= 0;
     this.propositions = [];
     this.journaliser();
@@ -4965,7 +4979,8 @@ class EditeurCAD {
   // Historique des étapes : une étape par commande terminée, on peut revenir à n'importe laquelle d'un clic
   memoriser() {}
   journaliser() {
-    const s = JSON.stringify(this.etat.entites);
+    this.etat.contraintes ||= [];
+    const s = JSON.stringify({ e: this.etat.entites, c: this.etat.contraintes });
     if (this.journalDe !== this.etat) { this.journalDe = this.etat; this.journal = [{ nom: 'Début', etat: s }]; this.pos = 0; return this.afficherHistorique(); }
     if (s === this.journal[this.pos].etat) { this.libelle = null; return; }
     this.journal = this.journal.slice(0, this.pos + 1);
@@ -4979,7 +4994,8 @@ class EditeurCAD {
     if (this.journalDe !== this.etat || i < 0 || i >= this.journal.length || i === this.pos) return;
     if (this.attente) { this.attente.rejeter(new Annule()); this.attente = null; this.apercu = null; }
     this.pos = i;
-    this.etat.entites = JSON.parse(this.journal[i].etat);
+    const j = JSON.parse(this.journal[i].etat);
+    this.etat.entites = j.e; this.etat.contraintes = j.c || [];
     this.sel = [];
     this.onChange?.(); this.dessiner(); this.onSelection?.([]);
     this.afficherHistorique();
@@ -4993,7 +5009,23 @@ class EditeurCAD {
     b.querySelectorAll('[data-etape]').forEach((x) => (x.onclick = () => this.allerA(+x.dataset.etape)));
     b.scrollLeft = b.scrollWidth;
   }
-  valider() { this.journaliser(); this.onChange?.(); this.dessiner(); this.onSelection?.(this.selectionnees()); }
+  // Contraintes : chaque forme contrainte est replacée sur sa référence après chaque modification
+  // (plusieurs passes pour les chaînes : A suit B qui suit C). Une contrainte dont une forme a disparu est retirée.
+  appliquerContraintes() {
+    const C = (this.etat.contraintes ||= []);
+    this.etat.contraintes = C.filter((c) => this.entite(c.cible) && this.entite(c.ref) && c.cible !== c.ref);
+    for (let passe = 0; passe < 6; passe++) {
+      let bouge = false;
+      for (const c of this.etat.contraintes) {
+        const e = this.entite(c.cible), [dx, dy] = deplacementAlign(c.sens, c.decal || 0, G.boite(this.entite(c.ref)), G.boite(e));
+        if (Math.abs(dx) > 1e-9 || Math.abs(dy) > 1e-9) { this.remplacer(e, G.transformer(e, G.translation(dx, dy), { conserveRect: true })); bouge = true; }
+      }
+      if (!bouge) break;
+    }
+  }
+  contraintesDe(id) { return (this.etat.contraintes || []).filter((c) => c.cible === id || c.ref === id); }
+  retirerContrainte(c) { this.etat.contraintes = this.etat.contraintes.filter((x) => x !== c); this.libelle = 'Contrainte retirée'; this.valider(); }
+  valider() { this.appliquerContraintes(); this.journaliser(); this.onChange?.(); this.dessiner(); this.onSelection?.(this.selectionnees()); }
   // les options entre parenthèses se cliquent aussi, comme dans Rhino
   message(t) {
     this.invite.innerHTML = String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\b([A-Z]) ?: ?([^·)]+)/g, '<button class="opt" data-opt="$1"><b>$1</b> $2</button>');
@@ -5676,11 +5708,8 @@ class EditeurCAD {
       { H: 'H', V: 'V', C: 'C', L: 'L', R: 'R', T: 'T', B: 'B', G: 'L', D: 'R', HA: 'T', BA: 'B' });
     const ids = ents.map((e) => e.id), bs = ents.map(G.boite);
     const tout = { x0: Math.min(...bs.map((b) => b.x0)), x1: Math.max(...bs.map((b) => b.x1)), y0: Math.min(...bs.map((b) => b.y0)), y1: Math.max(...bs.map((b) => b.y1)) };
-    let decal = 0;
-    const cible = (ref, b) => {
-      const cx = (ref.x0 + ref.x1) / 2, cy = (ref.y0 + ref.y1) / 2, bx = (b.x0 + b.x1) / 2, by = (b.y0 + b.y1) / 2;
-      return { H: [0, cy - by + decal], V: [cx - bx + decal, 0], C: [cx - bx, cy - by], L: [ref.x0 - b.x0 + decal, 0], R: [ref.x1 - b.x1 - decal, 0], T: [0, ref.y1 - b.y1 - decal], B: [0, ref.y0 - b.y0 + decal] }[sens];
-    };
+    let decal = 0, garder = this.reglages.garderContrainte ?? true;
+    const cible = (ref, b) => deplacementAlign(sens, decal, ref, b);
     const appliquer = (ref) => ents.map((e, i) => { const [dx, dy] = cible(ref, bs[i]); return G.transformer(e, G.translation(dx, dy), { conserveRect: true }); });
     const refDe = (p) => {
       const e = this.toucher(p);
@@ -5688,12 +5717,25 @@ class EditeurCAD {
       return { x0: p[0], x1: p[0], y0: p[1], y1: p[1] };
     };
     const nomSens = { H: 'sur la même horizontale', V: 'sur la même verticale', C: 'centrés', L: 'à gauche', R: 'à droite', T: 'en haut', B: 'en bas' }[sens];
-    const invite = () => `Aligner ${nomSens} : clique la forme ou le point de référence · Entrée : entre eux${sens !== 'C' ? ` ( Décalage=${fmt(decal)} mm : tape une valeur )` : ''}`;
+    const invite = () => `Aligner ${nomSens} : clique la forme ou le point de référence · Entrée : entre eux ( ${sens !== 'C' ? `Décalage=${fmt(decal)} mm, tape une valeur · ` : ''}K : lien ${garder ? 'gardé' : 'non gardé'} )`;
     this.apercu = (p) => appliquer(refDe(p));
-    const p = await this.demanderPoint(invite(), { finEntree: true, ignorer: ids, surNombre: (n) => { decal = n; return invite(); } });
+    let p;
+    for (;;) {
+      p = await this.demanderPoint(invite(), { finEntree: true, ignorer: ids, choix: { K: 'lien' }, surNombre: (n) => { decal = n; return invite(); } });
+      if (p?.choix) { garder = !garder; this.reglages.garderContrainte = garder; continue; }
+      break;
+    }
     const res = appliquer(p ? refDe(p) : tout);
     ents.forEach((e, i) => this.remplacer(e, res[i]));
-    this.libelle = `Aligner ${nomSens}`;
+    // la forme cliquée devient la référence d'une contrainte : si elle bouge, les objets la suivent
+    const refE = p && this.toucher(p);
+    if (garder && refE && !ids.includes(refE.id)) for (const id of ids) {
+      // une seule contrainte par axe et par forme : la nouvelle remplace l'ancienne
+      const axe = (s) => ({ H: 'y', T: 'y', B: 'y', V: 'x', L: 'x', R: 'x', C: 'xy' }[s]);
+      this.etat.contraintes = this.etat.contraintes.filter((c) => !(c.cible === id && [...axe(c.sens)].some((a) => axe(sens).includes(a))));
+      this.etat.contraintes.push({ cible: id, ref: refE.id, sens, decal });
+    }
+    this.libelle = `${garder && p ? 'Contrainte' : 'Aligner'} ${nomSens}`;
     this.sel = ids;
   }
   // Extruder (EX) : la forme fermée devient un panneau 3D qui reste lié au dessin
@@ -5831,7 +5873,10 @@ class EditeurCAD {
         this.memoriser();
         if (ev.ctrlKey || ev.altKey) this.sel = gl.ents.map((e) => this.ajouter(G.transformer(e, f, { conserveRect: true })).id);
         else for (const e of gl.ents) this.remplacer(e, G.transformer(e, f, { conserveRect: true }));
+        this.libelle = ev.ctrlKey || ev.altKey ? 'Copier' : 'Déplacer';
         this.valider();
+        const lie = gl.ents.find((e) => (this.etat.contraintes || []).some((c) => c.cible === e.id));
+        if (lie && !this.attente) this.message(`${lie.id} est contrainte : elle reste sur sa référence. Retire la contrainte (à gauche) pour la bouger librement sur cet axe.`);
       } else if (gl.deplacer) { this.sel = [gl.seul]; this.valider(); }
       if (gl.boite) {
         const [a, b] = [gl.boite, gl.fin];
@@ -5929,6 +5974,13 @@ class EditeurCAD {
       <rect x="${this.vue.x - this.vue.w}" y="${this.vue.y - this.vue.h * 2}" width="${this.vue.w * 3}" height="${this.vue.h * 5}" fill="url(#cad-G)"/>
       <line x1="${this.vue.x - this.vue.w}" y1="0" x2="${this.vue.x + 2 * this.vue.w}" y2="0" stroke="#c0392b" stroke-width="${k}" opacity=".45"/><line x1="0" y1="${this.vue.y - 2 * this.vue.h}" x2="0" y2="${this.vue.y + 3 * this.vue.h}" stroke="#3c8c4a" stroke-width="${k}" opacity=".45"/>`;
     s += this.fond?.(k) || ''; // meubles construits sur les courbes
+    for (const c of this.etat.contraintes || []) {
+      const e = this.entite(c.cible), r = this.entite(c.ref);
+      if (!e || !r) continue;
+      const b = G.boite(e), on = this.sel.includes(e.id) || this.sel.includes(r.id), x = b.x1 + 4 * k, y = -b.y1 - 4 * k;
+      if (on) { const br = G.boite(r); s += `<line x1="${(b.x0 + b.x1) / 2}" y1="${-(b.y0 + b.y1) / 2}" x2="${(br.x0 + br.x1) / 2}" y2="${-(br.y0 + br.y1) / 2}" stroke="#7a4fa0" stroke-width="${k}" stroke-dasharray="${3 * k} ${3 * k}"/>`; }
+      s += `<g class="badge-contrainte"><rect x="${x}" y="${y - 12 * k}" width="${16 * k}" height="${14 * k}" rx="${3 * k}" fill="#7a4fa0" opacity="${on ? 1 : 0.75}"/><text x="${x + 8 * k}" y="${y - 2 * k}" font-size="${10 * k}" fill="#fff" text-anchor="middle" font-family="Inter, sans-serif">${SYMBOLE_ALIGN[c.sens]}</text></g>`;
+    }
     for (const e of this.etat.entites) {
       const on = this.sel.includes(e.id);
       const ferme = G.contoursFermes(e).length > 0;
@@ -6000,7 +6052,7 @@ class EditeurCAD {
     return texte((b.x0 + b.x1) / 2, b.y1 + 10 * k, t);
   }
 }
-return { ACCROCHAGES, COMMANDES, NOMS, BARRE, ICONES, EditeurCAD };
+return { ACCROCHAGES, COMMANDES, NOMS, BARRE, ICONES, SENS_ALIGN, EditeurCAD };
 })();
 
 const __m_main = (() => {
@@ -6011,7 +6063,7 @@ const { RESEAU_DEFAUT, SCHEMA_RESEAU } = __m_model_briques;
 const { schemaCaisson, TYPOLOGIES, SCHEMA_LIBRE, SCHEMAS, CONSTRUCTION } = __m_model_caisson;
 const { etapesPose, etapesAssemblage } = __m_model_montage;
 const { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } = __m_render_modeles3d;
-const { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES } = __m_cad_editeur;
+const { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES, SENS_ALIGN } = __m_cad_editeur;
 const { contoursFermes: contoursFermesCAD, contoursPourExtrusion: contoursPourExtrusionCAD, arcTroisPoints: arcTroisPointsCAD, epaissir: epaissirCAD } = __m_cad_geometrie;
 const { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, typesPourCourbe, boiteModule, aimanter, genererModule } = __m_model_projet;
 const { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } = __m_model_debit;
@@ -7330,6 +7382,18 @@ function panneauDessin() {
     <div class="carte"><h2>Souris et clavier</h2><div class="note" style="line-height:1.6">
     Fenêtre vers la droite : ce qui est dedans. Vers la gauche : ce qu’elle touche. Maj ajoute, Ctrl enlève.<br>Clic droit = Entrée · Maj ou F8 = ortho · F10 = points de contrôle<br><b>600</b> longueur · <b>600,400</b> cotes ou point · <b>@dx,dy</b> relatif · <b>@800&lt;45</b> longueur et angle · <b>&lt;45</b> bloque l’angle</div></div>`;
   $('#panneau-dessin').firstElementChild.after(carteMeubleCourbe(e));
+  // contraintes de la forme sélectionnée : lisibles, décalage modifiable, suppression
+  const cs = e ? cad.contraintesDe(e.id) : [];
+  if (cs.length) {
+    const d = document.createElement('div');
+    d.className = 'carte contraintes';
+    d.innerHTML = `<h2>Contraintes (${cs.length})</h2>` + cs.map((c, i) => `<div class="contrainte">${c.cible === e.id ? `<b>${SENS_ALIGN[c.sens]}</b> sur ${c.ref}` : `${c.cible} est <b>${SENS_ALIGN[c.sens]}</b> sur cette forme`}
+      ${c.sens !== 'C' ? `<span class="unite"><input type="number" step="1" data-ct="${i}" value="${c.decal || 0}"><span>mm</span></span>` : ''}<button class="btn-mini danger" data-ctx="${i}" title="Retirer cette contrainte">✕</button></div>`).join('')
+      + '<div class="note">Les formes contraintes suivent leur référence quand elle bouge. Retire la contrainte pour les déplacer librement sur cet axe.</div>';
+    d.querySelectorAll('[data-ct]').forEach((x) => (x.onchange = () => { const v = parseFloat(x.value); if (isNaN(v)) return; cs[+x.dataset.ct].decal = v; cad.libelle = 'Décalage modifié'; cad.valider(); }));
+    d.querySelectorAll('[data-ctx]').forEach((x) => (x.onclick = () => cad.retirerContrainte(cs[+x.dataset.ctx])));
+    $('#panneau-dessin').firstElementChild.after(d);
+  }
   majApercuCourbe();
   document.querySelectorAll('[data-ep]').forEach((i) => (i.onchange = () => {
     const v = parseFloat(i.value); if (isNaN(v)) return;
@@ -8237,7 +8301,7 @@ if (q.has('testdessin2')) setTimeout(async () => {
     ok('AL L + décalage 50 : bord gauche à 50 mm du bord gauche du rond', B(carre) === '650,150,950,450', B(carre));
     $('#cad-invite').querySelector('[data-opt]') || true;
     // historique
-    const n = cad.journal.length; ok('historique : une étape par commande', n === 4 && cad.journal.map((x) => x.nom).slice(-2).every((x) => /^Aligner/.test(x)), cad.journal.map((x) => x.nom).join(' > '));
+    const n = cad.journal.length; ok('historique : une étape par commande', n === 4 && cad.journal.map((x) => x.nom).slice(-2).every((x) => /^(Aligner|Contrainte)/.test(x)), cad.journal.map((x) => x.nom).join(' > '));
     cad.allerA(1); ok('clic sur l’étape 1 : retour avant les alignements', B(cad.entite(carre.id)) === '-700,-600,-400,-300', B(cad.entite(carre.id)));
     cad.refaire(); cad.refaire(); ok('refaire jusqu’au bout', B(cad.entite(carre.id)) === '650,150,950,450', B(cad.entite(carre.id)));
     // aperçu de la longueur tapée
@@ -8259,6 +8323,49 @@ if (q.has('testdessin2')) setTimeout(async () => {
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', bubbles: true })); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }));
     ok('ZS : zoom sur la sélection', /Zoom sur la sélection/.test($('#aide').textContent), $('#aide').textContent);
     if (q.get('testdessin2') === 'vue') { changerOnglet('dessin'); cad.sel = [carre.id]; await clic(-200, -200); await taper('AL'); }
+  } catch (err) { res.push('ERREUR ' + err.stack); }
+  console.log('TESTCAD ' + res.join(' | '));
+}, 500);
+if (q.has('testcontraintes')) setTimeout(async () => {
+  projet = nouveauProjet(); preparerProjet(); projet.esquisse.entites = []; sel = { moduleId: null, pieceId: null };
+  changerOnglet('dessin'); await new Promise((r) => setTimeout(r, 150));
+  cad.etat = projet.esquisse; cad.sel = []; recalculer(false);
+  const res = [], ok = (n, c, d) => res.push(`${c ? 'OK ' : 'ECHEC '}${n} (${d})`), svg = $('#ds-svg'), inp = $('#cad-saisie'), att = () => new Promise((r) => setTimeout(r, 30));
+  const P = (x, y) => { const p = svg.createSVGPoint(); p.x = x; p.y = -y; const s = p.matrixTransform(svg.getScreenCTM()); return [s.x, s.y]; };
+  const ev = (t, x, y, o = {}) => { const [a, b] = P(x, y); (document.elementFromPoint(a, b) || svg).dispatchEvent(new PointerEvent(t, { clientX: a, clientY: b, button: 0, bubbles: true, ...o })); };
+  const clic = async (x, y) => { ev('pointermove', x, y); ev('pointerdown', x, y); ev('pointerup', x, y); await att(); };
+  const glisser = async (a, b) => { ev('pointermove', ...a); ev('pointerdown', ...a); await att(); ev('pointermove', (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); ev('pointermove', ...b); ev('pointerup', ...b); await att(); };
+  const taper = async (txt) => { inp.focus(); inp.value = txt; inp.dispatchEvent(new Event('input', { bubbles: true })); await att(); inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await att(); };
+  const E = (id) => cad.entite(id), B = (e) => { const b = cad.constructor.boite(e); return [b.x0, b.y0, b.x1, b.y1].map((v) => Math.round(v * 1000) / 1000).join(','); };
+  try {
+    cad.vue = { x: -1500, y: -1100, w: 4000, h: 2400 }; cad.dessiner();
+    const rond = cad.ajouter({ type: 'cercle', cx: 1000, cy: 300, r: 400 }).id, carre = cad.ajouter({ type: 'rect', x: -700, y: -500, w: 300, h: 300 }).id, barre = cad.ajouter({ type: 'rect', x: -1200, y: 600, w: 200, h: 50 }).id;
+    cad.valider(); await att();
+    await clic(-550, -500); await taper('AL'); await taper('C'); await clic(1400, 300);
+    ok('carré centré sur le rond, contrainte gardée', B(E(carre)) === '850,150,1150,450' && cad.etat.contraintes.length === 1, B(E(carre)));
+    ok('badge de contrainte affiché', svg.querySelectorAll('.badge-contrainte').length === 1, '');
+    await clic(1000, 700); await glisser([1000, 700], [1300, 900]);
+    ok('le rond glissé de 300 × 200 : le carré suit', B(E(carre)) === '1150,350,1450,650', B(E(carre)) + ' rond ' + B(E(rond)));
+    cad.sel = [rond]; panneauDessin(); const champR = document.querySelector('[data-ep="r"]'); champR.value = 600; champR.onchange(); await att();
+    ok('rayon du rond changé : le carré reste centré', B(E(carre)) === '1150,350,1450,650', B(E(carre)));
+    // barre alignée à gauche du rond avec 50 mm de décalage, puis le rond grandit
+    cad.sel = []; await clic(-1100, 600); await taper('AL'); await taper('L'); await taper('50'); await clic(1900, 500);
+    ok('barre à 50 mm du bord gauche du rond', B(E(barre)) === '750,600,950,650', B(E(barre)));
+    cad.sel = [rond]; panneauDessin(); const r2 = document.querySelector('[data-ep="r"]'); r2.value = 500; r2.onchange(); await att();
+    ok('rond rétréci : la barre garde ses 50 mm', B(E(barre)) === '850,600,1050,650', B(E(barre)));
+    cad.sel = [barre]; panneauDessin(); const dec = document.querySelector('[data-ct]'); dec.value = 120; dec.onchange(); await att();
+    ok('décalage modifié à gauche : 120 mm', B(E(barre)) === '920,600,1120,650', B(E(barre)));
+    await glisser([1020, 600], [1020, 300]);
+    ok('la barre se déplace librement en hauteur, pas en largeur', B(E(barre)) === '920,300,1120,350', B(E(barre)));
+    cad.annuler(); ok('Ctrl+Z annule le déplacement', B(E(barre)) === '920,600,1120,650', B(E(barre)));
+    cad.annuler(); ok('Ctrl+Z annule aussi le changement de décalage', cad.etat.contraintes.find((c) => c.cible === barre)?.decal === 50, cad.etat.contraintes.find((c) => c.cible === barre)?.decal);
+    cad.refaire(); cad.refaire();
+    cad.sel = [barre]; panneauDessin(); document.querySelector('[data-ctx]').click(); await att();
+    const avant = B(E(barre)); cad.entite(rond).cx += 500; cad.valider(); await att();
+    ok('contrainte retirée : la barre ne suit plus', B(E(barre)) === avant && B(E(carre)) === '1650,350,1950,650', B(E(barre)) + ' / carré ' + B(E(carre)));
+    cad.sel = [rond]; cad.lancer('supprimer'); await att();
+    ok('rond supprimé : sa contrainte disparaît', cad.etat.contraintes.length === 0, cad.etat.contraintes.length);
+    if (q.get('testcontraintes') === 'vue') { cad.annuler(); cad.sel = [carre]; await att(); cad.valider(); cad.zoomEtendu(); }
   } catch (err) { res.push('ERREUR ' + err.stack); }
   console.log('TESTCAD ' + res.join(' | '));
 }, 500);
