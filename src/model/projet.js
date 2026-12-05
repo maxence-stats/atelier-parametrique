@@ -189,7 +189,15 @@ export function suivreTraces(projet) {
       d = genererModule(m).decal;
     } else if (m.typo === 'libre') {
       const b = boite(e);
-      Object.assign(m.params, { L: b.x1 - b.x0, H: b.y1 - b.y0, contours: contoursPourExtrusion([e]).map((c) => c.map(([x, y]) => [x - b.x0, y - b.y0])) });
+      // trous : esquisses enlevées du panneau (découpe exacte quand la bibliothèque de géométrie est chargée)
+      let cs = contoursPourExtrusion([e]);
+      const trous = (m.params.trous || []).map((id) => (projet.esquisse?.entites || []).find((x) => x.id === id)).filter(Boolean);
+      if (trous.length) {
+        const C = globalThis.ClipperLib, K = 1000, vC = (l) => l.map((c) => c.map(([x, y]) => ({ X: Math.round(x * K), Y: Math.round(y * K) })));
+        if (C) { const c = new C.Clipper(), sol = new C.Paths(); c.AddPaths(vC(cs), C.PolyType.ptSubject, true); c.AddPaths(vC(contoursPourExtrusion(trous)), C.PolyType.ptClip, true); c.Execute(C.ClipType.ctDifference, sol, C.PolyFillType.pftNonZero, C.PolyFillType.pftNonZero); if (sol.length) cs = contoursPourExtrusion([{ type: 'region', contours: sol.map((q) => q.map((w) => [w.X / K, w.Y / K])) }]); }
+        else cs = contoursPourExtrusion([e, ...trous]);
+      }
+      Object.assign(m.params, { L: b.x1 - b.x0, H: b.y1 - b.y0, contours: cs.map((c) => c.map(([x, y]) => [x - b.x0, y - b.y0])) });
       // vu de dessus : le centre va en x et z ; vu de face : en x et en hauteur (bas de la forme)
       d = m.params.orientation === 'face' ? [(b.x0 + b.x1) / 2, b.y0] : [(b.x0 + b.x1) / 2, -(b.y0 + b.y1) / 2];
     } else { m.params.largeur = Math.round(e.w); m.params.profondeur = Math.round(e.h); d = [e.x + e.w / 2, -(e.y + e.h / 2)]; }

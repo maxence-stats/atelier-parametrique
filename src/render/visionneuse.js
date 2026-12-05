@@ -567,7 +567,9 @@ export class Visionneuse {
   }
 
   clic(e, vue, piece = e.ctrlKey && e.shiftKey) {
-    const hit = this.viser(e, vue || this.vues[1]);
+    // un outil qui attend une esquisse la cherche avant les meubles (elle peut être sous un plateau)
+    const avant = this.preferEsquisse?.();
+    const hit = avant ? null : this.viser(e, vue || this.vues[1]);
     // pas de meuble sous la souris : une esquisse ?
     if (!hit && this.esquisse?.visible && this.esquisse.children.length) {
       const v = vue || this.vues[1], r = v.div.getBoundingClientRect();
@@ -577,7 +579,8 @@ export class Visionneuse {
       const h = this.raycaster.intersectObjects(this.esquisse.children, false)[0];
       if (h) return this.onEsquisse(h.object.userData.esquisse, e);
     }
-    this.onSelection(hit ? { moduleId: hit.object.userData.moduleId, pieceId: piece ? hit.object.userData.pieceId : null } : { moduleId: null, pieceId: null }, piece ? null : e);
+    if (avant) { const h2 = this.viser(e, vue || this.vues[1]); if (h2) return this.onSelection({ moduleId: h2.object.userData.moduleId, pieceId: null, piece: h2.object.userData.pieceId, pt: this.meuble.worldToLocal(h2.point.clone()).toArray() }, e); }
+    this.onSelection(hit ? { moduleId: hit.object.userData.moduleId, pieceId: piece ? hit.object.userData.pieceId : null, piece: hit.object.userData.pieceId, pt: this.meuble.worldToLocal(hit.point.clone()).toArray() } : { moduleId: null, pieceId: null }, piece ? null : e);
   }
 
   // ---------- Courbes de l'onglet Dessin, vues au sol (vue de dessus du dessin = sol de la pièce), sélection partagée

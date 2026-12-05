@@ -122,7 +122,7 @@ details.groupe[open] summary::after { content: '–'; }
 
 /* ---------- Vue 3D */
 .vue { position: relative; min-width: 0; }
-#canvas-3d { position: absolute; inset: 0; }
+#canvas-3d { position: absolute; inset: 46px 0 0 0; }
 .vue-outils button, .vue-outils label { white-space: nowrap; }
 .vue-outils {
   position: absolute; left: 50%; transform: translateX(-50%); bottom: 12px; display: flex; gap: 8px; align-items: center; z-index: 5;
@@ -133,7 +133,7 @@ details.groupe[open] summary::after { content: '–'; }
 .vue-outils input[type=range] { accent-color: var(--accent); width: 130px; }
 .sep { width: 1px; height: 18px; background: var(--ligne); }
 .resume {
-  position: absolute; right: 12px; top: 12px; background: rgba(248,247,245,.94);
+  position: absolute; right: 12px; top: 58px; background: rgba(248,247,245,.94);
   border: 1px solid var(--ligne); border-radius: 8px; padding: 8px 12px; font-family: var(--mono); font-size: 12px; line-height: 1.6;
 }
 .aide.alerte { background: var(--accent); color: white; font-weight: 600; }
@@ -288,3 +288,21 @@ table.edit td { vertical-align: middle; }
 .carte.extrusion { border-color: #2f6fb3; }
 .carte.extrusion .carte-titre b { color: #2f6fb3; }
 #ds-svg .fleche:hover path { stroke: #d2691e; }
+
+/* Barre d'outils du Modèle 3D (façon Fusion 360) */
+.barre3d { position: absolute; top: 0; left: 0; right: 0; height: 46px; display: flex; align-items: stretch; gap: 0; padding: 3px 8px 0; background: var(--surface); border-bottom: 1px solid var(--ligne); z-index: 6; overflow-x: auto; }
+.barre3d .groupe3d { display: flex; flex-direction: column; align-items: center; padding: 0 8px; border-right: 1px solid #eeeae4; }
+.barre3d .groupe3d:last-child { border-right: none; }
+.barre3d .icones { display: flex; gap: 1px; }
+.barre3d .titre { font-size: 9px; text-transform: uppercase; letter-spacing: .7px; color: var(--texte-2); }
+.barre3d button { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 7px; border: 1px solid transparent; background: none; border-radius: 6px; cursor: pointer; color: var(--texte); font-size: 12px; white-space: nowrap; }
+.barre3d button svg { width: 18px; height: 18px; }
+.barre3d button:hover { background: var(--accent-doux); border-color: #e6c9b2; }
+.barre3d button.actif { background: var(--texte); color: white; }
+.outil3d { position: absolute; top: 54px; left: 50%; transform: translateX(-50%); z-index: 7; min-width: 340px; max-width: 520px; background: var(--surface); border: 2px solid #2f6fb3; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 10px 12px; }
+.outil3d .tete { display: flex; align-items: center; gap: 8px; font-weight: 600; color: #2f6fb3; }
+.outil3d .tete button { margin-left: auto; }
+.outil3d .etape { font-size: 13px; margin: 6px 0 2px; }
+.outil3d .etape b { color: #2f6fb3; }
+.outil3d .champ { margin: 6px 0; }
+.outil3d .ligne-btn { margin-top: 8px; }

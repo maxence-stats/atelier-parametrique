@@ -6,7 +6,8 @@ import { schemaCaisson, TYPOLOGIES, SCHEMA_LIBRE, SCHEMAS, CONSTRUCTION } from '
 import { etapesPose, etapesAssemblage } from './model/montage.js';
 import { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } from './render/modeles3d.js';
 import { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES, SENS_ALIGN } from './cad/editeur.js';
-import { contoursFermes as contoursFermesCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD } from './cad/geometrie.js';
+import { chargerClipper } from './model/dessin.js';
+import { sommetsDe as sommetsDeCAD, arrondirSommet as arrondirSommetCAD, chanfreinSommet as chanfreinSommetCAD, contoursFermes as contoursFermesCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD } from './cad/geometrie.js';
 import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, typesPourCourbe, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
 import { exporterExcel } from './export/excel.js';
@@ -105,6 +106,116 @@ function afficherResume() {
 }
 
 // ---------- Inspecteur (panneau gauche)
+// ---------- Barre d'outils du Modèle 3D : chaque outil guide pas à pas dans un panneau au centre
+let outil3d = null;
+vue.preferEsquisse = () => !!outil3d && (outil3d === OUTILS3D.extruder || (outil3d === OUTILS3D.percer && !OUTILS3D.percer.trou));
+const I3 = (d) => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICONE_PERCER = I3('<rect x="3" y="6" width="14" height="10"/><circle cx="10" cy="11" r="3" stroke-dasharray="1.6 1.2"/><path d="M10 1 V6 M8.5 4.5 L10 6 L11.5 4.5"/>');
+function finirOutil3d(msg) {
+  outil3d = null;
+  $('#outil3d').hidden = true;
+  document.querySelectorAll('#barre3d [data-o3]').forEach((b) => b.classList.remove('actif'));
+  if (msg) $('#aide').textContent = msg;
+}
+function panneauOutil3d(nom, etape, corps = '') {
+  const p = $('#outil3d');
+  p.hidden = false;
+  p.innerHTML = `<div class="tete">${nom}<button class="btn-mini" id="o3-x" title="Échap">✕ Annuler</button></div><div class="etape">${etape}</div>${corps}`;
+  p.querySelector('#o3-x').onclick = () => finirOutil3d('Outil annulé.');
+  return p;
+}
+// panneau 2D lié à une esquisse : point cliqué en 3D → coordonnées du Dessin
+function versDessin(m, pt) {
+  const dx = m.position[0] - (m.decal?.[0] ?? m.position[0]), face = m.params.orientation === 'face';
+  return face ? [pt[0] - dx, pt[1] - (m.position[1] - (m.decal?.[1] ?? m.position[1]))] : [pt[0] - dx, -(pt[2] - (m.position[2] - (m.decal?.[1] ?? m.position[2])))];
+}
+const OUTILS3D = {
+  extruder: {
+    nom: 'Extruder', icone: () => ICONES.extruder, aide: 'Esquisse fermée → panneau 3D',
+    debut() { panneauOutil3d('Extruder', '1. <b>Clique une esquisse fermée</b> (trait bleu) dans n’importe quelle vue.'); },
+    esquisse(id) {
+      const e = projet.esquisse.entites.find((x) => x.id === id);
+      vue.setEsquisse(projet.esquisse.entites, [id]); if (cad) cad.sel = [id];
+      const p = panneauOutil3d('Extruder', `2. Règle puis <b>Extruder</b> (esquisse ${id})`);
+      const c = carteExtrusion(e);
+      c.querySelector('.carte-titre')?.remove();
+      p.appendChild(c);
+      const go = c.querySelector('#xt-go');
+      if (go) { const f = go.onclick; go.onclick = () => { f(); finirOutil3d('Extrudé. Clique Extruder à nouveau pour une autre esquisse.'); }; }
+    },
+  },
+  percer: {
+    nom: 'Percer', icone: () => ICONE_PERCER, aide: 'Enlever une forme dans un panneau',
+    debut() { this.trou = null; panneauOutil3d('Percer', '1. <b>Clique l’esquisse fermée</b> qui fait le trou ou la découpe.'); },
+    esquisse(id) {
+      const e = projet.esquisse.entites.find((x) => x.id === id);
+      if (!contoursFermesCAD(e).length) return panneauOutil3d('Percer', 'Cette esquisse est ouverte. <b>Clique une esquisse fermée.</b>');
+      this.trou = id; vue.setEsquisse(projet.esquisse.entites, [id]);
+      panneauOutil3d('Percer', `2. <b>Clique le panneau</b> à percer (un panneau extrudé d’une esquisse) · trou : ${id}`);
+    },
+    objet(s) {
+      if (!this.trou) return;
+      const m = projet.modules.find((x) => x.id === s.moduleId);
+      if (!m || m.typo !== 'libre' || !m.source) return panneauOutil3d('Percer', 'Percer s’applique aux panneaux extrudés d’une esquisse. <b>Clique un de ces panneaux</b>, ou Annuler.');
+      if (m.source === this.trou) return panneauOutil3d('Percer', 'C’est l’esquisse du panneau lui-même. <b>Clique un autre panneau.</b>');
+      m.params.trous = [...new Set([...(m.params.trous || []), this.trou])];
+      recalculer(true);
+      finirOutil3d(`${m.id} percé par l’esquisse ${this.trou}. Le trou suit l’esquisse ; on le retire dans les réglages du panneau.`);
+    },
+  },
+  conge: { nom: 'Congé', icone: () => ICONES.conge, aide: 'Arrondir un angle d’un panneau', debut() { angle3d(this, 'Congé', 'Rayon', 'dernierRayon', 20); }, objet(s) { this.clic(s); } },
+  chanfrein: { nom: 'Chanfrein', icone: () => ICONES.chanfrein, aide: 'Couper un angle d’un panneau', debut() { angle3d(this, 'Chanfrein', 'Distance', 'dernierChanfrein', 10); }, objet(s) { this.clic(s); } },
+};
+// Congé / chanfrein en 3D : sur un panneau extrudé d'une esquisse, l'angle cliqué (ou tous) est traité dans l'esquisse elle-même
+function angle3d(o, nom, lab, cle, defaut) {
+  const p = panneauOutil3d(nom, '1. Règle la valeur, puis <b>clique un panneau près de l’angle</b> à traiter.',
+    `<div class="champ"><label>${lab}</label><div class="unite"><input type="number" id="o3-v" value="${reglagesCAD[cle] ?? defaut}"><span>mm</span></div></div><label class="champ-case"><input type="checkbox" id="o3-tous"> Tous les angles du panneau</label>`);
+  o.clic = (s) => {
+    const v = parseFloat(p.querySelector('#o3-v').value), tous = p.querySelector('#o3-tous').checked;
+    const m = projet.modules.find((x) => x.id === s.moduleId), e = m?.source && projet.esquisse.entites.find((x) => x.id === m.source);
+    if (!e || m.typo !== 'libre' || m.rotation) return panneauOutil3d(nom, `${nom} s’applique aux panneaux extrudés d’une esquisse (non tournés). <b>Clique un de ces panneaux.</b>`, p.querySelector('.champ').outerHTML);
+    const sm = sommetsDeCAD(e);
+    if (!sm || !(v > 0)) return finirOutil3d(`${nom} impossible sur cette forme (rond ou valeur nulle).`);
+    reglagesCAD[cle] = v; sauverReglagesCAD();
+    const q = versDessin(m, s.pt), fn = nom === 'Congé' ? arrondirSommetCAD : chanfreinSommetCAD;
+    let pts = sm.pts;
+    const ordre = tous ? sm.pts.map((_, i) => i).reverse() : [sm.pts.reduce((b, w, i) => (Math.hypot(w[0] - q[0], w[1] - q[1]) < Math.hypot(sm.pts[b][0] - q[0], sm.pts[b][1] - q[1]) ? i : b), 0)];
+    for (const i of ordre) pts = fn(pts, i, v, sm.ferme) || pts;
+    Object.keys(e).forEach((k) => !['id', 'plan'].includes(k) && delete e[k]);
+    Object.assign(e, { type: 'poly', pts, ferme: sm.ferme });
+    if (cad) { cad.libelle = `${nom} ${v} mm (3D)`; cad.valider(); } else recalculer(true);
+    recalculer(true);
+    finirOutil3d(`${nom} de ${v} mm appliqué sur ${m.id}${tous ? ' (tous les angles)' : ''}. Ctrl+Z dans le Dessin pour revenir.`);
+  };
+}
+function initBarre3d() {
+  const b = (id, label, icone, titre) => `<button data-o3="${id}" title="${titre}">${icone}${label}</button>`;
+  $('#barre3d').innerHTML = `
+    <div class="groupe3d"><div class="icones">${b('extruder', 'Extruder', ICONES.extruder, 'Esquisse fermée du Dessin → panneau')}${b('percer', 'Percer', ICONE_PERCER, 'Enlever la forme d’une esquisse dans un panneau')}<button data-o3b="ajouter" title="Ajouter un meuble ou une brique">＋ Meuble</button></div><span class="titre">Créer</span></div>
+    <div class="groupe3d"><div class="icones">${b('conge', 'Congé', ICONES.conge, 'Arrondir un angle d’un panneau')}${b('chanfrein', 'Chanfrein', ICONES.chanfrein, 'Couper un angle d’un panneau')}<button data-o3b="pousser" title="Tirer une face pour changer une cote">${ICONES.echelle}Pousser/tirer</button></div><span class="titre">Modifier</span></div>
+    <div class="groupe3d"><div class="icones"><button data-o3b="deplacer" title="Déplacer le meuble sélectionné (G)">${ICONES.deplacer}Déplacer</button><button data-o3b="tourner" title="Tourner le meuble sélectionné (T)">${ICONES.rotation}Tourner</button><button data-o3b="aligner" title="Aligner sur un autre meuble">${ICONES.aligner}Aligner</button></div><span class="titre">Placer</span></div>
+    <div class="groupe3d"><div class="icones"><button data-o3b="dessin" title="Ouvrir le Dessin pour tracer une esquisse">${ICONES.ligne}Esquisse</button><button data-o3b="esq" title="Montrer / cacher les esquisses">${ICONES.points}Esquisses</button></div><span class="titre">Esquisse</span></div>
+    <div class="groupe3d"><div class="icones"><button data-o3b="zs" title="Zoom sur la sélection (Z puis S)">${ICONES.zoom || ''}Zoom sélection</button><button data-o3b="tout" title="Tout voir">⤢ Tout</button></div><span class="titre">Vue</span></div>`;
+  document.querySelectorAll('#barre3d [data-o3]').forEach((x) => (x.onclick = () => {
+    if (outil3d === OUTILS3D[x.dataset.o3]) return finirOutil3d();
+    finirOutil3d();
+    outil3d = OUTILS3D[x.dataset.o3];
+    x.classList.add('actif');
+    vue.setVisible('esquisse', true);
+    outil3d.debut();
+  }));
+  const actions = {
+    ajouter: () => document.querySelector('#menu-ajouter')?.closest('details')?.setAttribute('open', ''),
+    pousser: () => $('#btn-pousser').click(), deplacer: () => $('#btn-deplacer').click(), tourner: () => $('#btn-tourner').click(),
+    aligner: () => { const s = $('#sel-aligner'); s.focus(); s.showPicker?.(); },
+    dessin: () => changerOnglet('dessin'),
+    esq: () => { vue.setVisible('esquisse', vue.visibles.esquisse === false); afficherInspecteur(); },
+    zs: () => zoomSelection(), tout: () => boite && vue.recadrer(boite),
+  };
+  document.querySelectorAll('#barre3d [data-o3b]').forEach((x) => (x.onclick = () => actions[x.dataset.o3b]()));
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && outil3d) finirOutil3d('Outil annulé.'); }, true);
+
 // Extruder une esquisse depuis la 3D : plan (sol ou face, à une hauteur ou profondeur), épaisseur, sens
 function carteExtrusion(e) {
   const pl = e.plan || { type: 'sol', decal: 0 }, ferme = contoursFermesCAD(e).length > 0, deja = meubleDe(e);
@@ -462,6 +573,7 @@ function supprimerSel() {
 }
 let esqSel = null; // esquisse cliquée dans la 3D
 vue.onEsquisse = (id) => {
+  if (outil3d) return outil3d.esquisse?.(id);
   esqSel = id;
   if (cad) cad.sel = [id];
   vue.setEsquisse(projet.esquisse?.entites, [id]);
@@ -470,6 +582,7 @@ vue.onEsquisse = (id) => {
   afficherInspecteur();
 };
 vue.onSelection = (s, e) => {
+  if (outil3d) return outil3d.objet?.(s, e);
   esqSel = null;
   if (s.moduleId?.includes('.')) s = { moduleId: s.moduleId.split('.')[0], pieceId: null };
   if (modeAligner) {
@@ -1839,8 +1952,10 @@ function changerOnglet(o) {
 }
 document.querySelectorAll('.onglet').forEach((b) => (b.onclick = () => changerOnglet(b.dataset.onglet)));
 
+initBarre3d();
 recalculer(true);
 chargerModeles();
+chargerClipper().then(() => { if (projet.modules.some((m) => m.params.trous?.length)) recalculer(false); }).catch(() => {});
 
 // Réglages de démarrage par l'adresse, pratiques pour les captures :
 // ?demo=cuisine · ?piece=M3/cote-droite · ?eclate=0.6 · ?onglet=plans|fiche · ?portee=M2 · ?format=A4&orient=portrait · ?mode=filaire · ?hd=1
@@ -2400,6 +2515,55 @@ if (q.has('testesquisse3d')) setTimeout(async () => {
   } catch (err) { res.push('ERREUR ' + err.stack); }
   console.log('TESTCAD ' + res.join(' | '));
 }, 500);
+if (q.has('testoutils3d')) setTimeout(async () => {
+  projet = nouveauProjet(); preparerProjet(); sel = { moduleId: null, pieceId: null };
+  changerOnglet('dessin'); await new Promise((r) => setTimeout(r, 150));
+  cad.etat = projet.esquisse; projet.esquisse.entites = []; cad.sel = [];
+  const res = [], ok = (n, c, d) => res.push(`${c ? 'OK ' : 'ECHEC '}${n} (${d})`), att = (ms = 40) => new Promise((r) => setTimeout(r, ms));
+  try {
+    const plateau = cad.ajouter({ type: 'rect', x: 0, y: 0, w: 1200, h: 600 }).id, trou = cad.ajouter({ type: 'cercle', cx: 600, cy: 300, r: 100 }).id;
+    cad.valider(); changerOnglet('3d'); vue.setDisposition('4'); await att(300);
+    const v = vue.vues.find((x) => x.type === 'dessus');
+    vue.recadrer({ x0: -100, x1: 1300, y0: 0, y1: 800, z0: -700, z1: 100 }); await att();
+    const clic3d = async (x, y, z) => { const [cx, cy] = vue.versEcran(v, [x, y, z]); vue.clic({ clientX: cx, clientY: cy }, v); await att(); };
+    ok('barre d’outils 3D visible', $('#barre3d').offsetHeight > 30 && $('#barre3d [data-o3="extruder"]').offsetWidth > 0, $('#barre3d').textContent.replace(/\s+/g, ' ').slice(0, 80));
+    // Extruder : bouton, clic sur l'esquisse, panneau au centre
+    $('#barre3d [data-o3="extruder"]').click(); await att();
+    ok('Extruder : le panneau guide', !$('#outil3d').hidden && /Clique une esquisse fermée/.test($('#outil3d').textContent), $('#outil3d').textContent.slice(0, 60));
+    await clic3d(300, 1.5, 0);
+    ok('clic sur l’esquisse : réglages dans le panneau', !!$('#outil3d #xt-go'), $('#outil3d').textContent.slice(0, 80));
+    $('#outil3d #xt-dec').value = 740; $('#outil3d #xt-dec').onchange(); await att();
+    // la carte se reconstruit dans l'inspecteur : on reprend dans le panneau central
+    if (!$('#outil3d #xt-go')) { vue.onEsquisse(plateau); await att(); }
+    $('#outil3d #xt-ep').value = 25; $('#outil3d #xt-go').click(); await att();
+    const m = projet.modules.find((x) => x.source === plateau);
+    ok('plateau extrudé, outil fermé', m && m.params.ep === 25 && $('#outil3d').hidden, m && m.position.join());
+    // Percer : le rond troue le plateau
+    $('#barre3d [data-o3="percer"]').click(); await att();
+    await clic3d(500, 1.5, -300);
+    ok('Percer : le trou est choisi', /Clique le panneau/.test($('#outil3d').textContent), $('#outil3d').textContent.slice(0, 60));
+    await clic3d(200, 740, -150);
+    const g = plat.modules.find((x) => x.module === m).gen, ctr = g.panneaux[0].forme.contours;
+    const aireTot = ctr.reduce((s, c) => s + c.reduce((a, p, i) => { const q2 = c[(i + 1) % c.length]; return a + p[0] * q2[1] - q2[0] * p[1]; }, 0) / 2, 0);
+    ok('plateau percé d’un trou Ø200', ctr.length === 2 && Math.abs(aireTot - (1200 * 600 - Math.PI * 100 * 100)) < 400, `${ctr.length} contours, aire ${Math.round(aireTot)}`);
+    // le trou suit son esquisse
+    cad.entite(trou).cx = 300; cad.valider(); await att();
+    const c2 = plat.modules.find((x) => x.module === m).gen.panneaux[0].forme.contours, xs = c2[1].map((p) => p[0]);
+    ok('déplacer l’esquisse du trou déplace le trou', Math.abs((Math.min(...xs) + Math.max(...xs)) / 2 - 300) < 1, (Math.min(...xs) + Math.max(...xs)) / 2);
+    // Congé sur l'angle avant droit (dessin : 1200, 0)
+    $('#barre3d [data-o3="conge"]').click(); await att(); $('#outil3d #o3-v').value = 80;
+    await clic3d(1180, 740, -20);
+    const e = cad.entite(plateau), nCong = e.pts.length;
+    ok('congé R80 sur l’angle cliqué seulement', e.type === 'poly' && e.pts.length > 10 && e.pts.some((p) => p[0] === 0 && p[1] === 0) && !e.pts.some((p) => p[0] === 1200 && p[1] === 0), `${e.pts.length} points`);
+    ok('le panneau 3D suit le congé', plat.modules.find((x) => x.module === m).gen.panneaux[0].forme.contours[0].length > 10, '');
+    $('#barre3d [data-o3="chanfrein"]').click(); await att(); $('#outil3d #o3-v').value = 30; $('#outil3d #o3-tous').checked = true;
+    await clic3d(20, 740, -580);
+    ok('chanfrein 30 sur tous les autres angles', cad.entite(plateau).pts.length >= nCong + 3, cad.entite(plateau).pts.length);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    if (q.get('testoutils3d') === 'vue') { vue.setDisposition(vue.vues.findIndex((x) => x.type === 'perspective')); vue.recadrer({ x0: -100, x1: 1300, y0: 0, y1: 900, z0: -700, z1: 100 }); $('#barre3d [data-o3="extruder"]').click(); }
+  } catch (err) { res.push('ERREUR ' + err.stack); }
+  console.log('TESTCAD ' + res.join(' | '));
+}, 1500);
 if (q.has('testbriques')) setTimeout(() => {
   const res = [], ok = (n, c, d) => res.push(`${c ? 'OK ' : 'ECHEC '}${n} (${d})`);
   try {
