@@ -4647,8 +4647,14 @@ class Visionneuse {
       const ox = this.gizmo.object;
       if (e.value && ox?.userData.esquisses) ox.userData.depart = ox.position.clone();
       if (!e.value && ox?.userData.esquisses) { const d = ox.position.clone().sub(ox.userData.depart).toArray(); this.onGlisserEsquisse?.(ox.userData.esquisses, d, true); return; }
+      if (e.value && this.gizmo.object) this.gizmo.object.userData.rotDepart = this.gizmo.object.quaternion.clone();
       if (!e.value && this.gizmo.object) {
-        if (this.gizmo.mode === 'rotate') this.onTourner(this.gizmo.object.userData.moduleId, Math.round((this.gizmo.object.rotation.y * 180) / Math.PI), true);
+        if (this.gizmo.mode === 'rotate') {
+          const o = this.gizmo.object, q0 = o.userData.rotDepart;
+          // un simple clic sur un arc (sans tourner) : on demande l'angle, comme Rhino
+          if (q0 && q0.angleTo(o.quaternion) < 1e-4 && this.gizmo.axis) return this.onClicArc?.(o.userData.moduleId, this.gizmo.axis);
+          return this.onTourner(o.userData.moduleId, this.anglesDe(o), true);
+        }
         else this.onDeplacement(this.gizmo.object.userData.moduleId, this.gizmo.object.position.toArray(), true);
       }
     });
@@ -4656,7 +4662,7 @@ class Visionneuse {
       const o = this.gizmo.object;
       if (!o) return;
       if (o.userData.esquisses) { if (o.userData.depart) this.onGlisserEsquisse?.(o.userData.esquisses, o.position.clone().sub(o.userData.depart).toArray(), false); return; }
-      if (this.gizmo.mode === 'rotate') { this.onTourner(o.userData.moduleId, Math.round((o.rotation.y * 180) / Math.PI), false); this.majCadre(); return; }
+      if (this.gizmo.mode === 'rotate') { this.onTourner(o.userData.moduleId, this.anglesDe(o), false); this.majCadre(); return; }
       const p = this.onDeplacement(o.userData.moduleId, o.position.toArray(), false);
       if (p) o.position.set(...p);
       this.majCadre();
@@ -4865,7 +4871,7 @@ class Visionneuse {
     for (const { module: m, gen } of plat.modules) {
       const g = new THREE.Group();
       g.position.set(...m.position);
-      g.rotation.y = ((m.rotation || 0) * Math.PI) / 180;
+      g.rotation.order = 'YXZ'; g.rotation.set(((m.rotX || 0) * Math.PI) / 180, ((m.rotation || 0) * Math.PI) / 180, ((m.rotZ || 0) * Math.PI) / 180);
       g.userData = { moduleId: m.id };
       this.meuble.add(g);
       this.groupes[m.id] = g;
@@ -6008,10 +6014,24 @@ class Visionneuse {
   }
 
   setDeplacement(v) { this.modeDeplacement = v; this.selectionner(this.sel); }
+  // angles (degrés) d'un groupe de meuble, ordre YXZ : [autour de X, autour de la verticale, autour de Z]
+  anglesDe(o) { const e = new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ'), r = (a) => Math.round(((a * 180) / Math.PI) * 100) / 100; return [r(e.x), r(e.y), r(e.z)]; }
+  // tourne des meubles autour d'un point et d'un axe (0 x, 1 vertical, 2 profondeur) : nouvelles positions et angles
+  tournerAutour(mods, pivot, axe, deg) {
+    const ax = new THREE.Vector3(); ax.setComponent(axe, 1);
+    const q = new THREE.Quaternion().setFromAxisAngle(ax, (deg * Math.PI) / 180), P = new THREE.Vector3(...pivot), r = (a) => Math.round(((a * 180) / Math.PI) * 100) / 100;
+    return mods.map((m) => {
+      const p = new THREE.Vector3(...m.position).sub(P).applyQuaternion(q).add(P);
+      const qm = new THREE.Quaternion().setFromEuler(new THREE.Euler(((m.rotX || 0) * Math.PI) / 180, ((m.rotation || 0) * Math.PI) / 180, ((m.rotZ || 0) * Math.PI) / 180, 'YXZ'));
+      const e = new THREE.Euler().setFromQuaternion(q.clone().multiply(qm), 'YXZ');
+      return { position: p.toArray().map((v) => Math.round(v * 100) / 100), rotX: r(e.x), rotation: (((r(e.y) % 360) + 360) % 360), rotZ: r(e.z) };
+    });
+  }
   setModeGizmo(mode) {
     this.gizmo.setMode(mode);
     const r = mode === 'rotate';
-    this.gizmo.showX = !r; this.gizmo.showZ = !r; this.gizmo.showY = true;
+    this.gizmo.showX = true; this.gizmo.showZ = true; this.gizmo.showY = true;
+    this.gizmo.space = 'world';
     this.gizmo.setRotationSnap(((this.pasRotation || 15) * Math.PI) / 180);
     this.gizmo.setSize(r ? 1.1 : 0.8);
   }
@@ -8368,6 +8388,40 @@ const OUTILS3D = {
       aide(`${msgs.join(' · ')} (${v > 0 ? '+' : ''}${v} mm en ${{ x: 'X', y: 'Z', z: 'Y' }[axe]}). Ctrl+Z pour revenir.`);
     },
   },
+  // RO / TO : tourner la sélection (meubles, groupes) sur les 3 axes, comme Rhino : centre (clic ou Entrée = centre de la sélection), axe, angle
+  tourner: {
+    nom: 'Tourner', icone: () => ICONES.rotation, aide: 'Tourner sur X, Y ou Z autour d’un point', esquisses: false,
+    debut() {
+      this.ids = idsSel(); this.centre = null; this.axe = null;
+      if (!this.ids.length) return panneauOutil3d('Tourner', '1. <b>Sélectionne d’abord</b> ce qu’il faut tourner (clic, Maj+clic, fenêtre), puis RO + Entrée.');
+      panneauOutil3d('Tourner', `1. <b>Clique le centre de rotation</b> (s’accroche aux coins, milieux, centres), ou <b>Entrée</b> = centre de la sélection · ${this.ids.join(', ')}`);
+      vue.accrocheIgnore = null; vue.afficherAccroches(true);
+      vue.outilPoint = { clic: (q) => q && this.choisirCentre(q.p), survol: (q, e) => { vue.marqueurAccroche(q?.p, q?.accroche); vue.etiquetteAccroche(e, q?.accroche); } };
+    },
+    entree() {
+      if (!this.centre) { const b = vue.boiteModules(this.ids); if (b) this.choisirCentre(b.min.map((v, i) => (v + b.max[i]) / 2)); }
+    },
+    choisirCentre(p) {
+      this.centre = p; vue.outilPoint = null; vue.afficherAccroches(false); vue.etiquetteAccroche(null); vue.marqueurAccroche(p, 'centre');
+      this.panneauAxe();
+    },
+    panneauAxe() {
+      const p = panneauOutil3d('Tourner', this.axe === null ? '2. <b>Choisis l’axe</b> : X (rouge), Y (vert, profondeur) ou Z (bleu, vertical). Touche X, Y ou Z.' : `3. Autour de <b>${NOM_AXE[this.axe]}</b> · <b>tape l’angle puis Entrée</b> (négatif = l’autre sens)`,
+        `<div class="ligne-btn">${[[0, 'X', '#d62828'], [2, 'Y', '#2a9d3a'], [1, 'Z', '#1f6fd1']].map(([a, l, c]) => `<button class="btn-mini ${this.axe === a ? 'actif' : ''}" data-ro="${a}" style="color:${c};font-weight:600">${l}</button>`).join('')}</div>`
+        + (this.axe === null ? '' : `<div class="champ"><label>Angle</label><div class="unite"><input type="text" inputmode="decimal" id="ro-angle" value="${fmtAngle(this.dernier ?? 90)}"><span>°</span></div></div>`));
+      p.querySelectorAll('[data-ro]').forEach((b) => (b.onclick = () => { this.axe = +b.dataset.ro; this.panneauAxe(); }));
+      const c = p.querySelector('#ro-angle');
+      if (c) {
+        c.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') return finirOutil3d('Tourner annulé.'); if (ev.key !== 'Enter') return; const v = nombreFr(c.value); if (!v) return; this.dernier = v; const ids = this.ids, ctr = this.centre, axe = this.axe; finirOutil3d(); tournerSelection(ids, ctr, axe, v); };
+        setTimeout(() => { c.focus(); c.select(); }, 0);
+      }
+    },
+    touche(k) {
+      if (!this.centre) return false;
+      const a = { X: 0, Y: 2, Z: 1 }[k.toUpperCase()]; if (a === undefined) return false;
+      this.axe = a; this.panneauAxe(); return true;
+    },
+  },
   // BD : différence booléenne (Rhino BooleanDifference) : le solide de base, puis le ou les solides qui percent → trou ou poche dans chaque pièce touchée
   difference: {
     nom: 'Différence booléenne', icone: () => ICONE_PERCER, aide: 'Solide de base, puis le solide qui perce (BD)', esquisses: false,
@@ -8853,7 +8907,7 @@ function initBarre3d() {
     [o('difference', 'Différence', ICONE_PERCER, 'BD', 'Différence booléenne : solide de base, puis le solide qui perce'), o('percer', 'Percer avec une esquisse', ICONE_PERCER, 'PE', 'Enlever la forme d’une esquisse dans un panneau')],
     [o('conge', 'Congé', ICONES.conge, 'CG', 'Arrondir un angle ou le chant de n’importe quelle pièce'), o('chanfrein', 'Chanfrein', ICONES.chanfrein, 'CH', 'Couper un angle ou le chant')],
     [a('pousser', 'Pousser / tirer', ICONES.echelle, '', 'Tirer une face pour changer une cote')],
-    [a('deplacer', 'Déplacer', ICONES.deplacer, 'G', 'Déplacer la sélection'), o('copier', 'Copier', ICONES.deplacer, 'CO', 'Copier par point de base'), a('tourner', 'Tourner', ICONES.rotation, 'TO', 'Tourner la sélection')],
+    [a('deplacer', 'Déplacer', ICONES.deplacer, 'G', 'Déplacer la sélection'), o('copier', 'Copier', ICONES.deplacer, 'CO', 'Copier par point de base'), a('tourner', 'Tourner (3 axes)', ICONES.rotation, 'RO', 'Tourner sur X, Y ou Z : centre, axe, angle'), a('tournerGumball', 'Tourner au gumball', ICONES.rotation, '', 'Arcs X, Y, Z : tire un arc (pas de 15°) ou clique-le pour taper l’angle')],
     [o('aligner', 'Aligner', ICONES.aligner, 'AL', 'Aligner (lettre R L T B C puis un clic)')],
     [o('points', 'Points de contrôle', ICONES.points, 'SP', 'SolidPtOn : afficher les points, en choisir à la fenêtre, les déplacer de X mm (allonger sans déformer)')],
     [a('grouper', 'Grouper', '▣', 'GR', 'Grouper la sélection'), a('degrouper', 'Dégrouper', '▢', 'UGR', 'Dégrouper')],
@@ -8887,7 +8941,7 @@ function initBarre3d() {
   });
   var actions = {
     ajouter: () => document.querySelector('#menu-ajouter')?.closest('details')?.setAttribute('open', ''),
-    pousser: () => $('#btn-pousser').click(), deplacer: () => $('#btn-deplacer').click(), tourner: () => $('#btn-tourner').click(),
+    pousser: () => $('#btn-pousser').click(), deplacer: () => $('#btn-deplacer').click(), tourner: () => lancerOutil3d('tourner'), tournerGumball: () => $('#btn-tourner').click(),
     aligner: () => lancerOutil3d('aligner'),
     projeter: () => projeterAuSol(),
     grouper: () => grouper3D(), degrouper: () => degrouper3D(),
@@ -9800,14 +9854,14 @@ function presse3D(k) {
 // Ligne de commande de la 3D, comme le Dessin et Rhino : AL + Entrée, ME, EX, DE, TO, ZS…
 let commande3d = '', minuterieG = null;
 const NOMS_ALIGNER = { R: 'à droite', L: 'à gauche', T: 'en haut', B: 'en bas', C: 'au centre', H: 'centré à l’horizontale', V: 'centré à la verticale' };
-const COMMANDES3D = { bd: 'difference', booleandifference: 'difference', diff: 'difference', difference: 'difference', sp: 'points', solidpton: 'points', pts: 'points', pointson: 'points', rc: 'recuperer', dupfaceborder: 'recuperer', dupborder: 'recuperer', gr: 'grouper', group: 'grouper', grouper: 'grouper', ugr: 'degrouper', ungroup: 'degrouper', degrouper: 'degrouper', ee: 'extruderEntre', exe: 'extruderEntre', sf: 'esquisseFace', esqface: 'esquisseFace', sk: 'esquisseFace', al: 'aligner', aligner: 'aligner', me: 'mesure', mes: 'mesure', mesurer: 'mesure', di: 'mesure', ex: 'extruder', pe: 'percer', re: 'rectangle', rec: 'rectangle', tx: 'texte', de: 'deplacer', g: 'deplacer', to: 'tourner', ro: 'tourner', t: 'tourner', zs: 'zs', ze: 'tout', h: 'esq', co: 'copier', copy: 'copier', copier: 'copier', cg: 'conge', fi: 'conge', ch: 'chanfrein', pr: 'projeter', proj: 'projeter', project: 'projeter' };
+const COMMANDES3D = { bd: 'difference', booleandifference: 'difference', diff: 'difference', difference: 'difference', sp: 'points', solidpton: 'points', pts: 'points', pointson: 'points', rc: 'recuperer', dupfaceborder: 'recuperer', dupborder: 'recuperer', gr: 'grouper', group: 'grouper', grouper: 'grouper', ugr: 'degrouper', ungroup: 'degrouper', degrouper: 'degrouper', ee: 'extruderEntre', exe: 'extruderEntre', sf: 'esquisseFace', esqface: 'esquisseFace', sk: 'esquisseFace', al: 'aligner', aligner: 'aligner', me: 'mesure', mes: 'mesure', mesurer: 'mesure', di: 'mesure', ex: 'extruder', pe: 'percer', re: 'rectangle', rec: 'rectangle', tx: 'texte', de: 'deplacer', g: 'deplacer', to: 'tourner', ro: 'tourner', t: 'tourner', rotate: 'tourner', zs: 'zs', ze: 'tout', h: 'esq', co: 'copier', copy: 'copier', copier: 'copier', cg: 'conge', fi: 'conge', ch: 'chanfrein', pr: 'projeter', proj: 'projeter', project: 'projeter' };
 let derniereCommande3d = '';
 function executerCommande3d(c) {
   derniereCommande3d = c;
   const n = COMMANDES3D[c.toLowerCase()];
   if (!n) return aide(`Commande inconnue : ${c.toUpperCase()} (AL aligner · ME mesurer · EX extruder · DE déplacer · TO tourner · ZS zoom · H esquisses)`);
   if (n === 'deplacer') return $('#btn-deplacer').click();
-  if (n === 'tourner') return $('#btn-tourner').click();
+  if (n === 'tourner') return lancerOutil3d('tourner');
   if (n === 'zs') return zoomSelection();
   if (n === 'tout') return boite && vue.vues.forEach((v) => vue.cadrerVue(v, boite));
   if (n === 'esq') return basculerEsquisses();
@@ -10267,12 +10321,35 @@ function modeGumball(mode) {
 }
 $('#btn-deplacer').onclick = () => modeGumball('deplacer');
 $('#btn-tourner').onclick = () => modeGumball('tourner');
-vue.onTourner = (id, deg, fin) => {
+const NOM_AXE = ['X', 'Z (vertical)', 'Y'];
+const fmtAngle = (v) => String(Math.round(v * 100) / 100).replace('.', ',');
+vue.onTourner = (id, ang, fin) => {
   const m = projet.modules.find((x) => x.id === id);
   if (!m) return;
-  m.rotation = ((deg % 360) + 360) % 360;
-  $('#aide').textContent = `${id} · rotation ${m.rotation}°`;
-  if (fin) recalculer(true);
+  const [ax, ay, az] = Array.isArray(ang) ? ang : [m.rotX || 0, ang, m.rotZ || 0];
+  m.rotation = ((ay % 360) + 360) % 360; m.rotX = ax; m.rotZ = az;
+  if (!m.rotX) delete m.rotX; if (!m.rotZ) delete m.rotZ;
+  $('#aide').textContent = `${id} · rotation X ${fmtAngle(ax)}° · Z ${fmtAngle(m.rotation)}° · Y ${fmtAngle(az)}°`;
+  if (fin) { histoire.nom = `Tourner ${id}`; recalculer(true); }
+};
+// tourne la sélection autour d'un point, d'un axe (0 x, 1 vertical, 2 profondeur), d'un angle
+function tournerSelection(ids, pivot, axe, deg) {
+  const ms = projet.modules.filter((m) => ids.includes(m.id));
+  if (!ms.length || !deg) return;
+  vue.tournerAutour(ms, pivot, axe, deg).forEach((r, i) => { const m = ms[i]; m.position = r.position; m.rotation = r.rotation; m.rotX = r.rotX; m.rotZ = r.rotZ; if (!m.rotX) delete m.rotX; if (!m.rotZ) delete m.rotZ; });
+  histoire.nom = `Tourner ${ids.join(', ')}`;
+  recalculer(true); choisirPlusieurs(ids);
+  aide(`${ids.join(', ')} tourné de ${fmtAngle(deg)}° autour de ${NOM_AXE[axe]}. Ctrl+Z pour revenir.`);
+}
+// clic sur un arc du gumball sans tourner : on tape l'angle
+vue.onClicArc = (id, axis) => {
+  const axe = { X: 0, Y: 1, Z: 2 }[axis[0]]; if (axe === undefined) return;
+  const m = projet.modules.find((x) => x.id === id); if (!m) return;
+  const p = panneauOutil3d('Tourner', `Autour de <b>${NOM_AXE[axe]}</b> (arc ${['rouge', 'vert', 'bleu'][axe]}) · <b>tape l’angle puis Entrée</b> (négatif = l’autre sens)`,
+    `<div class="champ"><label>Angle</label><div class="unite"><input type="text" inputmode="decimal" id="ro-angle" value="90"><span>°</span></div></div>`);
+  const c = p.querySelector('#ro-angle');
+  c.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') return void (p.hidden = true); if (ev.key !== 'Enter') return; const v = nombreFr(c.value); if (!v) return; p.hidden = true; tournerSelection(idsSel().length ? idsSel() : [id], [...m.position], axe, v); };
+  setTimeout(() => { c.focus(); c.select(); }, 0);
 };
 $('#replier').onclick = () => {
   $('#espace').classList.toggle('replie');
@@ -10296,6 +10373,7 @@ document.addEventListener('keydown', (e) => {
   if (e.target.matches('input, select, textarea')) return;
   if (onglet === '3d' && !e.ctrlKey) {
     if (e.key.toLowerCase() === 's' && Date.now() - toucheZ < 1200) { toucheZ = 0; zoomSelection(); e.preventDefault(); return; }
+    if (e.key.toLowerCase() === 'z' && !commande3d && outil3d?.touche?.(e.key)) { e.preventDefault(); return; }
     if (e.key.toLowerCase() === 'z') { toucheZ = Date.now(); $('#aide').textContent = 'Z… puis S : zoom sur la sélection · E : tout voir'; return; }
     if (e.key.toLowerCase() === 'e' && Date.now() - toucheZ < 1200) { toucheZ = 0; if (boite) vue.cadrerVue(vue.vueActive, boite); return; }
   }

@@ -296,8 +296,14 @@ export class Visionneuse {
       const ox = this.gizmo.object;
       if (e.value && ox?.userData.esquisses) ox.userData.depart = ox.position.clone();
       if (!e.value && ox?.userData.esquisses) { const d = ox.position.clone().sub(ox.userData.depart).toArray(); this.onGlisserEsquisse?.(ox.userData.esquisses, d, true); return; }
+      if (e.value && this.gizmo.object) this.gizmo.object.userData.rotDepart = this.gizmo.object.quaternion.clone();
       if (!e.value && this.gizmo.object) {
-        if (this.gizmo.mode === 'rotate') this.onTourner(this.gizmo.object.userData.moduleId, Math.round((this.gizmo.object.rotation.y * 180) / Math.PI), true);
+        if (this.gizmo.mode === 'rotate') {
+          const o = this.gizmo.object, q0 = o.userData.rotDepart;
+          // un simple clic sur un arc (sans tourner) : on demande l'angle, comme Rhino
+          if (q0 && q0.angleTo(o.quaternion) < 1e-4 && this.gizmo.axis) return this.onClicArc?.(o.userData.moduleId, this.gizmo.axis);
+          return this.onTourner(o.userData.moduleId, this.anglesDe(o), true);
+        }
         else this.onDeplacement(this.gizmo.object.userData.moduleId, this.gizmo.object.position.toArray(), true);
       }
     });
@@ -305,7 +311,7 @@ export class Visionneuse {
       const o = this.gizmo.object;
       if (!o) return;
       if (o.userData.esquisses) { if (o.userData.depart) this.onGlisserEsquisse?.(o.userData.esquisses, o.position.clone().sub(o.userData.depart).toArray(), false); return; }
-      if (this.gizmo.mode === 'rotate') { this.onTourner(o.userData.moduleId, Math.round((o.rotation.y * 180) / Math.PI), false); this.majCadre(); return; }
+      if (this.gizmo.mode === 'rotate') { this.onTourner(o.userData.moduleId, this.anglesDe(o), false); this.majCadre(); return; }
       const p = this.onDeplacement(o.userData.moduleId, o.position.toArray(), false);
       if (p) o.position.set(...p);
       this.majCadre();
@@ -514,7 +520,7 @@ export class Visionneuse {
     for (const { module: m, gen } of plat.modules) {
       const g = new THREE.Group();
       g.position.set(...m.position);
-      g.rotation.y = ((m.rotation || 0) * Math.PI) / 180;
+      g.rotation.order = 'YXZ'; g.rotation.set(((m.rotX || 0) * Math.PI) / 180, ((m.rotation || 0) * Math.PI) / 180, ((m.rotZ || 0) * Math.PI) / 180);
       g.userData = { moduleId: m.id };
       this.meuble.add(g);
       this.groupes[m.id] = g;
@@ -1657,10 +1663,24 @@ export class Visionneuse {
   }
 
   setDeplacement(v) { this.modeDeplacement = v; this.selectionner(this.sel); }
+  // angles (degrés) d'un groupe de meuble, ordre YXZ : [autour de X, autour de la verticale, autour de Z]
+  anglesDe(o) { const e = new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ'), r = (a) => Math.round(((a * 180) / Math.PI) * 100) / 100; return [r(e.x), r(e.y), r(e.z)]; }
+  // tourne des meubles autour d'un point et d'un axe (0 x, 1 vertical, 2 profondeur) : nouvelles positions et angles
+  tournerAutour(mods, pivot, axe, deg) {
+    const ax = new THREE.Vector3(); ax.setComponent(axe, 1);
+    const q = new THREE.Quaternion().setFromAxisAngle(ax, (deg * Math.PI) / 180), P = new THREE.Vector3(...pivot), r = (a) => Math.round(((a * 180) / Math.PI) * 100) / 100;
+    return mods.map((m) => {
+      const p = new THREE.Vector3(...m.position).sub(P).applyQuaternion(q).add(P);
+      const qm = new THREE.Quaternion().setFromEuler(new THREE.Euler(((m.rotX || 0) * Math.PI) / 180, ((m.rotation || 0) * Math.PI) / 180, ((m.rotZ || 0) * Math.PI) / 180, 'YXZ'));
+      const e = new THREE.Euler().setFromQuaternion(q.clone().multiply(qm), 'YXZ');
+      return { position: p.toArray().map((v) => Math.round(v * 100) / 100), rotX: r(e.x), rotation: (((r(e.y) % 360) + 360) % 360), rotZ: r(e.z) };
+    });
+  }
   setModeGizmo(mode) {
     this.gizmo.setMode(mode);
     const r = mode === 'rotate';
-    this.gizmo.showX = !r; this.gizmo.showZ = !r; this.gizmo.showY = true;
+    this.gizmo.showX = true; this.gizmo.showZ = true; this.gizmo.showY = true;
+    this.gizmo.space = 'world';
     this.gizmo.setRotationSnap(((this.pasRotation || 15) * Math.PI) / 180);
     this.gizmo.setSize(r ? 1.1 : 0.8);
   }
