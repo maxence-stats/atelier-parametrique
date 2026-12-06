@@ -405,3 +405,6 @@ table.edit td { vertical-align: middle; }
 .barre3d .grp-main svg { width: 17px; height: 17px; }
 .barre3d .cmd3d { flex: 1 1 160px; min-width: 120px; }
 .barre3d .cmd3d input { width: 100%; min-width: 0; }
+
+.etiq-gumball { position: fixed; z-index: 60; background: #222; color: #fff; font: 12px var(--mono, monospace); padding: 2px 7px; border-radius: 5px; pointer-events: none; }
+.fleches-pts button[data-ax=x] { color: #d62828; } .fleches-pts button[data-ax=z] { color: #2a9d3a; } .fleches-pts button[data-ax=y] { color: #1f6fd1; }

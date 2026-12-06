@@ -414,6 +414,9 @@ table.edit td { vertical-align: middle; }
 .barre3d .grp-main svg { width: 17px; height: 17px; }
 .barre3d .cmd3d { flex: 1 1 160px; min-width: 120px; }
 .barre3d .cmd3d input { width: 100%; min-width: 0; }
+
+.etiq-gumball { position: fixed; z-index: 60; background: #222; color: #fff; font: 12px var(--mono, monospace); padding: 2px 7px; border-radius: 5px; pointer-events: none; }
+.fleches-pts button[data-ax=x] { color: #d62828; } .fleches-pts button[data-ax=z] { color: #2a9d3a; } .fleches-pts button[data-ax=y] { color: #1f6fd1; }
 </style>
   <script type="importmap">
   {
@@ -4721,6 +4724,7 @@ class Visionneuse {
       if (this.outilZone && e.button === 0 && this.zoneSous(e, vue)) return;
       if (this.outilArete && e.button === 0) return;
       if (this.outilFace && e.button === 0) return;
+      if (this.outilPoints && e.button === 0 && this.debutGumballPts(e, vue)) return;
       if (this.outilPoints && e.button === 0) {
         const x0 = e.clientX, y0 = e.clientY, cadre = document.createElement('div'); cadre.className = 'fenetre-sel';
         const bouger = (ev) => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return; if (!cadre.isConnected) document.body.appendChild(cadre); Object.assign(cadre.style, { left: Math.min(x0, ev.clientX) + 'px', top: Math.min(y0, ev.clientY) + 'px', width: Math.abs(ev.clientX - x0) + 'px', height: Math.abs(ev.clientY - y0) + 'px' }); };
@@ -5379,13 +5383,92 @@ class Visionneuse {
   majPoints() {
     if (this.ptsObj) { this.ptsObj.parent?.remove(this.ptsObj); this.ptsObj.geometry.dispose(); this.ptsObj = null; }
     const o = this.outilPoints;
-    if (!o?.points.length) return;
+    if (!o?.points.length) return this.gumballPts();
     const geo = new THREE.BufferGeometry(), pos = [], col = [];
     for (const q of o.points) { pos.push(...q.p); const on = o.choisis.has(q.cle); col.push(...(on ? [0.91, 0.45, 0.13] : [0.1, 0.1, 0.1])); }
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     this.matPts ||= new THREE.PointsMaterial({ size: 9, sizeAttenuation: false, vertexColors: true, depthTest: false, transparent: true });
     this.ptsObj = new THREE.Points(geo, this.matPts); this.ptsObj.renderOrder = 40;
     this.meuble.add(this.ptsObj);
+    this.gumballPts();
+  }
+  // Tous les sommets réels des pièces d'un module (coins, congés, trous, poches), repère meuble en mm, sans doublons
+  sommetsModule(id) {
+    const vu = new Map(), inv = new THREE.Matrix4().copy(this.meuble.matrixWorld).invert();
+    this.meuble.updateMatrixWorld(true);
+    for (const [k, m] of Object.entries(this.mesh || {})) {
+      if (k.split('/')[0] !== id || !m.visible || !m.geometry) continue;
+      const sv = m.position.clone(); if (m.userData.base) m.position.copy(m.userData.base); m.updateMatrixWorld(true);
+      const M = inv.clone().multiply(m.matrixWorld), pos = m.geometry.attributes.position, v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(M);
+        const q = [v.x, v.y, v.z].map((x) => Math.round(x * 10) / 10), cle = q.join(',');
+        if (!vu.has(cle)) vu.set(cle, q);
+      }
+      m.position.copy(sv); m.updateMatrixWorld(true);
+    }
+    return [...vu.values()];
+  }
+  // Gumball des points choisis (comme Rhino) : 6 flèches ±X ±Y ±Z ; clic = déplacer de la distance tapée, tirer = déplacer de ce qu'on tire
+  // axes de l'écran 3D : x = largeur, y = hauteur (Z de Rhino, bleu), z = profondeur (Y de Rhino, vert, +Y = vers l'arrière)
+  gumballPts() {
+    if (this.gumPts) { this.gumPts.parent?.remove(this.gumPts); this.gumPts.traverse((x) => x.geometry?.dispose()); this.gumPts = null; }
+    const o = this.outilPoints; if (!o?.choisis.size) return null;
+    const ps = o.points.filter((q) => o.choisis.has(q.cle)).map((q) => q.p), all = o.points.map((q) => q.p);
+    const c = [0, 1, 2].map((i) => ps.reduce((a, q) => a + q[i], 0) / ps.length);
+    const ext = Math.max(...[0, 1, 2].map((i) => Math.max(...all.map((q) => q[i])) - Math.min(...all.map((q) => q[i]))));
+    const L = Math.max(120, Math.min(600, ext * 0.4));
+    const g = new THREE.Group(); g.position.set(...c); g.renderOrder = 45;
+    const coul = [0xd62828, 0x1f6fd1, 0x2a9d3a];
+    this.gumFleches = [];
+    for (let i = 0; i < 3; i++) for (const sg of [1, -1]) {
+      const d = new THREE.Vector3(); d.setComponent(i, sg);
+      const mat = new THREE.MeshBasicMaterial({ color: coul[i], depthTest: false, transparent: true, opacity: sg > 0 ? 1 : 0.75 });
+      const tige = new THREE.Mesh(new THREE.CylinderGeometry(L * 0.018, L * 0.018, L * 0.82, 8), mat);
+      const pointe = new THREE.Mesh(new THREE.ConeGeometry(L * 0.07, L * 0.2, 14), mat);
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+      tige.quaternion.copy(q); tige.position.copy(d.clone().multiplyScalar(L * 0.41));
+      pointe.quaternion.copy(q); pointe.position.copy(d.clone().multiplyScalar(L * 0.9));
+      tige.renderOrder = pointe.renderOrder = 46;
+      g.add(tige, pointe);
+      this.gumFleches.push({ i, sg, d: [d.x, d.y, d.z] });
+    }
+    this.gumL = L; this.gumC = c;
+    this.meuble.add(g); this.gumPts = g;
+    return g;
+  }
+  flecheGumballSous(vue, x, y) {
+    if (!this.gumPts || !this.gumFleches) return null;
+    const c = this.gumC, L = this.gumL, c2 = this.versEcran(vue, c);
+    let best = null, dm = 11;
+    for (const f of this.gumFleches) {
+      const t = this.versEcran(vue, c.map((v, k) => v + f.d[k] * L)), dx = t[0] - c2[0], dy = t[1] - c2[1], n2 = dx * dx + dy * dy;
+      if (n2 < 64) continue; // flèche vue de bout
+      const u = Math.max(0.25, Math.min(1, ((x - c2[0]) * dx + (y - c2[1]) * dy) / n2)), d = Math.hypot(c2[0] + u * dx - x, c2[1] + u * dy - y);
+      if (d < dm) { dm = d; best = { ...f, ecran: [dx, dy], n2, c2 }; }
+    }
+    return best;
+  }
+  debutGumballPts(e, vue) {
+    const f = this.flecheGumballSous(vue, e.clientX, e.clientY); if (!f) return false;
+    const o = this.outilPoints, x0 = e.clientX, y0 = e.clientY, L = this.gumL, base = this.gumPts.position.clone();
+    let mm = 0;
+    const etiq = document.createElement('div'); etiq.className = 'etiq-gumball';
+    const bouger = (ev) => {
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+      mm = Math.round((((ev.clientX - x0) * f.ecran[0] + (ev.clientY - y0) * f.ecran[1]) / f.n2) * L * f.sg);
+      const p = base.clone(); p.setComponent(f.i, base.getComponent(f.i) + mm); this.gumPts.position.copy(p);
+      if (!etiq.isConnected) document.body.appendChild(etiq);
+      etiq.textContent = `${mm > 0 ? '+' : ''}${mm} mm en ${['X', 'Z', 'Y'][f.i]}`; Object.assign(etiq.style, { left: ev.clientX + 14 + 'px', top: ev.clientY + 10 + 'px' });
+    };
+    const fin = (ev) => {
+      window.removeEventListener('pointermove', bouger); window.removeEventListener('pointerup', fin); etiq.remove();
+      const axe = ['x', 'y', 'z'][f.i];
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) o.fleche?.(axe, f.sg);
+      else if (mm) o.tirer?.(axe, mm); else this.gumPts.position.copy(base);
+    };
+    window.addEventListener('pointermove', bouger); window.addEventListener('pointerup', fin);
+    return true;
   }
   choisirPointsFenetre(vue, xa, ya, xb, yb, e) {
     const o = this.outilPoints; if (!o) return;
@@ -8066,14 +8149,16 @@ const OUTILS3D = {
       this.mods = idsSel().slice(); this.ents = (cad?.sel || []).filter((id) => projet.esquisse.entites.some((e) => e.id === id && !e.meta?.profil));
       if (!this.mods.length && !this.ents.length) { panneauOutil3d('Points de contrôle', '1. <b>Sélectionne d’abord</b> la pièce ou l’esquisse (clic, Maj+clic), puis SP + Entrée.'); return; }
       this.pas = this.pas || 20;
-      vue.outilPoints = { points: [], choisis: new Set(), change: () => this.panneau() };
+      vue.outilPoints = { points: [], choisis: new Set(), change: () => this.panneau(), fleche: (axe, sg) => this.deplacer(axe, sg * this.pasLu()), tirer: (axe, mm) => this.deplacer(axe, mm) };
       this.maj(); this.panneau();
     },
     maj() {
       const pts = [];
       for (const id of this.mods) {
         const b = vue.boiteModules([id]); if (!b) continue;
-        for (let c = 0; c < 8; c++) pts.push({ cle: `${id}:${c}`, p: [c & 1 ? b.max[0] : b.min[0], c & 2 ? b.max[1] : b.min[1], c & 4 ? b.max[2] : b.min[2]] });
+        const som = vue.sommetsModule(id);
+        if (som.length) som.forEach((q, c) => pts.push({ cle: `${id}:${c}`, p: q }));
+        else for (let c = 0; c < 8; c++) pts.push({ cle: `${id}:${c}`, p: [c & 1 ? b.max[0] : b.min[0], c & 2 ? b.max[1] : b.min[1], c & 4 ? b.max[2] : b.min[2]] });
       }
       initCAD();
       for (const id of this.ents) {
@@ -8084,10 +8169,11 @@ const OUTILS3D = {
       vue.outilPoints.points = pts; vue.majPoints();
     },
     poignees(e) { const av = [cad.sel, cad.pointsActifs, cad.attente]; cad.sel = [e.id]; cad.pointsActifs = true; cad.attente = null; const r = cad.poignees(); [cad.sel, cad.pointsActifs, cad.attente] = av; return r; },
+    pasLu() { const v = nombreFr($('#pt-pas')?.value); if (v > 0) this.pas = v; return this.pas; },
     panneau() {
       const n = vue.outilPoints?.choisis.size || 0;
-      const fl = [['y', 1, '▲ Haut'], ['y', -1, '▼ Bas'], ['x', -1, '◀ Gauche'], ['x', 1, '▶ Droite'], ['z', 1, '⊙ Avant'], ['z', -1, '⊗ Arrière']];
-      const p = panneauOutil3d('Points de contrôle (SolidPtOn)', n ? `<b>${n} point${n > 1 ? 's' : ''} choisi${n > 1 ? 's' : ''}</b> · clique une flèche pour les déplacer de la distance` : '1. <b>Fenêtre</b> (glisser) ou clic sur les points à déplacer (Maj : ajouter, Ctrl : enlever).',
+      const fl = [['x', 1, '+X'], ['x', -1, '−X'], ['z', -1, '+Y'], ['z', 1, '−Y'], ['y', 1, '+Z'], ['y', -1, '−Z']];
+      const p = panneauOutil3d('Points de contrôle (SolidPtOn)', n ? `<b>${n} point${n > 1 ? 's' : ''} choisi${n > 1 ? 's' : ''}</b> · <b>clique une flèche du gumball</b> (rouge X, vert Y, bleu Z) pour les déplacer de la distance, ou <b>tire-la</b>` : '1. <b>Fenêtre</b> (glisser) ou clic sur les points à déplacer (Maj : ajouter, Ctrl : enlever).',
         `<div class="champ"><label>Distance</label><div class="unite"><input type="text" inputmode="decimal" id="pt-pas" value="${String(this.pas).replace('.', ',')}"><span>mm</span></div></div>
         <div class="fleches-pts">${fl.map(([a, sg, t]) => `<button class="btn-mini" data-ax="${a}" data-sg="${sg}" ${n ? '' : 'disabled'}>${t}</button>`).join('')}</div>`);
       const champ = p.querySelector('#pt-pas');
@@ -8102,9 +8188,15 @@ const OUTILS3D = {
       for (const [id, qs] of par) {
         const m = projet.modules.find((x) => x.id === id);
         if (m) {
-          const cotes = new Set(qs.map((q) => (+q >> k) & 1));
-          if (cotes.size === 2) { m.position[k] += v; msgs.push(`${id} déplacé`); }
-          else { const signe = cotes.has(1) ? 1 : -1; if (etirerModule(m, axe, signe, signe * v)) msgs.push(`${id} allongé de ${signe * v} mm`); else msgs.push(`${id} : cette cote ne se règle pas`); }
+          // comme Stretch de Rhino : les points pris doivent être tous d'un côté des autres le long de l'axe
+          const tous = vue.outilPoints.points.filter((q) => q.cle.split(':')[0] === id), pris = new Set(qs.map((q) => `${id}:${q}`));
+          const a = tous.filter((q) => pris.has(q.cle)).map((q) => q.p[k]), r = tous.filter((q) => !pris.has(q.cle)).map((q) => q.p[k]);
+          const tol = 0.2;
+          if (!r.length) { m.position[k] += v; msgs.push(`${id} déplacé`); }
+          else if (Math.min(...a) > Math.max(...r) + tol || Math.max(...a) < Math.min(...r) - tol) {
+            const signe = Math.min(...a) > Math.max(...r) ? 1 : -1;
+            if (etirerModule(m, axe, signe, signe * v)) msgs.push(`${id} ${signe * v > 0 ? 'allongé' : 'raccourci'} de ${Math.abs(v)} mm`); else msgs.push(`${id} : cette cote ne se règle pas`);
+          } else msgs.push(`${id} : prends tous les points d’un même côté (fenêtre) pour allonger dans cette direction`);
           continue;
         }
         const e = projet.esquisse.entites.find((x) => x.id === id); if (!e) continue;
@@ -8117,7 +8209,7 @@ const OUTILS3D = {
       histoire.nom = 'Points de contrôle'; if (cad) { cad.libelle = 'Points de contrôle'; cad.valider(); }
       recalculer(true); majEsquisse3D(this.ents);
       this.maj(); this.panneau();
-      aide(`${msgs.join(' · ')} (${v > 0 ? '+' : ''}${v} mm en ${axe.toUpperCase()}). Ctrl+Z pour revenir.`);
+      aide(`${msgs.join(' · ')} (${v > 0 ? '+' : ''}${v} mm en ${{ x: 'X', y: 'Z', z: 'Y' }[axe]}). Ctrl+Z pour revenir.`);
     },
   },
   // BD : différence booléenne (Rhino BooleanDifference) : le solide de base, puis le ou les solides qui percent → trou ou poche dans chaque pièce touchée

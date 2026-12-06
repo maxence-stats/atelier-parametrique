@@ -501,14 +501,16 @@ const OUTILS3D = {
       this.mods = idsSel().slice(); this.ents = (cad?.sel || []).filter((id) => projet.esquisse.entites.some((e) => e.id === id && !e.meta?.profil));
       if (!this.mods.length && !this.ents.length) { panneauOutil3d('Points de contrôle', '1. <b>Sélectionne d’abord</b> la pièce ou l’esquisse (clic, Maj+clic), puis SP + Entrée.'); return; }
       this.pas = this.pas || 20;
-      vue.outilPoints = { points: [], choisis: new Set(), change: () => this.panneau() };
+      vue.outilPoints = { points: [], choisis: new Set(), change: () => this.panneau(), fleche: (axe, sg) => this.deplacer(axe, sg * this.pasLu()), tirer: (axe, mm) => this.deplacer(axe, mm) };
       this.maj(); this.panneau();
     },
     maj() {
       const pts = [];
       for (const id of this.mods) {
         const b = vue.boiteModules([id]); if (!b) continue;
-        for (let c = 0; c < 8; c++) pts.push({ cle: `${id}:${c}`, p: [c & 1 ? b.max[0] : b.min[0], c & 2 ? b.max[1] : b.min[1], c & 4 ? b.max[2] : b.min[2]] });
+        const som = vue.sommetsModule(id);
+        if (som.length) som.forEach((q, c) => pts.push({ cle: `${id}:${c}`, p: q }));
+        else for (let c = 0; c < 8; c++) pts.push({ cle: `${id}:${c}`, p: [c & 1 ? b.max[0] : b.min[0], c & 2 ? b.max[1] : b.min[1], c & 4 ? b.max[2] : b.min[2]] });
       }
       initCAD();
       for (const id of this.ents) {
@@ -519,10 +521,11 @@ const OUTILS3D = {
       vue.outilPoints.points = pts; vue.majPoints();
     },
     poignees(e) { const av = [cad.sel, cad.pointsActifs, cad.attente]; cad.sel = [e.id]; cad.pointsActifs = true; cad.attente = null; const r = cad.poignees(); [cad.sel, cad.pointsActifs, cad.attente] = av; return r; },
+    pasLu() { const v = nombreFr($('#pt-pas')?.value); if (v > 0) this.pas = v; return this.pas; },
     panneau() {
       const n = vue.outilPoints?.choisis.size || 0;
-      const fl = [['y', 1, '▲ Haut'], ['y', -1, '▼ Bas'], ['x', -1, '◀ Gauche'], ['x', 1, '▶ Droite'], ['z', 1, '⊙ Avant'], ['z', -1, '⊗ Arrière']];
-      const p = panneauOutil3d('Points de contrôle (SolidPtOn)', n ? `<b>${n} point${n > 1 ? 's' : ''} choisi${n > 1 ? 's' : ''}</b> · clique une flèche pour les déplacer de la distance` : '1. <b>Fenêtre</b> (glisser) ou clic sur les points à déplacer (Maj : ajouter, Ctrl : enlever).',
+      const fl = [['x', 1, '+X'], ['x', -1, '−X'], ['z', -1, '+Y'], ['z', 1, '−Y'], ['y', 1, '+Z'], ['y', -1, '−Z']];
+      const p = panneauOutil3d('Points de contrôle (SolidPtOn)', n ? `<b>${n} point${n > 1 ? 's' : ''} choisi${n > 1 ? 's' : ''}</b> · <b>clique une flèche du gumball</b> (rouge X, vert Y, bleu Z) pour les déplacer de la distance, ou <b>tire-la</b>` : '1. <b>Fenêtre</b> (glisser) ou clic sur les points à déplacer (Maj : ajouter, Ctrl : enlever).',
         `<div class="champ"><label>Distance</label><div class="unite"><input type="text" inputmode="decimal" id="pt-pas" value="${String(this.pas).replace('.', ',')}"><span>mm</span></div></div>
         <div class="fleches-pts">${fl.map(([a, sg, t]) => `<button class="btn-mini" data-ax="${a}" data-sg="${sg}" ${n ? '' : 'disabled'}>${t}</button>`).join('')}</div>`);
       const champ = p.querySelector('#pt-pas');
@@ -537,9 +540,15 @@ const OUTILS3D = {
       for (const [id, qs] of par) {
         const m = projet.modules.find((x) => x.id === id);
         if (m) {
-          const cotes = new Set(qs.map((q) => (+q >> k) & 1));
-          if (cotes.size === 2) { m.position[k] += v; msgs.push(`${id} déplacé`); }
-          else { const signe = cotes.has(1) ? 1 : -1; if (etirerModule(m, axe, signe, signe * v)) msgs.push(`${id} allongé de ${signe * v} mm`); else msgs.push(`${id} : cette cote ne se règle pas`); }
+          // comme Stretch de Rhino : les points pris doivent être tous d'un côté des autres le long de l'axe
+          const tous = vue.outilPoints.points.filter((q) => q.cle.split(':')[0] === id), pris = new Set(qs.map((q) => `${id}:${q}`));
+          const a = tous.filter((q) => pris.has(q.cle)).map((q) => q.p[k]), r = tous.filter((q) => !pris.has(q.cle)).map((q) => q.p[k]);
+          const tol = 0.2;
+          if (!r.length) { m.position[k] += v; msgs.push(`${id} déplacé`); }
+          else if (Math.min(...a) > Math.max(...r) + tol || Math.max(...a) < Math.min(...r) - tol) {
+            const signe = Math.min(...a) > Math.max(...r) ? 1 : -1;
+            if (etirerModule(m, axe, signe, signe * v)) msgs.push(`${id} ${signe * v > 0 ? 'allongé' : 'raccourci'} de ${Math.abs(v)} mm`); else msgs.push(`${id} : cette cote ne se règle pas`);
+          } else msgs.push(`${id} : prends tous les points d’un même côté (fenêtre) pour allonger dans cette direction`);
           continue;
         }
         const e = projet.esquisse.entites.find((x) => x.id === id); if (!e) continue;
@@ -552,7 +561,7 @@ const OUTILS3D = {
       histoire.nom = 'Points de contrôle'; if (cad) { cad.libelle = 'Points de contrôle'; cad.valider(); }
       recalculer(true); majEsquisse3D(this.ents);
       this.maj(); this.panneau();
-      aide(`${msgs.join(' · ')} (${v > 0 ? '+' : ''}${v} mm en ${axe.toUpperCase()}). Ctrl+Z pour revenir.`);
+      aide(`${msgs.join(' · ')} (${v > 0 ? '+' : ''}${v} mm en ${{ x: 'X', y: 'Z', z: 'Y' }[axe]}). Ctrl+Z pour revenir.`);
     },
   },
   // BD : différence booléenne (Rhino BooleanDifference) : le solide de base, puis le ou les solides qui percent → trou ou poche dans chaque pièce touchée
