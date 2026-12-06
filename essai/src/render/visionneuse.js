@@ -1000,7 +1000,7 @@ export class Visionneuse {
     const ray = this.raycaster.ray;
     const ecran = (p) => { const q = p.clone().project(vue.camera); return [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height, q.z]; };
     const visible = (o) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
-    let som = null, dS = 10, zS = 2, arete = null, dA = 8;
+    let som = null, dS = 14, zS = 2, arete = null, dA = 10, genreS = 'coin'; // accroche magnétique : 14 px aux coins et milieux, 10 px aux arêtes
     const segs = [];
     for (const m of Object.values(this.mesh || {})) {
       if (!visible(m)) continue;
@@ -1017,11 +1017,11 @@ export class Visionneuse {
     }
     for (const [A, B, dy] of segs) {
       if (!this.gardeCoupe(A) && !this.gardeCoupe(B)) continue;
-      for (const P of [A, B, A.clone().lerp(B, 0.5)]) {
+      for (const [P, genre] of [[A, 'coin'], [B, 'coin'], [A.clone().lerp(B, 0.5), 'milieu']]) {
         if (!this.gardeCoupe(P)) continue;
-        const s2 = ecran(P), d = Math.hypot(s2[0] - e.clientX, s2[1] - e.clientY);
+        const s2 = ecran(P), d = Math.hypot(s2[0] - e.clientX, s2[1] - e.clientY) + (genre === 'milieu' ? 1 : 0);
         // à l'écran, plusieurs sommets se superposent (vue de face…) : le plus proche de la caméra gagne
-        if (s2[2] <= 1 && (d < dS - 0.5 || (som && Math.abs(d - dS) <= 0.5 && s2[2] < zS) || (!som && d < dS))) { dS = Math.min(d, dS); zS = s2[2]; som = P.clone().setY(P.y - dy); }
+        if (s2[2] <= 1 && (d < dS - 0.5 || (som && Math.abs(d - dS) <= 0.5 && s2[2] < zS) || (!som && d < dS))) { dS = Math.min(d, dS); zS = s2[2]; som = P.clone().setY(P.y - dy); genreS = genre; }
       }
       if (som) continue;
       const a = ecran(A), b2 = ecran(B), dx = b2[0] - a[0], dyp = b2[1] - a[1], L = dx * dx + dyp * dyp;
@@ -1030,13 +1030,36 @@ export class Visionneuse {
       if (d < dA) { const P = new THREE.Vector3(); ray.distanceSqToSegment(A, B, null, P); if (this.gardeCoupe(P)) { dA = d; arete = P.setY(P.y - dy); } }
     }
     const loc = (P) => this.meuble.worldToLocal(P.clone()).toArray().map((x) => Math.round(x * 100) / 100);
-    if (som) return { p: loc(som), accroche: 'sommet' };
+    if (som) return { p: loc(som), accroche: genreS };
     if (arete) return { p: loc(arete), accroche: 'arête' };
     const hits = this.raycaster.intersectObjects(Object.values(this.mesh || {}).filter(visible), false).filter((h) => this.gardeCoupe(h.point));
     if (hits[0]) return { p: loc(hits[0].point), accroche: 'face' };
     const s0 = vue.type !== 'face' && vue.type !== 'droite' && vue.type !== 'gauche' && vue.type !== 'arriere' ? this.pointSol(e, vue) : null;
     const q = s0 || this.pointPlanVue(e, vue);
     return q && { p: q };
+  }
+  // repère d'accroche bien visible : carré (coin), triangle (milieu), rond (arête), croix (face)
+  marqueurAccroche(p, genre) {
+    if (!this.marqueur) {
+      const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 });
+      this.marqueurCanvas = c;
+      this.marqueur = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, sizeAttenuation: false }));
+      this.marqueur.scale.set(0.035, 0.035, 1); this.marqueur.renderOrder = 22;
+    }
+    if (this.marqueur.parent !== this.meuble) this.meuble.add(this.marqueur);
+    if (!p || !genre) { this.marqueur.visible = false; return; }
+    if (this.marqueur.userData.genre !== genre) {
+      const x = this.marqueurCanvas.getContext('2d');
+      x.clearRect(0, 0, 64, 64); x.lineWidth = 6; x.strokeStyle = '#e67e22'; x.fillStyle = 'rgba(230,126,34,.25)';
+      x.beginPath();
+      if (genre === 'coin') x.rect(14, 14, 36, 36);
+      else if (genre === 'milieu') { x.moveTo(32, 10); x.lineTo(54, 50); x.lineTo(10, 50); x.closePath(); }
+      else if (genre === 'arête') x.arc(32, 32, 18, 0, Math.PI * 2);
+      else { x.moveTo(14, 14); x.lineTo(50, 50); x.moveTo(50, 14); x.lineTo(14, 50); }
+      x.fill(); x.stroke();
+      this.marqueur.material.map.needsUpdate = true; this.marqueur.userData.genre = genre;
+    }
+    this.marqueur.position.set(...p); this.marqueur.visible = true;
   }
   // Cotes relevées avec Mesurer : un trait orange, deux petits repères et la valeur, visibles dans toutes les vues
   setMesures(liste = []) {

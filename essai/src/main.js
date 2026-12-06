@@ -392,7 +392,7 @@ function purgerProfils() {
 function finirOutil3d(msg) {
   outil3d = null;
   if (purgerProfils()) majEsquisse3D();
-  vue.outilSol = null; vue.apercuSol(null); vue.outilPoint = null; vue.apercuMesure(null); vue.outilZone = null; vue.apercuZone(null); vue.outilArete = null; vue.apercuAretes([]);
+  vue.outilSol = null; vue.apercuSol(null); vue.outilPoint = null; vue.apercuMesure(null); vue.outilZone = null; vue.apercuZone(null); vue.outilArete = null; vue.apercuAretes([]); vue.marqueurAccroche(null);
   $('#outil3d').hidden = true;
   document.querySelectorAll('#barre3d [data-o3]').forEach((b) => b.classList.remove('actif'));
   if (msg) $('#aide').textContent = msg;
@@ -550,31 +550,61 @@ const OUTILS3D = {
   // Mesure : distance entre deux points (accrochés aux coins des pièces et aux points des esquisses), dans n'importe quelle vue
   mesure: {
     nom: 'Mesurer', icone: () => ICONES.echelle1d, aide: 'Distance entre deux points',
+    // Ortho (par défaut) : cote horizontale ou verticale dans la vue (X, Y ou Z), pas de 45° ; Aligné : vraie distance oblique.
+    // F8 ou Maj maintenue basculent Ortho / Aligné, comme Rhino.
     debut() {
-      this.a = null;
-      panneauOutil3d('Mesurer', '1. <b>Clique le premier point</b> (s’accroche aux coins des pièces et aux points des esquisses). Échap pour finir.', '<div class="note" id="o3-mes"></div>');
-      vue.outilPoint = { clic: (q) => this.clic(q), survol: (q) => this.survol(q) };
+      this.a = null; this.mode ||= 'ortho';
+      this.etape('1. <b>Clique le premier point</b> (accroche magnétique : □ coin, △ milieu, ○ arête, ✕ face).');
+      vue.outilPoint = { clic: (q, e, v) => this.clic(q, e, v), survol: (q, e, v) => this.survol(q, e, v) };
+      this.touche = (k) => { if (k === 'F8') { this.mode = this.mode === 'ortho' ? 'aligne' : 'ortho'; this.etape(); return true; } return false; };
+    },
+    etape(t) {
+      if (t) this.texteEtape = t;
+      const p = panneauOutil3d('Mesurer', this.texteEtape, `<div class="segment" id="mes-mode"><button data-m="ortho" class="${this.mode === 'ortho' ? 'actif' : ''}" title="Horizontale ou verticale (pas de 45°)">⊾ Ortho</button><button data-m="aligne" class="${this.mode === 'aligne' ? 'actif' : ''}" title="Vraie distance oblique">⟋ Aligné</button></div> <small>F8 ou Maj : bascule</small><div class="note" id="o3-mes"></div>${this.boutons || ''}`);
+      p.querySelectorAll('#mes-mode [data-m]').forEach((b) => (b.onclick = () => { this.mode = b.dataset.m; this.etape(); }));
+      p.querySelector('#mes-der')?.addEventListener('click', () => { projet.mesures.pop(); vue.setMesures(projet.mesures); sauver(); });
+      p.querySelector('#mes-tout')?.addEventListener('click', () => { projet.mesures = []; vue.setMesures([]); sauver(); });
+      return p;
+    },
+    // second point contraint : en Ortho, sur un axe de l'écran (droite / haut) ou à 45° ; en perspective, sur l'axe X, Y ou Z le plus long
+    contraindre(b, e, v) {
+      const ortho = (this.mode === 'ortho') !== !!e?.shiftKey, a = this.a, d = b.map((t, i) => t - a[i]);
+      if (!ortho) return b;
+      if (v.type === 'perspective') { const k = [0, 1, 2].reduce((x, y) => (Math.abs(d[y]) > Math.abs(d[x]) ? y : x), 0); return a.map((t, i) => (i === k ? b[i] : t)); }
+      const { droite, haut } = vue.axesEcran(v), dx = d[droite.k], dy = d[haut.k];
+      const ang = Math.round((Math.atan2(dy, dx) * 180) / Math.PI / 45) * 45, r = [...a];
+      if (ang % 180 === 0) r[droite.k] = a[droite.k] + dx;
+      else if (ang % 90 === 0) r[haut.k] = a[haut.k] + dy;
+      else { const L = (Math.abs(dx) + Math.abs(dy)) / 2; r[droite.k] = a[droite.k] + Math.sign(dx) * L; r[haut.k] = a[haut.k] + Math.sign(dy) * L; }
+      return r;
     },
     texte(a, b) {
       const f = (v) => String(Math.round(v * 10) / 10).replace('.', ','), d = b.map((x, i) => x - a[i]);
       return `<b style="font-size:15px">${f(Math.hypot(...d))} mm</b><br>ΔX ${f(Math.abs(d[0]))} · ΔY (haut.) ${f(Math.abs(d[1]))} · ΔZ ${f(Math.abs(d[2]))}`;
     },
-    survol(q) { if (!q || !this.a) return; vue.apercuMesure(this.a, q.p); const t = $('#o3-mes'); if (t) t.innerHTML = this.texte(this.a, q.p) + (q.accroche ? ' · ◆ ' + q.accroche : ''); },
-    clic(q) {
+    survol(q, e, v) {
+      vue.marqueurAccroche(q?.p, q?.accroche);
+      if (!q || !this.a) return;
+      const b = this.contraindre(q.p, e, v);
+      vue.apercuMesure(this.a, b);
+      const t = $('#o3-mes'); if (t) t.innerHTML = this.texte(this.a, b) + (q.accroche ? ' · accroché : ' + q.accroche : '') + ((this.mode === 'ortho') !== !!e?.shiftKey ? ' · ortho' : ' · aligné');
+    },
+    clic(q, e, v) {
       if (!q) return aide('Clique sur une pièce, une esquisse ou le sol.');
-      if (!this.a) { this.a = q.p; panneauOutil3d('Mesurer', '2. <b>Clique le second point</b>.', '<div class="note" id="o3-mes"></div>'); return; }
-      const res = this.texte(this.a, q.p);
+      if (!this.a) { this.a = q.p; this.etape('2. <b>Clique le second point</b>.'); return; }
+      const b = this.contraindre(q.p, e, v), res = this.texte(this.a, b);
       vue.apercuMesure(null);
       // la cote reste posée (enregistrée avec le projet, Ctrl+Z la retire)
-      (projet.mesures ||= []).push({ a: this.a.map((v) => Math.round(v * 100) / 100), b: q.p.map((v) => Math.round(v * 100) / 100) });
+      (projet.mesures ||= []).push({ a: this.a.map((x) => Math.round(x * 100) / 100), b: b.map((x) => Math.round(x * 100) / 100) });
       vue.setMesures(projet.mesures); sauver();
-      const p = panneauOutil3d('Mesurer', 'Cote posée. <b>Clique un nouveau premier point</b> pour une autre, Échap pour finir.', `<div class="note" id="o3-mes">${res}</div><div class="ligne-btn"><button class="btn-mini" id="mes-der">Retirer la dernière</button><button class="btn-mini danger" id="mes-tout">✕ Retirer toutes les cotes</button></div>`);
-      p.querySelector('#mes-der').onclick = () => { projet.mesures.pop(); vue.setMesures(projet.mesures); sauver(); };
-      p.querySelector('#mes-tout').onclick = () => { projet.mesures = []; vue.setMesures([]); sauver(); };
-      $('#aide').innerHTML = 'Mesure : ' + res.replace(/<br>/, ' · ');
       this.a = null;
+      this.boutons = '<div class="ligne-btn"><button class="btn-mini" id="mes-der">Retirer la dernière</button><button class="btn-mini danger" id="mes-tout">✕ Retirer toutes les cotes</button></div>';
+      this.etape('Cote posée. <b>Clique un nouveau premier point</b> pour une autre, Échap pour finir.');
+      const t = $('#o3-mes'); if (t) t.innerHTML = res;
+      $('#aide').innerHTML = 'Mesure : ' + res.replace(/<br>/, ' · ');
     },
   },
+
   // Rectangle vu de dessus, posé au sol, tracé directement dans la 3D (vue de dessus ou perspective) : une esquisse comme dans le Dessin
   rectangle: {
     nom: 'Rectangle', icone: () => ICONES.rectangle, aide: 'Rectangle au sol, vu de dessus',
@@ -1938,7 +1968,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Delete' && onglet === '3d' && sel.moduleId) supprimerSel();
   // ligne de commande 3D : des lettres puis Entrée (ou Espace)
   if (onglet === '3d' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    if (outil3d?.touche && !commande3d && /^[a-zA-Z]$/.test(e.key) && outil3d.touche(e.key)) { e.preventDefault(); return; }
+    if (outil3d?.touche && !commande3d && (/^[a-zA-Z]$/.test(e.key) || e.key === 'F8') && outil3d.touche(e.key)) { e.preventDefault(); return; }
     if (e.key.toLowerCase() === 'g' && !commande3d) { e.preventDefault(); return $('#btn-deplacer').click(); }
     if (/^[a-zA-Z]$/.test(e.key) && !(e.key.toLowerCase() === 'z' || (e.key.toLowerCase() === 's' && !commande3d) || (e.key.toLowerCase() === 'e' && !commande3d && Date.now() - toucheZ < 1200))) {
       commande3d += e.key.toLowerCase();
