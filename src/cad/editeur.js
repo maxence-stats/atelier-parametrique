@@ -468,6 +468,8 @@ export class EditeurCAD {
   }
   fermerPropositions() { this.propositions = []; this.afficherPropositions(); }
   validerSaisie() {
+    // Entrée tapée par habitude juste après une lettre de choix (déjà prise) : ignorée
+    if (!this.saisie.value.trim() && Date.now() - (this.choixImmediat || 0) < 1500) { this.choixImmediat = 0; return; }
     const t = this.saisie.value, p = this.attente?.type === 'texte' ? null : this.propositions[this.choixProp];
     this.saisie.value = '';
     this.fermerPropositions();
@@ -918,9 +920,9 @@ export class EditeurCAD {
   // Aligner (AL) : comme Rhino. Lettre H, V, L, R, T, B ou C, puis la référence : une forme cliquée, un point accroché,
   // ou Entrée pour aligner les objets entre eux. Une valeur tapée avant le clic décale l'alignement.
   async cmd_aligner() {
-    const ents = await this.demanderSelection('Objets à aligner', { multi: true });
+    const ents = await this.demanderSelection('Clique l’objet à aligner (Maj+clic pour en ajouter)', { multi: false });
     const sens = await this.demanderChoix('Aligner ( H : même horizontale · V : même verticale · C : centrer · L : à gauche · R : à droite · T : en haut · B : en bas )',
-      { H: 'H', V: 'V', C: 'C', L: 'L', R: 'R', T: 'T', B: 'B', G: 'L', D: 'R', HA: 'T', BA: 'B' });
+      { H: 'H', V: 'V', C: 'C', L: 'L', R: 'R', T: 'T', B: 'B', G: 'L', D: 'R' });
     const ids = ents.map((e) => e.id), bs = ents.map(G.boite);
     const tout = { x0: Math.min(...bs.map((b) => b.x0)), x1: Math.max(...bs.map((b) => b.x1)), y0: Math.min(...bs.map((b) => b.y0)), y1: Math.max(...bs.map((b) => b.y1)) };
     let decal = 0, garder = this.reglages.garderContrainte ?? true;
@@ -1215,7 +1217,14 @@ export class EditeurCAD {
       this.vue.x = x - (x - this.vue.x) * f; this.vue.y = -y - (-y - this.vue.y) * f; this.vue.w *= f;
       this.dessiner();
     }, { passive: false });
-    this.saisie.addEventListener('input', () => { this.proposer(); this.dessiner(); });
+    this.saisie.addEventListener('input', () => {
+      // choix par lettre (ex. Aligner R/L/T/B) : la lettre suffit, sans Entrée, dès qu'elle ne peut plus être le début d'un autre choix
+      const a = this.attente, k = this.saisie.value.trim().toUpperCase();
+      if (a?.type === 'choix' && k && a.options.choix[k] !== undefined && !Object.keys(a.options.choix).some((c) => c !== k && c.startsWith(k))) {
+        this.saisie.value = ''; this.fermerPropositions(); this.choixImmediat = Date.now(); this.resoudre(a.options.choix[k]); this.dessiner(); return;
+      }
+      this.proposer(); this.dessiner();
+    });
     this.saisie.addEventListener('blur', () => setTimeout(() => this.fermerPropositions(), 150));
     this.liste.addEventListener('pointerdown', (ev) => {
       const d = ev.target.closest('[data-k]');

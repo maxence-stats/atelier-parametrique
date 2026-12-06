@@ -452,22 +452,31 @@ const OUTILS3D = {
     nom: 'Aligner', icone: () => ICONES.aligner, aide: 'Aligner un meuble à droite, à gauche, en haut ou en bas d’un point', esquisses: false,
     // Comme le Dessin : objet déjà sélectionné (ou on le clique), une lettre R L T B C, puis un seul clic à l'endroit visé.
     // R / L / T / B suivent l'écran de la vue où l'on clique (en perspective : l'axe X, Y ou Z le plus proche).
-    debut() { this.mode = null; if (idsSel().length) this.lettre(); else panneauOutil3d('Aligner', '1. <b>Clique l’objet à aligner</b> (Maj+clic pour plusieurs).'); },
+    debut() { this.mode = null; if (idsSel().length || this.esqs().length) this.lettre(); else panneauOutil3d('Aligner', '1. <b>Clique l’objet ou l’esquisse à aligner</b> (Maj+clic pour plusieurs).'); },
+    esqs() { return (cad?.sel || []).filter((eid) => projet.esquisse.entites.some((x) => x.id === eid && !x.meta?.profil)); },
+    esquisse(id, e) {
+      initCAD();
+      cad.sel = e?.shiftKey || e?.ctrlKey ? (cad.sel.includes(id) ? cad.sel.filter((x) => x !== id) : [...cad.sel, id]) : [id];
+      if (!(e?.shiftKey || e?.ctrlKey)) { sel = { ...sel, moduleId: null, pieceId: null, multi: undefined }; vue.selectionner(sel); }
+      majEsquisse3D(cad.sel);
+      if (!this.mode) this.lettre();
+    },
     objet(s, e) {
       if (!s.moduleId) return;
       const id = s.moduleId.split('.')[0], l = new Set(e?.shiftKey || e?.ctrlKey ? idsSel() : []);
+      if (!(e?.shiftKey || e?.ctrlKey) && cad) { cad.sel = []; majEsquisse3D([]); }
       l.has(id) && (e?.shiftKey || e?.ctrlKey) ? l.delete(id) : l.add(id);
       sel = { ...sel, moduleId: [...l][0] || null, pieceId: null, multi: l.size > 1 ? [...l] : undefined }; vue.selectionner(sel);
       if (!this.mode) this.lettre();
     },
     lettre() {
-      const p = panneauOutil3d('Aligner', `<b>Tape R, L, T ou B</b> (droite, gauche, haut, bas) ou C (centre), puis <b>clique où l’aligner</b> · ${idsSel().join(', ')}`,
+      const p = panneauOutil3d('Aligner', `<b>Tape R, L, T ou B</b> (droite, gauche, haut, bas) ou C (centre), puis <b>clique où l’aligner</b> · ${[...idsSel(), ...this.esqs()].join(', ')}`,
         `<div class="ligne-btn">${[['R', 'Droite'], ['L', 'Gauche'], ['T', 'Haut'], ['B', 'Bas'], ['C', 'Centre']].map(([k, n]) => `<button class="btn-mini ${this.mode === k ? 'actif' : ''}" data-al="${k}">${k} · ${n}</button>`).join('')}</div>`);
       p.querySelectorAll('[data-al]').forEach((b) => (b.onclick = () => this.touche(b.dataset.al)));
     },
     touche(k) {
       k = k.toUpperCase();
-      if (!'RLTBC'.includes(k) || !idsSel().length) return false;
+      if (!'RLTBC'.includes(k) || (!idsSel().length && !this.esqs().length)) return false;
       this.mode = k; this.lettre();
       vue.outilPoint = { clic: (q, e, v) => this.clic(q, v), survol: () => {} };
       aide(`Aligner (${{ R: 'à droite', L: 'à gauche', T: 'en haut', B: 'en bas', C: 'au centre' }[k]}) : clique l’endroit visé, dans n’importe quelle vue (s’accroche aux coins et aux points).`);
@@ -475,7 +484,7 @@ const OUTILS3D = {
     },
     clic(q, v) {
       if (!q) return aide('Aligner : clique sur une pièce, une esquisse ou le sol.');
-      const ids = idsSel(), bx = vue.boiteModules(ids);
+      const ids = idsSel(), esqs = this.esqs(), bx = vue.boiteSelection(ids, esqs);
       if (!bx) return;
       const { droite, haut } = vue.axesEcran(v), d = [0, 0, 0];
       const bord = (a, cote) => (cote > 0 ? (a.s > 0 ? bx.max[a.k] : bx.min[a.k]) : a.s > 0 ? bx.min[a.k] : bx.max[a.k]);
@@ -487,12 +496,11 @@ const OUTILS3D = {
       if (m === 'C') for (const a of [droite, haut]) d[a.k] = q.p[a.k] - (bx.min[a.k] + bx.max[a.k]) / 2;
       const r = d.map((t) => Math.round(t * 10) / 10);
       for (const x of projet.modules.filter((y) => ids.includes(y.id))) x.position = x.position.map((t, i) => Math.round((t + r[i]) * 10) / 10);
-      const esqs = (cad?.sel || []).filter((eid) => projet.esquisse.entites.some((x) => x.id === eid));
       if (esqs.length) vue.onGlisserEsquisse(esqs, r, true, true);
-      histoire.nom = `Aligner ${ids.join(', ')}`;
+      histoire.nom = `Aligner ${[...ids, ...esqs].join(', ')}`;
       recalculer(true);
       const f = (t) => String(t).replace('.', ',');
-      finirOutil3d(`${ids.join(', ')} aligné (${{ R: 'à droite', L: 'à gauche', T: 'en haut', B: 'en bas', C: 'au centre' }[m]}) : X ${f(r[0])} · haut. ${f(r[1])} · Z ${f(r[2])} mm. Ctrl+Z pour revenir.`);
+      finirOutil3d(`${[...ids, ...esqs].join(', ')} aligné (${{ R: 'à droite', L: 'à gauche', T: 'en haut', B: 'en bas', C: 'au centre' }[m]}) : X ${f(r[0])} · haut. ${f(r[1])} · Z ${f(r[2])} mm. Ctrl+Z pour revenir.`);
     },
   },
   // Copier (CO), comme Rhino : point de base, puis chaque clic pose une copie ; ou une distance tapée sur un axe. Échap pour finir.

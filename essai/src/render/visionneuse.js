@@ -890,6 +890,16 @@ export class Visionneuse {
     }
     return min[0] === Infinity ? null : { min, max };
   }
+  // boîte des meubles + des esquisses données (mm, repère meuble)
+  boiteSelection(ids = [], esq = []) {
+    const b = ids.length ? this.boiteModules(ids) : null, min = b ? [...b.min] : [Infinity, Infinity, Infinity], max = b ? [...b.max] : [-Infinity, -Infinity, -Infinity], v = new THREE.Vector3();
+    for (const l of this.esquisse?.children || []) {
+      if (!esq.includes(l.userData.esquisse) || !l.geometry.attributes.position) continue;
+      const pos = l.geometry.attributes.position, dy = l.userData.dy || 0;
+      for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i); const q = [v.x, v.y - dy, v.z]; for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], q[k]); max[k] = Math.max(max[k], q[k]); } }
+    }
+    return min[0] === Infinity ? null : { min, max };
+  }
   axesEcran(vue) {
     const ax = (x, y, z) => { const d = new THREE.Vector3(x, y, z).applyQuaternion(vue.camera.quaternion).toArray(), k = [0, 1, 2].reduce((a, b) => (Math.abs(d[b]) > Math.abs(d[a]) ? b : a), 0); return { k, s: Math.sign(d[k]) || 1 }; };
     const droite = ax(1, 0, 0), haut = ax(0, 1, 0);
