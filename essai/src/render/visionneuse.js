@@ -1,0 +1,1177 @@
+// Visionneuse 3D : scène studio, modules, quincailleries, cotes, vue éclatée, sélection, déplacement, rendu HD.
+import * as G2 from '../cad/geometrie.js';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { materiauPanneau, materiauUni, uvSensDuFil, MAT_INOX, MAT_NICKEL, MAT_PLASTIQUE } from './materiaux3d.js';
+import { couleurApercu } from '../data/materiaux.js';
+
+const MAT_ARETE = new THREE.LineBasicMaterial({ color: 0x2a2826 });
+const MAT_INVISIBLE = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+const MAT_FIL_Q = new THREE.MeshBasicMaterial({ color: 0x2a2826, wireframe: true });
+const MAT_OMBRE_Q = new THREE.MeshStandardMaterial({ color: 0x9a9da1, roughness: 0.5, metalness: 0.2 });
+const cacheOmbre = {};
+// Panneau dessiné : contour(s) extrudé(s) ; un contour horaire est un trou dans le contour qui le contient.
+function aireSignee(c) { let a = 0; for (let i = 0; i < c.length; i++) { const p = c[i], q = c[(i + 1) % c.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; }
+function dedans(pt, c) {
+  let ok = false;
+  for (let i = 0, j = c.length - 1; i < c.length; j = i++) {
+    const [xi, yi] = c[i], [xj, yj] = c[j];
+    if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) ok = !ok;
+  }
+  return ok;
+}
+function geometrieForme(pan) {
+  const f = pan.forme, ep = f.profondeur ?? pan.ep;
+  const ext = f.contours.filter((c) => aireSignee(c) > 0), trous = f.contours.filter((c) => aireSignee(c) <= 0);
+  const vers = (c) => c.map(([x, y]) => new THREE.Vector2(x - f.L / 2, y - f.H / 2));
+  const formes = ext.map((c) => {
+    const s = new THREE.Shape(vers(c));
+    for (const t of trous) if (dedans(t[0], c)) s.holes.push(new THREE.Path(vers(t)));
+    return s;
+  });
+  const b = Math.min(f.arrondi || f.chanfreinA || 0, ep / 2 - 0.1), segs = f.chanfreinA ? 1 : 4;
+  // arêtes arrondies (pièces de massif) : chanfrein arrondi de rayon b, contour conservé
+  const geo = new THREE.ExtrudeGeometry(formes, b ? { depth: ep - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: segs, curveSegments: 4 } : { depth: ep, bevelEnabled: false, curveSegments: 4 });
+  geo.translate(0, 0, b ? -(ep - 2 * b) / 2 : -ep / 2);
+  if (f.orientation === 'plat') geo.rotateX(-Math.PI / 2);
+  if (f.orientation === 'cote') geo.rotateY(Math.PI / 2);
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 600, uv.getY(i) / 600);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const MAT_ESQ = new THREE.LineBasicMaterial({ color: 0x2f6fb3, depthTest: false, transparent: true, opacity: 0.8 });
+const MAT_ESQ_SEL = new THREE.LineBasicMaterial({ color: 0xd2691e, depthTest: false });
+const MAT_ARETE_SEL =new THREE.LineBasicMaterial({ color: 0xd2691e });
+const MAT_PICK = new THREE.LineBasicMaterial({ visible: false });
+const matsEsq = new Map();
+const matEsq = (c) => { if (!matsEsq.has(c)) matsEsq.set(c, new THREE.LineBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: 0.85 })); return matsEsq.get(c); };
+// Texte posé au sol : une image du texte, à la couleur de son calque, plaquée sur le cadre du texte
+function texteMesh(coins, texte, couleur) {
+  const t = String(texte || ' '), cw = Math.max(64, Math.ceil(t.length * G2.LARGEUR_LETTRE * 100)), ch = 120;
+  const c = Object.assign(document.createElement('canvas'), { width: cw, height: ch }), x = c.getContext('2d');
+  x.font = '600 100px Inter, Arial, sans-serif';
+  const w = x.measureText(t).width;
+  x.fillStyle = couleur; x.textBaseline = 'alphabetic';
+  x.save(); if (w > cw) x.scale(cw / w, 1); x.fillText(t, 0, 100); x.restore();
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const g = new THREE.BufferGeometry().setFromPoints([coins[0], coins[1], coins[2], coins[0], coins[2], coins[3]]);
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], 2));
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, side: THREE.DoubleSide }));
+  m.renderOrder = 6;
+  return m;
+}
+function matOmbre(id, couleur) {
+  const c = couleur || couleurApercu(id), k = id + c; // la couleur d'un matériau peut changer : on la met dans la clé
+  if (!cacheOmbre[k]) {
+    cacheOmbre[k] = new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    cacheOmbre[k].userData.partage = true;
+  }
+  return cacheOmbre[k];
+}
+
+const MM = 0.001;
+// Vues disponibles dans chaque case : direction vers la caméra + haut de l'écran
+const TYPES_VUE = {
+  perspective: { nom: 'Perspective' },
+  dessus:  { nom: 'Dessus',      dir: [0, 1, 0],  up: [0, 0, -1] },
+  dessous: { nom: 'Dessous',     dir: [0, -1, 0], up: [0, 0, 1] },
+  face:    { nom: 'Face',        dir: [0, 0, 1],  up: [0, 1, 0] },
+  arriere: { nom: 'Arrière',     dir: [0, 0, -1], up: [0, 1, 0] },
+  droite:  { nom: 'Côté droit',  dir: [1, 0, 0],  up: [0, 1, 0] },
+  gauche:  { nom: 'Côté gauche', dir: [-1, 0, 0], up: [0, 1, 0] },
+};
+const DIST_ECLATE = 260; // mm
+const MAT_HETRE = new THREE.MeshStandardMaterial({ color: 0xd9b98c, roughness: 0.8 });
+const MAT_GALVA = new THREE.MeshStandardMaterial({ color: 0xa9adb1, metalness: 0.9, roughness: 0.45 });
+const MAT_CUVE = new THREE.MeshStandardMaterial({ color: 0x9a9da1, metalness: 1, roughness: 0.38 });
+
+// Environnement « studio photo » généré : dégradé + 3 boîtes à lumière.
+function environnementStudio() {
+  const W = 512, H = 256;
+  const data = new Float32Array(W * H * 4);
+  const dirDe = (lon, lat) => [Math.cos(lat) * Math.sin(lon), Math.sin(lat), Math.cos(lat) * Math.cos(lon)];
+  const boites = [
+    { lon: 0.7, lat: 0.55, taille: 0.38, I: 7 },
+    { lon: -2.0, lat: 0.35, taille: 0.55, I: 2.2 },
+    { lon: 2.8, lat: 0.9, taille: 0.3, I: 3 },
+  ].map((b) => ({ ...b, dir: dirDe(b.lon, b.lat) }));
+  for (let y = 0; y < H; y++) {
+    const lat = (0.5 - (y + 0.5) / H) * Math.PI;
+    for (let x = 0; x < W; x++) {
+      const lon = ((x + 0.5) / W) * 2 * Math.PI - Math.PI;
+      const d = dirDe(lon, lat);
+      let v = 0.22 + 0.55 * THREE.MathUtils.smoothstep(lat, -0.2, 0.8);
+      for (const b of boites) {
+        const ang = Math.acos(Math.min(1, d[0] * b.dir[0] + d[1] * b.dir[1] + d[2] * b.dir[2]));
+        v += b.I * (1 - THREE.MathUtils.smoothstep(ang, b.taille * 0.75, b.taille));
+      }
+      const i = (y * W + x) * 4;
+      data[i] = v; data[i + 1] = v * 0.985; data[i + 2] = v * 0.96; data[i + 3] = 1;
+    }
+  }
+  const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Enveloppe convexe de points écran
+function enveloppe(pts) {
+  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const demi = (l) => {
+    const h = [];
+    for (const q of l) {
+      while (h.length > 1 && (h[h.length - 1][0] - h[h.length - 2][0]) * (q[1] - h[h.length - 2][1]) - (h[h.length - 1][1] - h[h.length - 2][1]) * (q[0] - h[h.length - 2][0]) <= 0) h.pop();
+      h.push(q);
+    }
+    h.pop();
+    return h;
+  };
+  return [...demi(p), ...demi([...p].reverse())];
+}
+
+export class Visionneuse {
+  constructor(conteneur) {
+    this.conteneur = conteneur;
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.95;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.VSMShadowMap;
+    conteneur.appendChild(this.renderer.domElement);
+
+    this.labels = new CSS2DRenderer();
+    Object.assign(this.labels.domElement.style, { position: 'absolute', inset: '0', pointerEvents: 'none', overflow: 'hidden' });
+    // jamais de barre de défilement autour des vues : sinon elle apparaît / disparaît et les vues clignotent (boucle de redimensionnement)
+    conteneur.style.overflow = 'hidden';
+    conteneur.appendChild(this.labels.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0xe4e1dc);
+    this.scene.fog = new THREE.Fog(0xe4e1dc, 9, 26);
+    this.scene.environment = environnementStudio();
+    this.scene.environmentIntensity = 0.9;
+
+    this.camera = new THREE.PerspectiveCamera(32, 1, 0.05, 60);
+    this.camera.position.set(1.7, 1.25, 2.3);
+    // Fenêtres de vue (comme Rhino) : 4 cases, chacune avec sa caméra et ses contrôles ; double-clic sur le titre = agrandir
+    this.disposition = '4';
+    this.vues = ['dessus', 'perspective', 'face', 'droite'].map((t, i) => this.creerVue(t, i));
+    this.controls = this.vues.find((v) => v.type === 'perspective').controls;
+    this.controls.target.set(0, 0.4, 0);
+
+    this.soleil = new THREE.DirectionalLight(0xfff4e8, 1.6);
+    this.soleil.position.set(1.6, 3, 2.6);
+    this.soleil.castShadow = true;
+    this.soleil.shadow.mapSize.set(2048, 2048);
+    this.soleil.shadow.radius = 8; this.soleil.shadow.blurSamples = 16;
+    this.soleil.shadow.bias = -0.0004;
+    Object.assign(this.soleil.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 0.5, far: 10 });
+    this.scene.add(this.soleil, this.soleil.target);
+
+    const sol = new THREE.Mesh(new THREE.CircleGeometry(14, 64), new THREE.MeshStandardMaterial({ color: 0xf2eee8, roughness: 0.95 }));
+    sol.rotation.x = -Math.PI / 2;
+    sol.receiveShadow = true;
+    this.scene.add(sol);
+    this.sol = sol;
+    this.decor = new THREE.Group();
+    this.scene.add(this.decor);
+    this.ambiance = 'studio';
+
+    this.meuble = new THREE.Group();
+    this.meuble.scale.setScalar(MM);
+    this.scene.add(this.meuble);
+    this.cotes = new THREE.Group();
+    this.cotes.scale.setScalar(MM);
+    this.scene.add(this.cotes);
+
+    this.cadreSel = new THREE.Box3Helper(new THREE.Box3(), 0xb5652d);
+    this.cadreSel.visible = false;
+    Object.assign(this.cadreSel.material, { fog: false, depthTest: false, transparent: true, opacity: 0.85 });
+    this.cadreSel.renderOrder = 999;
+    this.scene.add(this.cadreSel);
+
+    this.gizmo = new TransformControls(this.camera, this.vues[1].div);
+    this.gizmo.setTranslationSnap(10);
+    this.gizmo.setSize(0.8);
+    this.gizmo.addEventListener('dragging-changed', (e) => {
+      for (const v of this.vues) v.controls.enabled = !e.value;
+      this.enDeplacement = e.value;
+      if (!e.value && this.gizmo.object) {
+        if (this.gizmo.mode === 'rotate') this.onTourner(this.gizmo.object.userData.moduleId, Math.round((this.gizmo.object.rotation.y * 180) / Math.PI), true);
+        else this.onDeplacement(this.gizmo.object.userData.moduleId, this.gizmo.object.position.toArray(), true);
+      }
+    });
+    this.gizmo.addEventListener('objectChange', () => {
+      const o = this.gizmo.object;
+      if (!o) return;
+      if (this.gizmo.mode === 'rotate') { this.onTourner(o.userData.moduleId, Math.round((o.rotation.y * 180) / Math.PI), false); this.majCadre(); return; }
+      const p = this.onDeplacement(o.userData.moduleId, o.position.toArray(), false);
+      if (p) o.position.set(...p);
+      this.majCadre();
+    });
+    this.scene.add(this.gizmo.getHelper());
+
+    this.visibles = { corps: true, facade: true, fond: true, plan: true, quincaillerie: true, cotes: false };
+    this.modulesCaches = new Set();
+    this.matsCaches = new Set();
+    this.masques = new Set();
+    this.mode = 'rendu';
+    this.eclate = 0;
+    this.sel = { moduleId: null, pieceId: null };
+    this.onSelection = () => {};
+    this.onFenetre = () => {};
+    this.onEsquisse = () => {};
+    this.onDoubleEsquisse = () => {};
+    this.onDoubleMeuble = () => {};
+    this.cadresMulti = new THREE.Group();
+    this.scene.add(this.cadresMulti);
+    this.onDeplacement = () => {};
+    this.hd = false;
+
+    this.raycaster = new THREE.Raycaster();
+    this.onPousser = () => {};
+    this.onVue = () => {};
+    this.onTourner = () => {};
+    this.setNavigation('rhino');
+
+    // redimensionner une fois par image au plus, et seulement si la taille a vraiment changé (pas de boucle qui fait clignoter)
+    let attente = 0, taille = '';
+    new ResizeObserver(() => {
+      if (attente) return;
+      attente = requestAnimationFrame(() => { attente = 0; const t = conteneur.clientWidth + 'x' + conteneur.clientHeight; if (t === taille) return; taille = t; this.redimensionner(); });
+    }).observe(conteneur);
+    this.redimensionner();
+    this.renderer.setAnimationLoop(() => this.boucle());
+  }
+
+  // ---------- Fenêtres de vue
+  creerVue(type, i) {
+    const div = document.createElement('div');
+    div.className = 'vp';
+    div.innerHTML = `<div class="vp-titre"><select>${Object.entries(TYPES_VUE).map(([k, v]) => `<option value="${k}">${v.nom}</option>`).join('')}</select></div>`;
+    this.conteneur.appendChild(div);
+    const vue = { i, div, type: null };
+    const sel = div.querySelector('select');
+    sel.onchange = () => this.setTypeVue(vue, sel.value);
+    div.querySelector('.vp-titre').addEventListener('dblclick', (e) => { if (e.target.tagName !== 'SELECT') this.basculerMax(vue); });
+    div.addEventListener('dblclick', (e) => { if (e.target.closest?.('.vp-titre') || this.outilPousser || this.outilSol || this.outilPoint) return;
+      // double-clic sur une esquisse ou un meuble : ses cotes s'ouvrent ; dans le vide : agrandit la vue
+      const es = this.esquisse?.visible && this.esquisse.children.length ? this.esquisseSous(e, vue, 10, true) : {};
+      const hit = e.altKey && this.viser(e, vue);
+      // seulement sur le trait : double-clic à l'intérieur d'un grand contour = agrandir la vue
+      if (es.trait) return this.onDoubleEsquisse(es.trait, e);
+      // sur un meuble : Alt+double-clic ouvre ses cotes (sinon la vue passe en grand, comme dans Rhino)
+      if (hit && e.altKey) return this.onDoubleMeuble({ moduleId: hit.object.userData.moduleId, pieceId: hit.object.userData.pieceId }, e);
+      this.basculerMax(vue); });
+    let down = null;
+    div.addEventListener('pointerenter', () => this.activerVue(vue));
+    div.addEventListener('pointerdown', (e) => {
+      this.activerVue(vue);
+      down = [e.clientX, e.clientY];
+      if ((this.outilSol || this.outilPoint) && e.button === 0) return;
+      if (e.button === 0 && this.debutGlisserEsquisse(e, vue)) return;
+      if (this.outilPousser && e.button === 0) this.debutPousser(e, vue);
+      else if (e.button === 0 && (vue.type !== 'perspective' || this.navigation === 'rhino')) this.debutFenetre(e, vue);
+    });
+    div.addEventListener('pointerup', (e) => {
+      if (this.poussee) return this.finPousser();
+      if (this.glisseEsq) return;
+      if (!down || this.enDeplacement || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+      if (this.outilSol && e.button === 0) return this.outilSol.clic(this.pointSol(e, vue), e, vue);
+      if (this.outilPoint && e.button === 0) return this.outilPoint.clic(this.pointMesure(e, vue), e, vue);
+      this.clic(e, vue);
+    });
+    div.addEventListener('pointermove', (e) => { if (this.poussee) this.bougerPousser(e); else if (this.outilSol) this.outilSol.survol?.(this.pointSol(e, vue), e, vue); else if (this.outilPoint) this.outilPoint.survol?.(this.pointMesure(e, vue), e, vue); });
+    this.setTypeVue(vue, type);
+    return vue;
+  }
+
+  setTypeVue(vue, type) {
+    // une seule perspective : on échange avec la case qui l'a
+    if (type === 'perspective' && this.vues) {
+      const autre = this.vues.find((v) => v !== vue && v.type === 'perspective');
+      if (autre) { const t = vue.type; vue.type = null; this.setTypeVue(autre, t); }
+    }
+    if (vue.controls && vue.type !== 'perspective') vue.controls.dispose();
+    vue.type = type;
+    vue.div.querySelector('select').value = type;
+    if (type === 'perspective') {
+      vue.camera = this.camera;
+      if (!this.controlsPersp) {
+        this.controlsPersp = new OrbitControls(this.camera, vue.div);
+        this.controlsPersp.enableDamping = false; // pas d'inertie : la vue s'arrête quand la souris s'arrête (comme Rhino)
+        this.controlsPersp.maxPolarAngle = Math.PI * 0.495;
+      } else { this.controlsPersp.disconnect(); this.controlsPersp.domElement = vue.div; this.controlsPersp.connect(); }
+      vue.controls = this.controlsPersp;
+      this.controls = this.controlsPersp;
+    } else {
+      if (this.controlsPersp && vue.controls === this.controlsPersp) this.controlsPersp.disconnect();
+      vue.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 60);
+      vue.controls = new OrbitControls(vue.camera, vue.div);
+      vue.controls.enableRotate = false;
+      vue.controls.screenSpacePanning = true;
+      vue.controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
+      this.cadrerOrtho(vue, this.boiteCadre);
+    }
+    this.redimensionner();
+  }
+
+  cadrerOrtho(vue, b) {
+    if (vue.type === 'perspective') return;
+    const t = TYPES_VUE[vue.type];
+    const c = b ? new THREE.Vector3((b.x0 + b.x1) / 2, b.y1 / 2, (b.z0 + b.z1) / 2).multiplyScalar(MM) : new THREE.Vector3(0, 0.4, 0);
+    const taille = b ? Math.max(b.x1 - b.x0, b.y1, b.z1 - b.z0) * MM : 1.5;
+    vue.demi = taille * 0.75;
+    vue.camera.position.copy(c).addScaledVector(new THREE.Vector3(...t.dir), 8);
+    vue.camera.up.set(...t.up);
+    vue.camera.lookAt(c);
+    vue.camera.zoom = 1;
+    vue.controls.target.copy(c);
+    vue.controls.update();
+    this.cadrerCamera(vue);
+  }
+
+  cadrerCamera(vue) {
+    const r = vue.rect;
+    if (!r || !r.w) return;
+    if (vue.type === 'perspective') { this.camera.aspect = r.w / r.h; this.camera.updateProjectionMatrix(); return; }
+    const d = vue.demi || 1, a = r.w / r.h;
+    Object.assign(vue.camera, { left: -d * a, right: d * a, top: d, bottom: -d });
+    vue.camera.updateProjectionMatrix();
+  }
+
+  basculerMax(vue) {
+    this.disposition = this.disposition === '4' ? vue.i : '4';
+    this.redimensionner();
+    this.onVue(this.disposition);
+  }
+  setDisposition(d) { this.disposition = d; this.redimensionner(); }
+
+  activerVue(vue) {
+    if (!this.gizmo || this.vueActive === vue || this.enDeplacement || this.poussee) return;
+    this.vueActive = vue;
+    this.vues.forEach((v) => v.div.classList.toggle('active', v === vue));
+    this.gizmo.camera = vue.camera;
+    this.gizmo.disconnect();
+    this.gizmo.domElement = vue.div; this.gizmo.connect(); // three r170 : connect() ne prend pas l'élément, il faut changer domElement
+  }
+
+  redimensionner() {
+    const W = this.conteneur.clientWidth, H = this.conteneur.clientHeight;
+    if (!W || !H || !this.vues) return;
+    this.renderer.setSize(W, H);
+    if (this.composer) this.composer.setSize(W, H);
+    const g = 3;
+    for (const v of this.vues) {
+      let r;
+      if (this.disposition === '4') {
+        const col = v.i % 2, lig = Math.floor(v.i / 2);
+        r = { x: col ? W / 2 + g / 2 : 0, y: lig ? H / 2 + g / 2 : 0, w: W / 2 - g / 2, h: H / 2 - g / 2 };
+      } else r = v.i === this.disposition ? { x: 0, y: 0, w: W, h: H } : { x: 0, y: 0, w: 0, h: 0 };
+      v.rect = r;
+      Object.assign(v.div.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', display: r.w ? '' : 'none' });
+      this.cadrerCamera(v);
+    }
+    const vp = this.vues.find((v) => v.type === 'perspective');
+    const rp = vp?.rect;
+    if (rp && rp.w) {
+      Object.assign(this.labels.domElement.style, { left: rp.x + 'px', top: rp.y + 'px', width: rp.w + 'px', height: rp.h + 'px', inset: 'auto', overflow: 'hidden', display: this.cotes?.visible ? '' : 'none' });
+      this.labels.setSize(rp.w, rp.h);
+    }
+  }
+
+  construire(plat, boiteTotale) {
+    this.gizmo.detach();
+    for (const o of [...this.meuble.children]) {
+      o.traverse((c) => {
+        if (c.geometry) c.geometry.dispose();
+        if (c.userData.matPropre) c.userData.matRendu.dispose();
+        if (c.material?.userData?.copie) c.material.dispose();
+      });
+      this.meuble.remove(o);
+    }
+    this.groupes = {};
+    this.mesh = {};
+    if (this.esquisse) this.meuble.add(this.esquisse);
+    let graine = 0;
+    for (const { module: m, gen } of plat.modules) {
+      const g = new THREE.Group();
+      g.position.set(...m.position);
+      g.rotation.y = ((m.rotation || 0) * Math.PI) / 180;
+      g.userData = { moduleId: m.id };
+      this.meuble.add(g);
+      this.groupes[m.id] = g;
+      for (const pan of gen.panneaux) {
+        let geo;
+        if (pan.forme) geo = geometrieForme(pan);
+        else {
+          geo = new RoundedBoxGeometry(pan.taille[0], pan.taille[1], pan.taille[2], pan.rayon ? 5 : 2, pan.rayon ?? Math.min(1.2, pan.ep / 8));
+          uvSensDuFil(geo, pan.axeFil, (graine++ * 137) % 600);
+        }
+        const coulCalque = this.couleurModule?.(m);
+        const matR = coulCalque ? materiauUni(coulCalque) : materiauPanneau(pan.materiau);
+        const mesh = new THREE.Mesh(geo, matR);
+        if (pan.rotY) mesh.rotation.y = pan.rotY;
+        if (pan.rotX) mesh.rotation.x = pan.rotX;
+        mesh.userData = { moduleId: m.id, pieceId: pan.id, categorie: pan.categorie, materiau: pan.materiau, coulCalque, base: new THREE.Vector3(...pan.centre), eclate: new THREE.Vector3(...pan.eclate), matPropre: true, matRendu: matR };
+        mesh.castShadow = mesh.receiveShadow = true;
+        const bx = pan.forme ? geo : new THREE.BoxGeometry(...pan.taille);
+        const aretes = new THREE.LineSegments(new THREE.EdgesGeometry(bx, 25), MAT_ARETE);
+        if (!pan.forme) bx.dispose();
+        aretes.userData.arete = true;
+        mesh.add(aretes);
+        g.add(mesh);
+        this.mesh[m.id + '/' + pan.id] = mesh;
+      }
+      for (const q of gen.objets3d) {
+        const o = this.quincaillerie(q);
+        o.userData = { categorie: 'quincaillerie', moduleId: m.id, base: new THREE.Vector3(...q.position), eclate: new THREE.Vector3(...q.eclate) };
+        o.traverse((c) => { if (c.isMesh) { c.castShadow = true; c.userData.matRendu = c.material; } });
+        g.add(o);
+      }
+    }
+    this.construireCotes(boiteTotale);
+    this.appliquer();
+    this.selectionner(this.sel);
+    if (!this.cadre && boiteTotale) {
+      const b = boiteTotale;
+      const cible = new THREE.Vector3((b.x0 + b.x1) / 2, (b.y1 / 2), (b.z0 + b.z1) / 2).multiplyScalar(MM);
+      this.controls.target.copy(cible);
+      const d = Math.max(b.x1 - b.x0, b.y1, b.z1 - b.z0) * MM * 3.2;
+      this.camera.position.copy(cible).add(new THREE.Vector3(0.55, 0.38, 0.75).normalize().multiplyScalar(d));
+      this.cadre = true;
+      this.boiteCadre = b;
+      for (const v of this.vues) this.cadrerOrtho(v, b);
+    }
+  }
+
+  recadrer(b) {
+    this.cadre = false;
+    if (b) this.construireCotes(b);
+    this.cadre = false;
+    const cible = new THREE.Vector3((b.x0 + b.x1) / 2, b.y1 / 2, (b.z0 + b.z1) / 2).multiplyScalar(MM);
+    this.controls.target.copy(cible);
+    const d = Math.max(b.x1 - b.x0, b.y1, b.z1 - b.z0) * MM * 3.2;
+    this.camera.position.copy(cible).add(new THREE.Vector3(0.55, 0.38, 0.75).normalize().multiplyScalar(d));
+    this.cadre = true;
+    this.boiteCadre = b;
+    for (const v of this.vues) this.cadrerOrtho(v, b);
+  }
+
+  // Cadre UNE vue sur une boîte (mm) : vue à plat → centrée et zoomée ; perspective → même angle de vue,
+  // la cible au centre et la distance juste suffisante. Les autres fenêtres ne bougent pas.
+  cadrerVue(vue, b) {
+    if (!vue || !b) return;
+    if (vue.type !== 'perspective') {
+      const t = TYPES_VUE[vue.type], c = new THREE.Vector3((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2).multiplyScalar(MM);
+      const ext = new THREE.Vector3(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0).multiplyScalar(MM);
+      // demi-hauteur visible : selon les axes vus dans cette vue, et le rapport de la fenêtre
+      const up = new THREE.Vector3(...t.up), dir = new THREE.Vector3(...t.dir), droite = new THREE.Vector3().crossVectors(up, dir);
+      const lw = Math.abs(droite.x) * ext.x + Math.abs(droite.y) * ext.y + Math.abs(droite.z) * ext.z, lh = Math.abs(up.x) * ext.x + Math.abs(up.y) * ext.y + Math.abs(up.z) * ext.z;
+      const a = vue.rect?.w && vue.rect?.h ? vue.rect.w / vue.rect.h : 1;
+      vue.demi = Math.max(lh / 2, lw / 2 / a, 0.05) * 1.25;
+      vue.camera.position.copy(c).addScaledVector(dir, 8);
+      vue.camera.up.copy(up); vue.camera.lookAt(c); vue.camera.zoom = 1;
+      vue.controls.target.copy(c); vue.controls.update();
+      this.cadrerCamera(vue);
+      return;
+    }
+    const cam = this.camera, ctl = this.controlsPersp || this.controls;
+    const c = new THREE.Vector3((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2).multiplyScalar(MM);
+    const R = 0.5 * Math.hypot(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0) * MM;
+    const dir = cam.position.clone().sub(ctl.target).normalize();
+    const d = Math.max(0.3, (R / Math.sin(((cam.fov * Math.PI) / 180) / 2)) * 1.05);
+    ctl.target.copy(c); cam.position.copy(c).addScaledVector(dir, d); ctl.update();
+  }
+
+  quincaillerie(q) {
+    // Modèle officiel importé pour cet article ?
+    const modele = q.article && this.modeles?.get(q.article);
+    if (modele) {
+      const c = modele.clone(true);
+      if (q.sens > 0) c.scale.x = -1; // charnière / assemblage côté droit : symétrie
+      const g = new THREE.Group();
+      g.add(c);
+      return g;
+    }
+    const g = new THREE.Group();
+    const ajoute = (geo, mat, x = 0, y = 0, z = 0, rx = 0, rz = 0) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z); m.rotation.x = rx; m.rotation.z = rz;
+      g.add(m); return m;
+    };
+    if (q.type === 'charniere') {
+      const [px, , pz] = q.position;
+      ajoute(new THREE.CylinderGeometry(19, 19, 1.5, 32), MAT_NICKEL, 0, 0, -0.75, Math.PI / 2);
+      ajoute(new THREE.CylinderGeometry(17.5, 17.5, 12, 32), MAT_NICKEL, 0, 0, 6, Math.PI / 2);
+      const xCote = q.cote - px - q.sens * 6;
+      const zEmbase = q.zCorps - 37 - pz;
+      const lBras = Math.abs(zEmbase) + 6;
+      ajoute(new THREE.BoxGeometry(14, 16, lBras), MAT_NICKEL, xCote - q.sens * 4, 0, -lBras / 2);
+      ajoute(new THREE.BoxGeometry(14, 16, 14), MAT_NICKEL, (xCote - q.sens * 4) / 2, 0, -4);
+      ajoute(new THREE.BoxGeometry(10, 52, 22), MAT_PLASTIQUE, xCote + q.sens * 1, 0, zEmbase);
+      ajoute(new THREE.BoxGeometry(12, 20, 30), MAT_NICKEL, xCote - q.sens * 2, 0, zEmbase + 6);
+    } else if (q.type === 'poignee-barre') {
+      const L = (q.entraxe || 160) + 40;
+      ajoute(new THREE.CylinderGeometry(6, 6, L, 24), MAT_INOX, 0, 0, 32);
+      for (const dy of [-(q.entraxe || 160) / 2, (q.entraxe || 160) / 2]) ajoute(new THREE.CylinderGeometry(4.5, 4.5, 32, 16), MAT_INOX, 0, dy, 16, Math.PI / 2);
+    } else if (q.type === 'poignee-bouton') {
+      ajoute(new THREE.CylinderGeometry(15, 13, 8, 32), MAT_INOX, 0, 0, 24, Math.PI / 2);
+      ajoute(new THREE.CylinderGeometry(5, 6, 20, 16), MAT_INOX, 0, 0, 10, Math.PI / 2);
+    } else if (q.type === 'pied') {
+      ajoute(new THREE.CylinderGeometry(25, 27, 6, 32), MAT_PLASTIQUE, 0, 3);
+      ajoute(new THREE.CylinderGeometry(14, 14, q.hauteur - 6, 24), MAT_PLASTIQUE, 0, 6 + (q.hauteur - 6) / 2);
+    } else if (q.type === 'pied-inox') {
+      ajoute(new THREE.CylinderGeometry(15, 15, q.hauteur, 32), MAT_INOX, 0, q.hauteur / 2);
+    } else if (q.type === 'taquet') {
+      ajoute(new THREE.BoxGeometry(10, 5, 8), MAT_NICKEL);
+    } else if (q.type === 'tourillon') {
+      ajoute(new THREE.CylinderGeometry(4, 4, 35, 12), MAT_HETRE, 0, 0, 0, 0, Math.PI / 2);
+    } else if (q.type === 'clamex') {
+      ajoute(new THREE.BoxGeometry(22, 9, 40), MAT_PLASTIQUE);
+    } else if (q.type === 'excentrique') {
+      ajoute(new THREE.CylinderGeometry(7.5, 7.5, 12, 20), MAT_NICKEL, -q.sens * 34, 0);
+      ajoute(new THREE.CylinderGeometry(3.5, 3.5, 40, 10), MAT_NICKEL, -q.sens * 14, 0, 0, 0, Math.PI / 2);
+    } else if (q.type === 'evier') {
+      ajoute(new THREE.BoxGeometry(q.lc, 2, q.pc), MAT_INOX, 0, 1);
+      ajoute(new THREE.BoxGeometry(q.lc - 70, 1, q.pc - 70), MAT_CUVE, 0, 2.2);
+      ajoute(new THREE.CylinderGeometry(4, 4, 2, 16), MAT_PLASTIQUE, 0, 2.6, 0);
+      const zR = -q.pc / 2 - 30;
+      ajoute(new THREE.CylinderGeometry(16, 18, 60, 24), MAT_INOX, 0, 30, zR);
+      const bec = ajoute(new THREE.TorusGeometry(90, 7, 12, 32, Math.PI), MAT_INOX, 0, 60, zR + 90);
+      bec.rotation.y = Math.PI / 2;
+    } else if (q.type === 'plaque') {
+      ajoute(new THREE.BoxGeometry(q.l, 5, q.pr), new THREE.MeshPhysicalMaterial({ color: 0x111214, roughness: 0.15, clearcoat: 1 }), 0, 2.5);
+      for (const [dx, dz, r] of [[-q.l / 4, -q.pr / 5, 90], [q.l / 4, -q.pr / 5, 70], [-q.l / 4, q.pr / 5, 70], [q.l / 4, q.pr / 5, 90]]) {
+        const anneau = ajoute(new THREE.TorusGeometry(r, 1.2, 6, 48), new THREE.MeshBasicMaterial({ color: 0x55575c }), dx, 5.3, dz);
+        anneau.rotation.x = Math.PI / 2;
+      }
+    } else if (q.type === 'rail') {
+      ajoute(new THREE.BoxGeometry(q.longueur, 60, 10), MAT_GALVA);
+    } else if (q.type === 'ferrure') {
+      ajoute(new THREE.BoxGeometry(40, 60, 50), MAT_PLASTIQUE);
+    }
+    return g;
+  }
+
+  construireCotes(b) {
+    for (const o of [...this.cotes.children]) { this.cotes.remove(o); o.traverse((c) => c.element && c.element.remove()); }
+    if (!b) return;
+    const mat = new THREE.LineBasicMaterial({ color: 0x24221f });
+    const off = 90;
+    const ligne = (a, c, texte, tick) => {
+      const pts = [new THREE.Vector3(...a), new THREE.Vector3(...c)];
+      this.cotes.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat));
+      for (const p of pts) {
+        const t = new THREE.Vector3(...tick);
+        this.cotes.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p.clone().sub(t), p.clone().add(t)]), mat));
+      }
+      const div = document.createElement('div');
+      div.className = 'cote-label'; div.textContent = texte;
+      const lab = new CSS2DObject(div);
+      lab.position.copy(pts[0]).add(pts[1]).multiplyScalar(0.5);
+      this.cotes.add(lab);
+    };
+    const W = Math.round(b.x1 - b.x0), H = Math.round(b.y1), P = Math.round(b.z1 - b.z0);
+    ligne([b.x0, 0, b.z1 + off], [b.x1, 0, b.z1 + off], `${W}`, [0, 0, 12]);
+    ligne([b.x0 - off, 0, b.z1], [b.x0 - off, b.y1, b.z1], `${H}`, [12, 0, 0]);
+    ligne([b.x0 - off, 0, b.z0], [b.x0 - off, 0, b.z1], `${P}`, [12, 0, 0]);
+  }
+
+  appliquer() {
+    const mode = this.mode || 'rendu';
+    for (const [mid, g] of Object.entries(this.groupes || {})) {
+      const k = this.eclateSeul && this.sel.moduleId && this.sel.moduleId !== mid ? 0 : this.eclate;
+      for (const o of g.children) {
+        o.position.copy(o.userData.base).addScaledVector(o.userData.eclate, k * DIST_ECLATE);
+        const u = o.userData;
+        o.visible = this.visibles[u.categorie] !== false
+          && !this.modulesCaches.has(mid)
+          && !this.calquesCaches?.has(mid)
+          && !(u.materiau && this.matsCaches.has(u.materiau))
+          && !(u.pieceId && this.masques.has(mid + '/' + u.pieceId));
+        // Mode d'affichage
+        if (u.pieceId) {
+          o.material = mode === 'filaire' ? MAT_INVISIBLE : mode === 'ombre' ? matOmbre(u.materiau, u.coulCalque) : u.matRendu;
+          o.castShadow = o.receiveShadow = mode !== 'filaire';
+          o.children.forEach((c) => (c.visible = mode !== 'rendu'));
+        } else {
+          o.traverse((c) => { if (c.isMesh && c.userData.matRendu) c.material = mode === 'filaire' ? MAT_FIL_Q : mode === 'ombre' ? MAT_OMBRE_Q : c.userData.matRendu; });
+        }
+      }
+    }
+    this.soleil.castShadow = mode !== 'filaire';
+    if (this.mesh) this.selectionner(this.sel);
+    this.cotes.visible = this.visibles.cotes && this.eclate < 0.02;
+    if (this.esquisse) this.esquisse.visible = this.visibles.esquisse !== false;
+    this.labels.domElement.style.display = this.cotes.visible ? '' : 'none';
+    this.majCadre();
+  }
+
+  setEclate(k) { this.eclate = k; this.appliquer(); }
+  setMode(m) { this.mode = m; this.appliquer(); this.selectionner(this.sel); }
+  setEclateSeul(v) { this.eclateSeul = v; this.appliquer(); }
+  setVisible(cat, v) { this.visibles[cat] = v; this.appliquer(); }
+
+  viser(e, vue) {
+    const r = vue.div.getBoundingClientRect();
+    const p = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(p, vue.camera);
+    // un meuble d'un calque verrouillé se voit mais ne se sélectionne pas
+    const cibles = Object.values(this.mesh || {}).filter((m) => m.visible && !this.modulesVerrou?.has(m.userData.moduleId));
+    return this.raycaster.intersectObjects(cibles, false)[0];
+  }
+
+  clic(e, vue, piece = e.ctrlKey && e.shiftKey) {
+    // un outil qui attend une esquisse la cherche avant les meubles (elle peut être sous un plateau)
+    const avant = this.preferEsquisse?.();
+    // un trait d'esquisse à moins de 10 px passe avant le meuble (comme une courbe dans Rhino), même s'il est dessous
+    // (pas pendant un outil qui attend une pièce : congé, chanfrein, percer…)
+    const es = this.esquisse?.visible && this.esquisse.children.length ? this.esquisseSous(e, vue || this.vues[1], 10, true) : {};
+    if (es.trait && (avant || !this.outilActif?.())) { this.vueDernierClic = vue; return this.onEsquisse(es.trait, e); }
+    const hit = avant ? null : this.viser(e, vue || this.vues[1]);
+    // pas de meuble sous la souris : l'intérieur d'une esquisse fermée ?
+    if (!hit && es.dedans) return this.onEsquisse(es.dedans, e);
+    if (avant) { const h2 = this.viser(e, vue || this.vues[1]); if (h2) return this.onSelection({ moduleId: h2.object.userData.moduleId, pieceId: null, piece: h2.object.userData.pieceId, pt: this.meuble.worldToLocal(h2.point.clone()).toArray() }, e); }
+    // clic dans le vide d'une AUTRE vue : on ne fait que passer dans cette vue, la sélection reste (pour ZS)
+    const autreVue = vue && this.vueDernierClic && vue !== this.vueDernierClic;
+    this.vueDernierClic = vue;
+    if (!hit && autreVue && !e.shiftKey && !e.ctrlKey) return;
+    this.onSelection(hit ? { moduleId: hit.object.userData.moduleId, pieceId: piece ? hit.object.userData.pieceId : null, piece: hit.object.userData.pieceId, pt: this.meuble.worldToLocal(hit.point.clone()).toArray() } : { moduleId: null, pieceId: null }, piece ? null : e);
+  }
+
+  // ---------- Courbes de l'onglet Dessin, vues au sol (vue de dessus du dessin = sol de la pièce), sélection partagée
+  // o.couleur(e) : couleur du calque · o.visible(e) : calque affiché
+  setEsquisse(entites = [], sel = [], o = this.optionsEsquisse || {}) {
+    this.optionsEsquisse = o; this.selEsquisse = sel;
+    if (!this.esquisse) { this.esquisse = new THREE.Group(); this.esquisse.renderOrder = 5; }
+    if (this.esquisse.parent !== this.meuble) this.meuble.add(this.esquisse);
+    for (const x of [...this.esquisse.children]) { this.esquisse.remove(x); x.geometry.dispose(); if (x.isMesh) { x.material.map?.dispose(); x.material.dispose(); } }
+    for (const e of entites) {
+      if (o.visible && !o.visible(e)) continue;
+      const on = sel.includes(e.id), coul = o.couleur?.(e) || '#2f6fb3';
+      // plan de l'esquisse : au sol (vue de dessus, à une hauteur) ou de face (vertical, à une profondeur)
+      const pl = e.plan || { type: 'sol', decal: 0 };
+      const en3d = ([x, y]) => (pl.type === 'face' ? new THREE.Vector3(x, y, pl.decal || 0) : new THREE.Vector3(x, (pl.decal || 0) + 1.5, -y));
+      if (e.type === 'texte') {
+        const coins = G2.cadreTexte(e).map(en3d);
+        const m = texteMesh(coins, e.texte, on ? '#d2691e' : coul);
+        m.userData = { esquisse: e.id, texteMesh: true };
+        this.esquisse.add(m);
+        const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([...coins, coins[0]]), on ? MAT_ESQ_SEL : MAT_PICK);
+        l.userData = { esquisse: e.id, ferme: true, verrou: !!o.verrou?.(e) };
+        this.esquisse.add(l);
+        continue;
+      }
+      for (const { pts, ferme } of G2.echantillonner(e)) {
+        const v = (ferme ? [...pts, pts[0]] : pts).map(en3d);
+        const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(v), on ? MAT_ESQ_SEL : matEsq(coul));
+        l.userData = { esquisse: e.id, ferme, verrou: !!o.verrou?.(e), dy: pl.type === 'face' ? 0 : 1.5 };
+        this.esquisse.add(l);
+      }
+    }
+    this.esquisseSel = sel;
+    this.esquisse.visible = this.visibles?.esquisse !== false;
+  }
+  // point de la pièce (mm) → pixel à l'écran dans une vue
+  versEcran(vue, [x, y, z]) {
+    const r = vue.div.getBoundingClientRect(), p = this.meuble.localToWorld(new THREE.Vector3(x, y, z)).project(vue.camera);
+    return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height];
+  }
+  // Esquisse sous la souris, mesurée en pixels à l'écran (comme Rhino) : à moins de 10 px du trait,
+  // ou à l'intérieur d'une forme fermée (la plus petite gagne). Marche dans toutes les vues, à tout zoom.
+  esquisseSous(e, vue, rayon = 10, detail = false) {
+    const r = vue.div.getBoundingClientRect(), mx = e.clientX, my = e.clientY;
+    this.esquisse.updateMatrixWorld(true);
+    vue.camera.updateMatrixWorld();
+    const v = new THREE.Vector3();
+    let trait = null, dedansId = null, aireMin = Infinity;
+    for (const l of this.esquisse.children) {
+      if (l.userData.texteMesh || (l.userData.verrou && !this.preferEsquisse?.())) continue; // verrouillé : cliquable seulement par un outil qui attend une esquisse (Extruder, Percer)
+      const pos = l.geometry.attributes.position, pts = [];
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(l.matrixWorld).project(vue.camera);
+        if (v.z > 1) { pts.length = 0; break; } // derrière la caméra
+        pts.push([r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height]);
+      }
+      if (pts.length < 2) continue;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [a, b] = [pts[i], pts[i + 1]], dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy || 1;
+        const k = Math.max(0, Math.min(1, ((mx - a[0]) * dx + (my - a[1]) * dy) / L)), d = Math.hypot(a[0] + k * dx - mx, a[1] + k * dy - my);
+        if (d <= rayon && (!trait || d < trait.d)) trait = { d, id: l.userData.esquisse };
+      }
+      if (l.userData.ferme && pts.length > 3) {
+        let ok = false, aire = 0;
+        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          const [xi, yi] = pts[i], [xj, yj] = pts[j];
+          if ((yi > my) !== (yj > my) && mx < ((xj - xi) * (my - yi)) / (yj - yi) + xi) ok = !ok;
+          aire += xj * yi - xi * yj;
+        }
+        aire = Math.abs(aire / 2);
+        if (ok && aire > 30 && aire < aireMin) { aireMin = aire; dedansId = l.userData.esquisse; }
+      }
+    }
+    if (detail) return { trait: trait?.id || null, dedans: dedansId };
+    return trait?.id || dedansId;
+  }
+  // Esquisses prises dans une fenêtre de sélection (mêmes règles que pour les meubles)
+  esquissesDansFenetre(vue, xa, ya, xb, yb) {
+    if (!this.esquisse?.visible) return [];
+    const r = vue.div.getBoundingClientRect(), croisee = xb < xa;
+    const x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), y0 = Math.min(ya, yb), y1 = Math.max(ya, yb);
+    const dans = ([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    const coins = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], bords = coins.map((c, i) => [c, coins[(i + 1) % 4]]);
+    this.esquisse.updateMatrixWorld(true); vue.camera.updateMatrixWorld();
+    const v = new THREE.Vector3(), par = new Map();
+    for (const l of this.esquisse.children) {
+      if (l.userData.texteMesh || l.userData.verrou) continue;
+      const pos = l.geometry.attributes.position, pts = [];
+      for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(l.matrixWorld).project(vue.camera); pts.push([r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height]); }
+      const id = l.userData.esquisse, avant = par.get(id);
+      const tout = pts.every(dans), touche = pts.some(dans) || pts.some((p, i) => i < pts.length - 1 && bords.some((b) => G2.intersectionSegments([p, pts[i + 1]], b))) || (l.userData.ferme && coins.some((q) => G2.dedans(q, pts)));
+      par.set(id, croisee ? (avant || touche) : (avant ?? true) && tout);
+    }
+    return [...par].filter(([, ok]) => ok).map(([id]) => id);
+  }
+  // Point du sol (ou d'un plan horizontal à une hauteur en mm) sous la souris, en mm ; null si la vue est parallèle au sol
+  pointSol(e, vue, hauteur = 0) {
+    const r = vue.div.getBoundingClientRect();
+    const p = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(p, vue.camera);
+    const plan = new THREE.Plane(new THREE.Vector3(0, 1, 0), -hauteur * MM), q = new THREE.Vector3();
+    if (Math.abs(this.raycaster.ray.direction.y) < 1e-3 || !this.raycaster.ray.intersectPlane(plan, q)) return null;
+    return this.meuble.worldToLocal(q).toArray();
+  }
+  // Point sur le plan de la vue (perpendiculaire à la caméra) passant par 'origine' (mm, repère meuble)
+  pointPlanVue(e, vue, origine = [0, 0, 0]) {
+    const r = vue.div.getBoundingClientRect();
+    this.raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), vue.camera);
+    const n = new THREE.Vector3(); vue.camera.getWorldDirection(n);
+    const o = this.meuble.localToWorld(new THREE.Vector3(...origine)), q = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, o), q)) return null;
+    return this.meuble.worldToLocal(q).toArray();
+  }
+  // Point de mesure (mm) : accroché à moins de 12 px aux coins des pièces et aux points des esquisses, sinon la pièce, le sol ou le plan de la vue
+  pointMesure(e, vue) {
+    let best = null, dmin = 12;
+    const tester = (pl) => { const [sx, sy] = this.versEcran(vue, pl), d = Math.hypot(sx - e.clientX, sy - e.clientY); if (d < dmin) { dmin = d; best = pl; } };
+    const v = new THREE.Vector3();
+    for (const m of Object.values(this.mesh || {})) {
+      if (!m.visible) continue;
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      const { min, max } = m.geometry.boundingBox;
+      for (let i = 0; i < 8; i++) tester(this.meuble.worldToLocal(v.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).applyMatrix4(m.matrixWorld)).toArray());
+    }
+    for (const l of this.esquisse?.visible ? this.esquisse.children : []) {
+      if (l.isMesh || !l.geometry.attributes.position) continue;
+      const pos = l.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) { const q = this.meuble.worldToLocal(v.fromBufferAttribute(pos, i).applyMatrix4(l.matrixWorld)).toArray(); q[1] -= l.userData.dy || 0; tester(q); }
+    }
+    if (best) return { p: best.map((x) => Math.round(x * 100) / 100), accroche: true };
+    const hit = this.viser(e, vue);
+    if (hit) return { p: this.meuble.worldToLocal(hit.point.clone()).toArray() };
+    const s = vue.type !== 'face' && vue.type !== 'droite' && vue.type !== 'gauche' && vue.type !== 'arriere' ? this.pointSol(e, vue) : null;
+    const q = s || this.pointPlanVue(e, vue);
+    return q && { p: q };
+  }
+  apercuMesure(a, b) {
+    if (this.traceMesure) { this.meuble.remove(this.traceMesure); this.traceMesure.geometry.dispose(); this.traceMesure = null; }
+    if (!a || !b) return;
+    this.traceMesure = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...a), new THREE.Vector3(...b)]), new THREE.LineBasicMaterial({ color: 0xd2691e, depthTest: false }));
+    this.traceMesure.renderOrder = 9;
+    this.meuble.add(this.traceMesure);
+  }
+  // Glisser une esquisse sélectionnée dans une vue orthogonale (face, côté : la monter / descendre ; dessus : la déplacer au sol)
+  debutGlisserEsquisse(e, vue) {
+    if (vue.type === 'perspective' || !this.selEsquisse?.length || this.outilActif?.() || e.shiftKey || e.ctrlKey || !this.onGlisserEsquisse) return false;
+    const es = this.esquisse?.visible ? this.esquisseSous(e, vue, 8, true) : {};
+    if (!es.trait || !this.selEsquisse.includes(es.trait)) return false;
+    const a = this.pointPlanVue(e, vue);
+    if (!a) return false;
+    const ids = [...this.selEsquisse];
+    let d = [0, 0, 0], bouge = false;
+    const mv = (ev) => { const b = this.pointPlanVue(ev, vue); if (!b) return; d = b.map((x, i) => x - a[i]); if (!bouge && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 4) return; bouge = true; this.onGlisserEsquisse(ids, d, false); };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); this.glisseEsq = false; if (bouge) this.onGlisserEsquisse(ids, d, true); else this.clic(e, vue); };
+    this.glisseEsq = true;
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    return true;
+  }
+  // Aperçu d'un tracé au sol pendant un outil de la 3D (points [x, z] en mm)
+  apercuSol(pts) {
+    if (this.traceSol) { this.meuble.remove(this.traceSol); this.traceSol.geometry.dispose(); this.traceSol = null; }
+    if (!pts?.length) return;
+    this.traceSol = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts.map(([x, z]) => new THREE.Vector3(x, 2, z))), MAT_ESQ_SEL);
+    this.traceSol.renderOrder = 7;
+    this.meuble.add(this.traceSol);
+  }
+  // Export STL binaire (impression 3D, Cura) : pièces visibles, en mm, Z vers le haut ; ids = meubles à garder (null = tout)
+  exporterSTL(ids = null, echelle = 1) {
+    this.scene.updateMatrixWorld(true);
+    const tris = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const versCura = (v) => [v.x * 1000 * echelle, -v.z * 1000 * echelle, v.y * 1000 * echelle];
+    for (const m of Object.values(this.mesh || {})) {
+      if (!m.visible || !m.parent?.visible) continue;
+      if (ids && !ids.includes(String(m.userData.moduleId).split('.')[0])) continue;
+      const g = m.geometry, pos = g.attributes.position, idx = g.index;
+      const n = idx ? idx.count : pos.count;
+      for (let i = 0; i < n; i += 3) {
+        const [i0, i1, i2] = idx ? [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)] : [i, i + 1, i + 2];
+        a.fromBufferAttribute(pos, i0).applyMatrix4(m.matrixWorld); b.fromBufferAttribute(pos, i1).applyMatrix4(m.matrixWorld); c.fromBufferAttribute(pos, i2).applyMatrix4(m.matrixWorld);
+        tris.push([versCura(a), versCura(b), versCura(c)]);
+      }
+    }
+    const buf = new ArrayBuffer(84 + tris.length * 50), dv = new DataView(buf);
+    const entete = 'Atelier parametrique - STL en mm';
+    for (let i = 0; i < entete.length; i++) dv.setUint8(i, entete.charCodeAt(i));
+    dv.setUint32(80, tris.length, true);
+    let o = 84;
+    for (const [p, q, r] of tris) {
+      const u = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], w = [r[0] - p[0], r[1] - p[1], r[2] - p[2]];
+      const nn = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...nn) || 1;
+      for (const x of [nn[0] / l, nn[1] / l, nn[2] / l, ...p, ...q, ...r]) { dv.setFloat32(o, x, true); o += 4; }
+      dv.setUint16(o, 0, true); o += 2;
+    }
+    return { buffer: buf, triangles: tris.length };
+  }
+  boiteEsquisse(ids) {
+    const b = new THREE.Box3();
+    for (const l of this.esquisse?.children || []) if (ids.includes(l.userData.esquisse)) { l.geometry.computeBoundingBox(); b.union(l.geometry.boundingBox); }
+    return b.isEmpty() ? null : { x0: b.min.x, x1: b.max.x, y0: 0, y1: 400, z0: b.min.z, z1: b.max.z };
+  }
+
+  // ---------- Fenêtre de sélection (comme Rhino) : vers la droite = meubles entièrement dedans, vers la gauche = tout ce qu'elle touche
+  debutFenetre(e, vue) {
+    if (this.fenetre || this.gizmo.dragging) return;
+    const x0 = e.clientX, y0 = e.clientY;
+    const cadre = document.createElement('div');
+    cadre.className = 'fenetre-sel';
+    this.fenetre = { x0, y0 };
+    const actif = (ev) => !this.gizmo.dragging && !this.enDeplacement && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 4;
+    const bouger = (ev) => {
+      if (!actif(ev)) { cadre.remove(); return; }
+      if (!cadre.isConnected) document.body.appendChild(cadre);
+      cadre.classList.toggle('croisee', ev.clientX < x0);
+      Object.assign(cadre.style, { left: Math.min(x0, ev.clientX) + 'px', top: Math.min(y0, ev.clientY) + 'px', width: Math.abs(ev.clientX - x0) + 'px', height: Math.abs(ev.clientY - y0) + 'px' });
+    };
+    const finir = (ev) => {
+      window.removeEventListener('pointermove', bouger, true);
+      window.removeEventListener('pointerup', finir, true);
+      window.removeEventListener('pointercancel', finir, true);
+      cadre.remove();
+      this.fenetre = null;
+      if (ev.type === 'pointerup' && actif(ev)) this.onFenetre(this.modulesDansFenetre(vue, x0, y0, ev.clientX, ev.clientY), ev, this.esquissesDansFenetre(vue, x0, y0, ev.clientX, ev.clientY));
+    };
+    window.addEventListener('pointermove', bouger, true);
+    window.addEventListener('pointerup', finir, true);
+    window.addEventListener('pointercancel', finir, true);
+  }
+  modulesDansFenetre(vue, xa, ya, xb, yb) {
+    const r = vue.div.getBoundingClientRect(), croisee = xb < xa;
+    const x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), y0 = Math.min(ya, yb), y1 = Math.max(ya, yb);
+    const dans = ([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    const coins = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], bords = coins.map((c, i) => [c, coins[(i + 1) % 4]]);
+    this.scene.updateMatrixWorld(true);
+    vue.camera.updateMatrixWorld();
+    const res = [];
+    for (const [id, g] of Object.entries(this.groupes || {})) {
+      if (this.modulesVerrou?.has(id)) continue;
+      const contours = [];
+      for (const m of Object.values(this.mesh || {})) {
+        if (m.userData.moduleId !== id || !m.visible) continue;
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+        const { min, max } = m.geometry.boundingBox, pts = [];
+        for (let i = 0; i < 8; i++) {
+          const p = new THREE.Vector3(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).applyMatrix4(m.matrixWorld).project(vue.camera);
+          pts.push([r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]);
+        }
+        contours.push(enveloppe(pts));
+      }
+      if (!contours.length) continue;
+      const touche = (c) => c.some(dans) || coins.some((q) => G2.dedans(q, c)) || c.some((p, i) => bords.some((b) => G2.intersectionSegments([p, c[(i + 1) % c.length]], b)));
+      if (croisee ? contours.some(touche) : contours.every((c) => c.every(dans))) res.push(id);
+    }
+    return res;
+  }
+
+  // ---------- Poussé-tiré : on tire une face extérieure du meuble, la cote correspondante suit
+  debutPousser(e, vue) {
+    const hit = this.viser(e, vue);
+    if (!hit) return;
+    const mid = hit.object.userData.moduleId, g = this.groupes[mid];
+    const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+    const ax = [Math.abs(n.x), Math.abs(n.y), Math.abs(n.z)];
+    const i = ax.indexOf(Math.max(...ax));
+    const signe = Math.sign(n.getComponent(i));
+    const boite = new THREE.Box3().setFromObject(g);
+    const bord = signe > 0 ? boite.max.getComponent(i) : boite.min.getComponent(i);
+    if (Math.abs(hit.point.getComponent(i) - bord) > 0.03) return; // face intérieure : ignorée
+    const axe = new THREE.Vector3().setComponent(i, signe);
+    const p0 = hit.point.clone(), p1 = hit.point.clone().addScaledVector(axe, 0.1);
+    const ecran = (p) => { const q = p.clone().project(vue.camera); return new THREE.Vector2(q.x * vue.rect.w / 2, -q.y * vue.rect.h / 2); };
+    const dirEcran = ecran(p1).sub(ecran(p0)); // pixels pour 100 mm
+    if (dirEcran.length() < 2) return;
+    this.poussee = { mid, axe: 'xyz'[i], signe, x0: e.clientX, y0: e.clientY, dirEcran, delta: 0 };
+    for (const v of this.vues) v.controls.enabled = false;
+    e.stopPropagation();
+  }
+  bougerPousser(e) {
+    const p = this.poussee;
+    const d = new THREE.Vector2(e.clientX - p.x0, e.clientY - p.y0);
+    const mm = Math.round((d.dot(p.dirEcran) / p.dirEcran.lengthSq()) * 100 / 5) * 5;
+    if (mm === p.delta) return;
+    p.delta = mm;
+    this.onPousser(p.mid, p.axe, p.signe, mm, false);
+  }
+  finPousser() {
+    const p = this.poussee;
+    this.poussee = null;
+    for (const v of this.vues) v.controls.enabled = true;
+    this.onPousser(p.mid, p.axe, p.signe, p.delta, true);
+  }
+
+  selectionner(sel) {
+    this.sel = sel;
+    for (const [cle, m] of Object.entries(this.mesh || {})) {
+      const on = sel.pieceId && cle === sel.moduleId + '/' + sel.pieceId;
+      const mat = m.material;
+      if (mat === MAT_INVISIBLE) { m.children.forEach((c) => (c.material = on ? MAT_ARETE_SEL : MAT_ARETE)); continue; }
+      if (mat.userData.partage) {
+        // matériau partagé (mode ombré) : on donne à la pièce sélectionnée sa propre copie teintée
+        if (on) { m.material = mat.clone(); m.material.userData = { copie: true }; m.material.color.set(0xe8894a); }
+        continue;
+      }
+      if (mat.userData.copie && !on) { m.material = matOmbre(m.userData.materiau, m.userData.coulCalque); continue; }
+      if (!mat.userData.couleur) mat.userData.couleur = mat.color.clone();
+      if (on) mat.color.set(0xe8894a); else mat.color.copy(mat.userData.couleur);
+      if (mat.emissive) { mat.emissive.set(on ? 0xb5652d : 0x000000); mat.emissiveIntensity = on ? 0.25 : 0; }
+    }
+    const g = sel.moduleId && this.groupes?.[sel.moduleId];
+    if (g && this.modeDeplacement) this.gizmo.attach(g); else this.gizmo.detach();
+    this.majCadre();
+  }
+
+  setDeplacement(v) { this.modeDeplacement = v; this.selectionner(this.sel); }
+  setModeGizmo(mode) {
+    this.gizmo.setMode(mode);
+    const r = mode === 'rotate';
+    this.gizmo.showX = !r; this.gizmo.showZ = !r; this.gizmo.showY = true;
+    this.gizmo.setRotationSnap(((this.pasRotation || 15) * Math.PI) / 180);
+    this.gizmo.setSize(r ? 1.1 : 0.8);
+  }
+  // Navigation : « rhino » = clic droit pour tourner (Maj + clic droit : panoramique), clic gauche réservé à la sélection
+  setNavigation(style) {
+    this.navigation = style;
+    for (const v of this.vues) {
+      if (v.type === 'perspective') v.controls.mouseButtons = style === 'rhino'
+        ? { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
+        : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    }
+  }
+
+  majCadre() {
+    const g = this.sel.moduleId && this.groupes?.[this.sel.moduleId];
+    this.cadreSel.visible = !!g && !this.hd;
+    if (g) {
+      this.scene.updateMatrixWorld(true);
+      this.cadreSel.box.setFromObject(g).expandByScalar(0.004);
+    }
+    // sélection multiple : un cadre par meuble
+    for (const c of [...this.cadresMulti.children]) { this.cadresMulti.remove(c); c.geometry.dispose(); }
+    this.cadresMulti.visible = this.cadreSel.visible;
+    for (const id of this.sel.multi || []) {
+      const o = this.groupes?.[id];
+      if (!o || id === this.sel.moduleId) continue;
+      this.cadresMulti.add(new THREE.Box3Helper(new THREE.Box3().setFromObject(o).expandByScalar(0.004), 0xb5652d));
+      this.cadresMulti.children.at(-1).material = this.cadreSel.material;
+    }
+  }
+
+  // ---------- Ambiances de rendu : pièce (sol, murs, plinthe), lumières, fond
+  setAmbiance(nom, boite) {
+    this.ambiance = nom;
+    this.boiteAmb = boite || this.boiteAmb;
+    for (const o of [...this.decor.children]) { this.decor.remove(o); o.traverse((c) => { c.geometry?.dispose(); }); }
+    const b = this.boiteAmb || { x0: -300, x1: 300, y1: 800, z0: 0, z1: 600 };
+    const cx = ((b.x0 + b.x1) / 2) * MM, w = (b.x1 - b.x0) * MM;
+    const A = {
+      studio:   { fond: 0xe4e1dc, env: 0.9, soleil: [0xfff4e8, 1.6, [1.6, 3, 2.6]], expo: 0.95, piece: false },
+      jour:     { fond: 0xdfe6ec, env: 0.75, soleil: [0xfff1dc, 2.6, [2.5, 2.6, 3.2]], expo: 1.0, piece: true, mur: 0xeeebe4, solMat: 'chene', fenetre: true },
+      soiree:   { fond: 0x2a2724, env: 0.18, soleil: [0xffc48a, 0.35, [1.2, 2.2, 2.5]], expo: 1.1, piece: true, mur: 0xd8cfc2, solMat: 'noyer', spots: true },
+      showroom: { fond: 0x1c1c1e, env: 0.35, soleil: [0xffffff, 1.2, [0.4, 3.2, 2.2]], expo: 1.0, piece: false, showroom: true, spots: true },
+    }[nom] || {};
+    this.scene.background = new THREE.Color(A.fond);
+    this.scene.fog = new THREE.Fog(A.fond, 9, 26);
+    this.scene.environmentIntensity = A.env;
+    this.renderer.toneMappingExposure = A.expo;
+    this.soleil.color.set(A.soleil[0]); this.soleil.intensity = A.soleil[1]; this.soleil.position.set(cx + A.soleil[2][0], A.soleil[2][1], A.soleil[2][2]);
+    this.soleil.target.position.set(cx, 0.5, 0.3);
+    this.sol.material.color.set(A.showroom ? 0x2b2b2e : nom === 'soiree' ? 0x5a4a3c : 0xf2eee8);
+    this.sol.visible = !A.piece;
+    if (A.piece) {
+      // sol parquet, mur du fond (z = 0) et mur de gauche, plinthe
+      const tex = materiauPanneau(A.solMat === 'noyer' ? 'agglo-noyer' : 'agglo-chene').map.clone();
+      tex.needsUpdate = true; tex.repeat.set(6, 6); tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      const L = Math.max(4, w + 3);
+      const parquet = new THREE.Mesh(new THREE.PlaneGeometry(L, 4), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
+      parquet.rotation.x = -Math.PI / 2; parquet.position.set(cx, 0, 2); parquet.receiveShadow = true;
+      const matMur = new THREE.MeshStandardMaterial({ color: A.mur, roughness: 0.92 });
+      const mur = new THREE.Mesh(new THREE.PlaneGeometry(L, 2.7), matMur);
+      mur.position.set(cx, 1.35, 0); mur.receiveShadow = true;
+      const murG = new THREE.Mesh(new THREE.PlaneGeometry(4, 2.7), matMur);
+      murG.rotation.y = Math.PI / 2; murG.position.set(b.x0 * MM - 0.6, 1.35, 2); murG.receiveShadow = true;
+      const plinthe = new THREE.Mesh(new THREE.BoxGeometry(L, 0.08, 0.015), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }));
+      plinthe.position.set(cx, 0.04, 0.008);
+      this.decor.add(parquet, mur, murG, plinthe);
+      if (A.fenetre) {
+        // découpe lumineuse de fenêtre sur le mur de gauche
+        const fen = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.3), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+        fen.rotation.y = Math.PI / 2; fen.position.set(b.x0 * MM - 0.595, 1.45, 1.6);
+        this.decor.add(fen);
+      }
+    }
+    if (A.spots) {
+      // spots encastrés au-dessus des meubles et ruban LED sous les meubles hauts
+      const n = Math.max(2, Math.round(w / 0.8));
+      for (let i = 0; i < n; i++) {
+        const sp = new THREE.SpotLight(0xffd8a8, nom === 'showroom' ? 14 : 6, 5, Math.PI / 4, 0.85, 1.5);
+        const x = b.x0 * MM + ((i + 0.5) * w) / n;
+        sp.position.set(x, Math.max(2.5, b.y1 * MM + 0.3), 1.3);
+        sp.target.position.set(x, 0, 0.35);
+        this.decor.add(sp, sp.target);
+      }
+    }
+    if (this.soleil.shadow.map) { this.soleil.shadow.map.dispose(); this.soleil.shadow.map = null; }
+  }
+
+  // Points de vue prédéfinis
+  pointDeVue(nom, b) {
+    if (!b) return;
+    const c = new THREE.Vector3((b.x0 + b.x1) / 2, b.y1 / 2, (b.z0 + b.z1) / 2).multiplyScalar(MM);
+    const d = Math.max(b.x1 - b.x0, b.y1, b.z1 - b.z0) * MM * 2.9;
+    const dir = { face: [0, 0.12, 1], troisquarts: [0.55, 0.38, 0.75], plongee: [0.25, 1.1, 0.7], gauche: [-0.8, 0.3, 0.6] }[nom] || [0.55, 0.38, 0.75];
+    this.controls.target.copy(c);
+    this.camera.position.copy(c).add(new THREE.Vector3(...dir).normalize().multiplyScalar(d));
+    this.camera.updateProjectionMatrix();
+  }
+
+  async basculerHD() {
+    this.hd = !this.hd;
+    if (this.hd && !this.composer) {
+      const w = this.conteneur.clientWidth, h = this.conteneur.clientHeight;
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      const ao = new GTAOPass(this.scene, this.camera, w, h);
+      ao.updateGtaoMaterial({ radius: 0.12, distanceFallOff: 1, thickness: 1, scale: 1.3 });
+      ao.blendIntensity = 0.9;
+      this.composer.addPass(ao);
+      this.composer.addPass(new OutputPass());
+      this.composer.setSize(w, h);
+    }
+    this.renderer.shadowMap.type = THREE.VSMShadowMap;
+    this.soleil.shadow.mapSize.set(this.hd ? 4096 : 2048, this.hd ? 4096 : 2048);
+    if (this.soleil.shadow.map) { this.soleil.shadow.map.dispose(); this.soleil.shadow.map = null; }
+    this.majCadre();
+    return this.hd;
+  }
+
+  boucle() {
+    const H = this.conteneur.clientHeight;
+    const persp = this.vues.find((v) => v.type === 'perspective');
+    const seule = this.disposition !== '4' ? this.vues[this.disposition] : null;
+    if (this.hd && seule && seule.type === 'perspective') {
+      this.controls.update();
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, this.conteneur.clientWidth, H);
+      const gv = this.gizmo.getHelper().visible;
+      this.gizmo.getHelper().visible = false;
+      this.composer.render();
+      this.gizmo.getHelper().visible = gv;
+    } else {
+      this.renderer.setScissorTest(true);
+      for (const v of this.vues) {
+        const r = v.rect;
+        if (!r || !r.w) continue;
+        v.controls.update();
+        if (v.type !== 'perspective' && v.camera.zoom !== v.zoomVu) { v.zoomVu = v.camera.zoom; }
+        this.renderer.setViewport(r.x, H - r.y - r.h, r.w, r.h);
+        this.renderer.setScissor(r.x, H - r.y - r.h, r.w, r.h);
+        const solVisible = this.sol.visible;
+        if (v.type !== 'perspective') this.sol.visible = false; // vues techniques : pas de sol ni d'ombre portée
+        this.renderer.render(this.scene, v.camera);
+        this.sol.visible = solVisible;
+      }
+      this.renderer.setScissorTest(false);
+    }
+    if (persp?.rect?.w) { this.labels.domElement.style.display = this.cotes.visible ? '' : 'none'; this.labels.render(this.scene, this.camera); }
+    else this.labels.domElement.style.display = 'none';
+  }
+
+  // Perspective cadrée sur les meubles demandés (tous si rien), sur fond blanc : pour les plans
+  captureCadree(ids = null) {
+    const etat = { pos: this.camera.position.clone(), quat: this.camera.quaternion.clone(), fond: this.scene.background, fog: this.scene.fog, sol: this.sol.visible, decor: this.decor.visible, aspect: this.camera.aspect };
+    const cache = Object.entries(this.groupes || {}).filter(([id, g]) => g.visible && ids && !ids.includes(id)).map(([, g]) => g);
+    cache.forEach((g) => (g.visible = false));
+    const b = new THREE.Box3();
+    this.scene.updateMatrixWorld(true);
+    for (const [id, g] of Object.entries(this.groupes || {})) if (!ids || ids.includes(id)) for (const m of g.children) if (m.visible) b.expandByObject(m);
+    if (b.isEmpty()) { cache.forEach((g) => (g.visible = true)); return null; }
+    this.scene.background = new THREE.Color(0xffffff); this.scene.fog = null; this.sol.visible = false; this.decor.visible = false;
+    const c = b.getCenter(new THREE.Vector3()), dir = new THREE.Vector3(0.75, 0.42, 1).normalize();
+    this.camera.position.copy(c).addScaledVector(dir, 10);
+    this.camera.lookAt(c);
+    this.camera.updateMatrixWorld();
+    // recule juste assez pour que les 8 coins tiennent dans l'image
+    const inv = this.camera.quaternion.clone().invert();
+    const coins = Array.from({ length: 8 }, (_, i) => new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).sub(c).applyQuaternion(inv));
+    // l'image prend les proportions du meuble : pas de blanc inutile sur la feuille
+    const ratio = Math.max(0.5, Math.min(2.4, Math.max(...coins.map((p) => Math.abs(p.x))) / Math.max(...coins.map((p) => Math.abs(p.y)))));
+    const largeur = Math.round(1200 * Math.sqrt(ratio)), hauteur = Math.round(1200 / Math.sqrt(ratio));
+    const tv = Math.tan((this.camera.fov * Math.PI) / 360) * 0.93, th = tv * ratio;
+    let d = 0;
+    for (const p of coins) {
+      d = Math.max(d, Math.abs(p.x) / th + p.z, Math.abs(p.y) / tv + p.z);
+    }
+    this.camera.position.copy(c).addScaledVector(dir, d);
+    this.camera.updateMatrixWorld();
+    const url = this.capture(largeur, hauteur);
+    this.camera.position.copy(etat.pos); this.camera.quaternion.copy(etat.quat); this.camera.updateMatrixWorld();
+    this.scene.background = etat.fond; this.scene.fog = etat.fog; this.sol.visible = etat.sol; this.decor.visible = etat.decor;
+    cache.forEach((g) => (g.visible = true));
+    return { url, ratio };
+  }
+
+  capture(largeur = 1400, hauteur = 900) {
+    // Image propre (sans cotes, sans sélection) pour les plans.
+    const multi = this.cadresMulti.visible; this.cadresMulti.visible = false;
+    const etat = { c: this.cotes.visible, s: this.cadreSel.visible, g: this.gizmo.getHelper().visible };
+    this.cotes.visible = false; this.cadreSel.visible = false; this.gizmo.getHelper().visible = false;
+    const taille = new THREE.Vector2();
+    this.renderer.getSize(taille);
+    const aspect = this.camera.aspect;
+    this.renderer.setSize(largeur, hauteur, false);
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, largeur, hauteur);
+    this.camera.aspect = largeur / hauteur; this.camera.updateProjectionMatrix();
+    if (this.hd && this.composer) { this.composer.setSize(largeur, hauteur); this.composer.render(); } else this.renderer.render(this.scene, this.camera);
+    const url = this.renderer.domElement.toDataURL('image/png');
+    this.renderer.setSize(taille.x, taille.y, false);
+    this.camera.aspect = aspect; this.camera.updateProjectionMatrix();
+    if (this.composer) this.composer.setSize(taille.x, taille.y);
+    this.redimensionner();
+    this.cadresMulti.visible = multi;
+    this.cotes.visible = etat.c; this.cadreSel.visible = etat.s; this.gizmo.getHelper().visible = etat.g;
+    return url;
+  }
+}

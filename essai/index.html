@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atelier Paramétrique</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Caveat:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="src/style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header class="barre">
+    <div class="gauche">
+      <div class="marque"><span class="logo">▣</span> Atelier <span class="version">V5</span></div>
+      <span id="nom-fichier" class="nom-fichier" title="Ctrl+S"></span>
+      <nav class="menus">
+        <details class="menu">
+          <summary>Ajouter</summary>
+          <div class="liste" id="menu-ajouter"></div>
+        </details>
+        <details class="menu">
+          <summary>Affichage</summary>
+          <div class="liste" id="menu-affichage"></div>
+        </details>
+        <details class="menu">
+          <summary>Fichier</summary>
+          <div class="liste">
+            <button data-action="excel">Fiche de débit (Excel / Google Sheets)</button>
+            <button data-action="csv">Fiche de débit (CSV optimiseur)</button>
+            <button data-action="image">Image 3D (PNG)</button>
+            <button data-action="stl">Export STL (impression 3D, Cura)…</button>
+            <hr>
+            <button data-action="sauver">Enregistrer <small>Ctrl+S</small></button>
+            <button data-action="sauversous">Enregistrer sous… <small>Ctrl+Maj+S</small></button>
+            <button data-action="ouvrir">Ouvrir un projet… <small>Ctrl+O</small></button>
+            <button data-action="nouveau">Nouveau projet</button>
+          </div>
+        </details>
+      </nav>
+    </div>
+    <div class="onglets">
+      <button class="onglet actif" data-onglet="3d">Modèle 3D</button>
+      <button class="onglet" data-onglet="dessin">✏ Dessin</button>
+      <button class="onglet" data-onglet="plans">Plans</button>
+      <button class="onglet" data-onglet="fiche">Fiche de débit</button>
+      <button class="onglet" data-onglet="calepinage">Calepinage</button>
+      <button class="onglet" data-onglet="chargement">Chargement</button>
+      <button class="onglet" data-onglet="montage">Montage</button>
+      <button class="onglet" data-onglet="materiaux">Matériaux</button>
+      <button class="onglet" data-onglet="standards">⚙ Réglages</button>
+    </div>
+    <div class="actions">
+      <button id="btn-deplacer" class="btn" title="Gumball : déplacer le meuble sélectionné (aimantation aux voisins) — touche G">✥ Déplacer</button>
+      <button id="btn-tourner" class="btn" title="Gumball : tourner le meuble sélectionné autour de la verticale (pas de 15°, ou tape l'angle) — touche T">⟳ Tourner</button>
+      
+      <button id="btn-hd" class="btn" title="Rendu HD (ombres de contact)">✦ HD</button>
+    </div>
+  </header>
+
+  <main class="espace" id="espace">
+    <aside class="panneau-gauche" id="panneau">
+      <div id="inspecteur"></div>
+      <div id="panneau-plans" hidden></div>
+      <div id="panneau-calepinage" hidden></div>
+      <div id="panneau-chargement" hidden></div>
+      <div id="panneau-dessin" hidden></div>
+    </aside>
+    <button id="replier" class="replier" title="Replier le panneau">‹</button>
+
+    <section class="vue" id="vue-3d">
+      <div class="barre3d" id="barre3d"></div>
+      <div id="canvas-3d"></div>
+      <div class="outil3d" id="outil3d" hidden></div>
+      <div class="vue-outils">
+        <button class="btn-mini" id="btn-dispo" title="1 vue / 4 vues (double-clic sur le titre d'une vue pour l'agrandir)">⊞ 4 vues</button>
+        <button class="btn-mini" id="btn-pousser" title="Poussé-tiré : tire une face extérieure d'un meuble pour changer sa cote">⇕ Pousser/tirer</button>
+        <select id="sel-aligner" title="Aligner le meuble sélectionné sur un autre (choisis le mode puis clique la référence)" style="width:auto;padding:3px 6px;font-size:12px">
+          <option value="">Aligner…</option><option value="gauche">Bords gauches</option><option value="droite">Bords droits</option><option value="haut">Dessus</option><option value="bas">Dessous</option>
+          <option value="centreV">Centre vertical (axe)</option><option value="centreH">Centre horizontal</option><option value="facade">Façades</option><option value="cote-d">Coller à droite</option><option value="cote-g">Coller à gauche</option>
+        </select>
+        <span class="sep"></span>
+        <div class="segment" id="modes">
+          <button data-mode="filaire">Filaire</button><button data-mode="ombre">Ombré</button><button data-mode="rendu" class="actif">Rendu</button>
+        </div>
+        <span class="sep"></span>
+        <label>Éclaté <input id="eclate" type="range" min="0" max="1" step="0.01" value="0" style="width:90px"></label>
+        <label title="N'éclater que le meuble sélectionné"><input type="checkbox" id="eclate-seul"> sélection seule</label>
+        <span class="sep"></span>
+        <button class="btn-mini" id="btn-recadrer" title="Recadrer toutes les vues">⤢</button>
+        <select id="vue-pdv" title="Point de vue" style="width:auto;padding:3px 6px;font-size:12px"><option value="">Vue…</option><option value="face">Face</option><option value="troisquarts">Trois-quarts</option><option value="plongee">Plongée</option><option value="gauche">Côté gauche</option></select>
+        <select id="vue-amb" title="Ambiance de rendu" style="width:auto;padding:3px 6px;font-size:12px"><option value="studio">Studio</option><option value="jour">Cuisine, jour</option><option value="soiree">Soirée</option><option value="showroom">Showroom</option></select>
+        <button class="btn-mini" id="btn-photo" title="Image haute définition (PNG)">📷</button>
+      </div>
+      <div id="resume" class="resume"></div>
+      <div class="vcb" id="vcb" hidden>Déplacer <span class="axe" id="vcb-axe" style="background:#c0392b">X</span><input id="vcb-val" placeholder="distance mm"><span class="note">Entrée : déplacer · ← → ↑ : axe · Ctrl+Entrée : copier</span></div>
+      <div id="aide" class="aide">Clic : le meuble ou le tracé · Double-clic : cotes du tracé, ou vue en grand · Alt+double-clic : cotes du meuble · Ctrl+Z : étape d’avant · Fenêtre vers la droite : dedans, vers la gauche : touché · Molette : zoom · Clic droit : panoramique</div>
+    </section>
+
+    <section class="vue vue-plans" id="vue-plans" hidden>
+      <div class="plans-outils">
+        <button class="btn-mini" id="pl-cote" title="Cliquer deux points puis la position de la ligne de cote">⟷ Ajouter une cote</button>
+        <button class="btn-mini" id="pl-gomme" title="Cliquer sur une cote ajoutée pour l'effacer">⌫ Effacer une cote</button>
+        <span class="sep"></span>
+        <button class="btn-mini" id="pl-zm">−</button><span id="pl-zoom" class="mono">100 %</span><button class="btn-mini" id="pl-zp">+</button>
+        <button class="btn-mini" id="pl-z0">Ajuster</button>
+        <span id="pl-aide" class="note"></span>
+      </div>
+      <div class="feuille-wrap" id="feuille-wrap"><div id="feuille"></div></div>
+    </section>
+
+    <section class="vue vue-fiche" id="vue-fiche" hidden>
+      <div id="fiche-page"></div>
+    </section>
+    <section class="vue vue-fiche" id="vue-calepinage" hidden>
+      <div id="calepinage-page" class="page-large"></div>
+    </section>
+    <section class="vue vue-cad" id="vue-dessin" hidden>
+      <div class="cad-barre" id="cad-barre"></div>
+      <div class="cad-cmd cad-cmd-haut"><span id="cad-invite" class="cad-invite"></span><input id="cad-saisie" autocomplete="off" spellcheck="false" aria-label="Ligne de commande"></div>
+      <div class="cad-zone"><svg id="ds-svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+      <div class="cad-bas">
+        <div class="cad-historique" id="cad-historique"></div>
+        <div class="cad-etat"><div id="cad-osnap" class="cad-osnap"></div><span id="ds-coord" class="mono"></span></div>
+      </div>
+    </section>
+    <section class="vue vue-fiche" id="vue-montage" hidden>
+      <div id="montage-page" class="page-large"></div>
+    </section>
+    <section class="vue vue-fiche" id="vue-chargement" hidden>
+      <div id="chargement-page" class="page-large"></div>
+    </section>
+    <section class="vue vue-fiche" id="vue-standards" hidden>
+      <div id="standards-page" class="page-large"></div>
+    </section>
+    <section class="vue vue-fiche" id="vue-materiaux" hidden>
+      <div id="materiaux-page" class="page-large"></div>
+    </section>
+  </main>
+  <input type="file" id="fichier" accept=".json" hidden>
+  <div id="impression"></div>
+  <style id="style-page"></style>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
