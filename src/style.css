@@ -392,3 +392,16 @@ table.edit td { vertical-align: middle; }
 .barre3d .cmd3d { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--texte-2); }
 .barre3d .cmd3d input { width: 300px; height: 28px; border: 1px solid var(--ligne); border-radius: 6px; padding: 0 8px; font-family: var(--mono, monospace); font-size: 12.5px; background: #fff; }
 .barre3d .cmd3d input:focus { outline: 2px solid #e6c9b2; border-color: #b5652d; }
+.fleches-pts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 6px; }
+
+/* barre 3D façon Rhino : un bouton par outil + petite flèche des variantes */
+.barre3d .fam3d { display: flex; align-items: stretch; }
+.barre3d .grp-main { height: 30px; padding: 0 8px; font-size: 12.5px; gap: 5px; }
+.barre3d .fam3d > .fam-tete { width: 16px; min-width: 16px; padding: 0; margin-left: -1px; font-size: 10px; justify-content: center; }
+#btn-deplacer, #btn-tourner, #btn-pousser, #sel-aligner { display: none !important; }
+.barre3d { min-width: 0; flex-wrap: nowrap; }
+.barre3d .grp-main { padding: 0 7px; }
+.barre3d .grp-main > span { display: none; }
+.barre3d .grp-main svg { width: 17px; height: 17px; }
+.barre3d .cmd3d { flex: 1 1 160px; min-width: 120px; }
+.barre3d .cmd3d input { width: 100%; min-width: 0; }

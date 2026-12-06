@@ -401,6 +401,19 @@ table.edit td { vertical-align: middle; }
 .barre3d .cmd3d { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--texte-2); }
 .barre3d .cmd3d input { width: 300px; height: 28px; border: 1px solid var(--ligne); border-radius: 6px; padding: 0 8px; font-family: var(--mono, monospace); font-size: 12.5px; background: #fff; }
 .barre3d .cmd3d input:focus { outline: 2px solid #e6c9b2; border-color: #b5652d; }
+.fleches-pts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 6px; }
+
+/* barre 3D façon Rhino : un bouton par outil + petite flèche des variantes */
+.barre3d .fam3d { display: flex; align-items: stretch; }
+.barre3d .grp-main { height: 30px; padding: 0 8px; font-size: 12.5px; gap: 5px; }
+.barre3d .fam3d > .fam-tete { width: 16px; min-width: 16px; padding: 0; margin-left: -1px; font-size: 10px; justify-content: center; }
+#btn-deplacer, #btn-tourner, #btn-pousser, #sel-aligner { display: none !important; }
+.barre3d { min-width: 0; flex-wrap: nowrap; }
+.barre3d .grp-main { padding: 0 7px; }
+.barre3d .grp-main > span { display: none; }
+.barre3d .grp-main svg { width: 17px; height: 17px; }
+.barre3d .cmd3d { flex: 1 1 160px; min-width: 120px; }
+.barre3d .cmd3d input { width: 100%; min-width: 0; }
 </style>
   <script type="importmap">
   {
@@ -4708,6 +4721,13 @@ class Visionneuse {
       if (this.outilZone && e.button === 0 && this.zoneSous(e, vue)) return;
       if (this.outilArete && e.button === 0) return;
       if (this.outilFace && e.button === 0) return;
+      if (this.outilPoints && e.button === 0) {
+        const x0 = e.clientX, y0 = e.clientY, cadre = document.createElement('div'); cadre.className = 'fenetre-sel';
+        const bouger = (ev) => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return; if (!cadre.isConnected) document.body.appendChild(cadre); Object.assign(cadre.style, { left: Math.min(x0, ev.clientX) + 'px', top: Math.min(y0, ev.clientY) + 'px', width: Math.abs(ev.clientX - x0) + 'px', height: Math.abs(ev.clientY - y0) + 'px' }); };
+        const fin = (ev) => { window.removeEventListener('pointermove', bouger); window.removeEventListener('pointerup', fin); cadre.remove(); if (Math.hypot(ev.clientX - x0, ev.clientY - y0) >= 4) this.choisirPointsFenetre(vue, x0, y0, ev.clientX, ev.clientY, ev); else this.choisirPointClic(vue, ev); };
+        window.addEventListener('pointermove', bouger); window.addEventListener('pointerup', fin);
+        return;
+      }
       if (e.button === 0 && this.debutGlisserEsquisse(e, vue)) return;
       if (this.outilPousser && e.button === 0) this.debutPousser(e, vue);
       else if (e.button === 0 && (vue.type !== 'perspective' || this.navigation === 'rhino')) this.debutFenetre(e, vue);
@@ -4718,6 +4738,7 @@ class Visionneuse {
       if (!down || this.enDeplacement || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
       if (this.outilSol && e.button === 0) return this.outilSol.clic(this.pointSol(e, vue), e, vue);
       if (this.outilPoint && e.button === 0) return this.outilPoint.clic(this.pointMesure(e, vue), e, vue);
+      if (this.outilPoints && e.button === 0) return;
       if (this.outilFace && e.button === 0) return this.outilFace.clic(this.faceSous(e, vue), e, vue);
       if (this.outilArete && e.button === 0) return this.outilArete.clic(this.areteSous(e, vue, this.outilArete.esquisses), e, vue);
       if (this.outilZone && e.button === 0 && this.zoneSous(e, vue)) { this.apercuZone(null); const oz = this.outilZone; this.choisirZone(e, vue).then((z) => { this.apercuZone(null); if (z && this.outilZone === oz) oz.clic(z, e, vue); }); return; }
@@ -5354,6 +5375,56 @@ class Visionneuse {
     for (let i = 0; i + 1 < pts.length; i += 2) if (Math.abs(pts[i][k] - decal) < 0.3 && Math.abs(pts[i + 1][k] - decal) < 0.3) segments.push({ a: pts[i], b: pts[i + 1], a2: P3.de3d(pts[i]), b2: P3.de3d(pts[i + 1]) });
     return { plan, normale: n.toArray(), moduleId: mesh.userData.moduleId, pieceId: mesh.userData.pieceId, segments };
   }
+  // Points de contrôle (SolidPtOn) : affichage, fenêtre de sélection, clic ; outilPoints = { points: [{ cle, p }], choisis: Set, change() }
+  majPoints() {
+    if (this.ptsObj) { this.ptsObj.parent?.remove(this.ptsObj); this.ptsObj.geometry.dispose(); this.ptsObj = null; }
+    const o = this.outilPoints;
+    if (!o?.points.length) return;
+    const geo = new THREE.BufferGeometry(), pos = [], col = [];
+    for (const q of o.points) { pos.push(...q.p); const on = o.choisis.has(q.cle); col.push(...(on ? [0.91, 0.45, 0.13] : [0.1, 0.1, 0.1])); }
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    this.matPts ||= new THREE.PointsMaterial({ size: 9, sizeAttenuation: false, vertexColors: true, depthTest: false, transparent: true });
+    this.ptsObj = new THREE.Points(geo, this.matPts); this.ptsObj.renderOrder = 40;
+    this.meuble.add(this.ptsObj);
+  }
+  choisirPointsFenetre(vue, xa, ya, xb, yb, e) {
+    const o = this.outilPoints; if (!o) return;
+    const x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), y0 = Math.min(ya, yb), y1 = Math.max(ya, yb);
+    const pris = o.points.filter((q) => { const [x, y] = this.versEcran(vue, q.p); return x >= x0 && x <= x1 && y >= y0 && y <= y1; }).map((q) => q.cle);
+    this.appliquerChoixPoints(pris, e);
+  }
+  choisirPointClic(vue, e) {
+    const o = this.outilPoints; if (!o) return;
+    let best = null, dm = 12;
+    for (const q of o.points) { const [x, y] = this.versEcran(vue, q.p), d = Math.hypot(x - e.clientX, y - e.clientY); if (d < dm) { dm = d; best = q.cle; } }
+    this.appliquerChoixPoints(best ? [best] : [], e);
+  }
+  appliquerChoixPoints(cles, e) {
+    const o = this.outilPoints;
+    if (e?.ctrlKey) cles.forEach((k) => o.choisis.delete(k));
+    else if (e?.shiftKey) cles.forEach((k) => (o.choisis.has(k) && cles.length === 1 ? o.choisis.delete(k) : o.choisis.add(k)));
+    else o.choisis = new Set(cles);
+    this.majPoints(); o.change?.();
+  }
+  // Aperçu en direct d'une extrusion (ou d'une coupe, en rouge) pendant qu'on règle l'épaisseur / la profondeur
+  apercuExtrusion(ent, ep, sens = 1, couper = false) {
+    if (this.extApercu) { this.extApercu.parent?.remove(this.extApercu); this.extApercu.geometry.dispose(); this.extApercu = null; }
+    if (!ent || !(ep > 0)) return;
+    const cs = G2.contoursPourExtrusion([ent]);
+    if (!cs.length) return;
+    const aireS = (c) => c.reduce((a, p, i) => { const q = c[(i + 1) % c.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
+    const ext = cs.filter((c) => aireS(c) > 0), trous = cs.filter((c) => aireS(c) <= 0);
+    const formes = (ext.length ? ext : cs).map((c) => { const sh = new THREE.Shape(c.map(([x, y]) => new THREE.Vector2(x, y))); for (const t of trous) sh.holes.push(new THREE.Path(t.map(([x, y]) => new THREE.Vector2(x, y)))); return sh; });
+    const geo = new THREE.ExtrudeGeometry(formes, { depth: ep, bevelEnabled: false, curveSegments: 6 });
+    const P = G2.plan3d(ent.plan || { type: 'sol', decal: 0 }), pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setXYZ(i, ...P.en3d([pos.getX(i), pos.getY(i)], pos.getZ(i) * sens));
+    geo.computeVertexNormals();
+    this.matExt ||= new THREE.MeshBasicMaterial({ color: 0xe67e22, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false });
+    this.matCoupeApercu ||= new THREE.MeshBasicMaterial({ color: 0xd32f2f, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false, depthTest: false });
+    this.extApercu = new THREE.Mesh(geo, couper ? this.matCoupeApercu : this.matExt);
+    this.extApercu.renderOrder = 15;
+    this.meuble.add(this.extApercu);
+  }
   // Arêtes de toutes les pièces visibles, projetées sur une vue (dessus, face, côté) : le fond du Dessin pour dessiner dessus
   projectionAretes(type) {
     const P = G2.plan3d({ type }), M = this.meuble.matrixWorld.clone().invert(), v = new THREE.Vector3(), vu = new Set(), res = [];
@@ -5392,6 +5463,25 @@ class Visionneuse {
       if (dans) res.push({ cle, decal: Math.round(decal * 100) / 100, prof: (pl.sens || 1) * decal });
     }
     return res;
+  }
+  // Différence booléenne : triangles des pièces qui percent, ramenés dans le repère d'une pièce de base (mm, centré, sans éclaté)
+  empreinteDans(cle, clesCoupe) {
+    const mesh = this.mesh?.[cle];
+    if (!mesh) return null;
+    const ms = [cle, ...clesCoupe].map((k) => this.mesh[k]).filter(Boolean), sv = ms.map((m) => m.position.clone());
+    ms.forEach((m) => m.userData.base && m.position.copy(m.userData.base));
+    this.meuble.updateMatrixWorld(true);
+    const inv = mesh.matrixWorld.clone().invert(), tris = [];
+    for (const k of clesCoupe) {
+      const m = this.mesh[k]; if (!m?.geometry) continue;
+      m.updateMatrixWorld(true);
+      const M = inv.clone().multiply(m.matrixWorld), pos = m.geometry.attributes.position, idx = m.geometry.index, n = idx ? idx.count : pos.count;
+      const v = (i) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(M).toArray();
+      for (let t = 0; t + 2 < n; t += 3) tris.push([0, 1, 2].map((j) => v(idx ? idx.getX(t + j) : t + j)));
+    }
+    ms.forEach((m, i) => m.position.copy(sv[i])); this.meuble.updateMatrixWorld(true);
+    const g = mesh.geometry; g.computeBoundingBox();
+    return { bb: [g.boundingBox.min.toArray(), g.boundingBox.max.toArray()], tris };
   }
   // Contours d'une esquisse dans le repère d'une pièce (mm, centré, sans éclaté) : pour la couper avec ce dessin
   contoursDansPiece(cle, ent) {
@@ -7923,7 +8013,7 @@ function purgerProfils() {
 function finirOutil3d(msg) {
   outil3d = null;
   if (purgerProfils()) majEsquisse3D();
-  vue.outilSol = null; vue.apercuSol(null); vue.outilPoint = null; vue.apercuMesure(null); vue.outilZone = null; vue.apercuZone(null); vue.outilArete = null; vue.outilFace = null; vue.apercuAretes([]); vue.marqueurAccroche(null);
+  vue.outilSol = null; vue.apercuSol(null); vue.outilPoint = null; vue.apercuMesure(null); vue.outilZone = null; vue.apercuZone(null); vue.outilArete = null; vue.outilFace = null; if (vue.outilPoints) { vue.outilPoints = null; vue.majPoints(); } vue.apercuExtrusion(null); vue.apercuAretes([]); vue.marqueurAccroche(null);
   $('#outil3d').hidden = true;
   document.querySelectorAll('#barre3d [data-o3]').forEach((b) => b.classList.remove('actif'));
   if (msg) $('#aide').textContent = msg;
@@ -7966,6 +8056,137 @@ const OUTILS3D = {
       const ents = this.pris.map((id) => projet.esquisse.entites.find((x) => x.id === id)).filter(Boolean);
       this.pris = [];
       unirEnSurface(ents).then((r) => { if (!r) return; outil3d = OUTILS3D.extruder; OUTILS3D.extruder.esquisse(r.id); });
+    },
+  },
+  // SolidPtOn (SP) : points de contrôle des meubles (8 coins) et des esquisses ; fenêtre ou clic pour les choisir,
+  // puis une flèche (ou une distance par axe) : les points bougent, la pièce s'allonge sans se déformer
+  points: {
+    nom: 'Points de contrôle', icone: () => ICONES.points, aide: 'SolidPtOn : allonger une pièce en déplaçant ses points',
+    debut() {
+      this.mods = idsSel().slice(); this.ents = (cad?.sel || []).filter((id) => projet.esquisse.entites.some((e) => e.id === id && !e.meta?.profil));
+      if (!this.mods.length && !this.ents.length) { panneauOutil3d('Points de contrôle', '1. <b>Sélectionne d’abord</b> la pièce ou l’esquisse (clic, Maj+clic), puis SP + Entrée.'); return; }
+      this.pas = this.pas || 20;
+      vue.outilPoints = { points: [], choisis: new Set(), change: () => this.panneau() };
+      this.maj(); this.panneau();
+    },
+    maj() {
+      const pts = [];
+      for (const id of this.mods) {
+        const b = vue.boiteModules([id]); if (!b) continue;
+        for (let c = 0; c < 8; c++) pts.push({ cle: `${id}:${c}`, p: [c & 1 ? b.max[0] : b.min[0], c & 2 ? b.max[1] : b.min[1], c & 4 ? b.max[2] : b.min[2]] });
+      }
+      initCAD();
+      for (const id of this.ents) {
+        const e = projet.esquisse.entites.find((x) => x.id === id); if (!e) continue;
+        const P = plan3dCAD(e.plan || { type: 'sol', decal: 0 });
+        for (const [k, q] of this.poignees(e)) pts.push({ cle: `${id}:${k}`, p: P.en3d(q, 1.5 * ((e.plan?.type || 'sol') === 'sol')) });
+      }
+      vue.outilPoints.points = pts; vue.majPoints();
+    },
+    poignees(e) { const av = [cad.sel, cad.pointsActifs, cad.attente]; cad.sel = [e.id]; cad.pointsActifs = true; cad.attente = null; const r = cad.poignees(); [cad.sel, cad.pointsActifs, cad.attente] = av; return r; },
+    panneau() {
+      const n = vue.outilPoints?.choisis.size || 0;
+      const fl = [['y', 1, '▲ Haut'], ['y', -1, '▼ Bas'], ['x', -1, '◀ Gauche'], ['x', 1, '▶ Droite'], ['z', 1, '⊙ Avant'], ['z', -1, '⊗ Arrière']];
+      const p = panneauOutil3d('Points de contrôle (SolidPtOn)', n ? `<b>${n} point${n > 1 ? 's' : ''} choisi${n > 1 ? 's' : ''}</b> · clique une flèche pour les déplacer de la distance` : '1. <b>Fenêtre</b> (glisser) ou clic sur les points à déplacer (Maj : ajouter, Ctrl : enlever).',
+        `<div class="champ"><label>Distance</label><div class="unite"><input type="text" inputmode="decimal" id="pt-pas" value="${String(this.pas).replace('.', ',')}"><span>mm</span></div></div>
+        <div class="fleches-pts">${fl.map(([a, sg, t]) => `<button class="btn-mini" data-ax="${a}" data-sg="${sg}" ${n ? '' : 'disabled'}>${t}</button>`).join('')}</div>`);
+      const champ = p.querySelector('#pt-pas');
+      champ.onkeydown = (ev) => ev.stopPropagation();
+      champ.onchange = () => { const v = nombreFr(champ.value); if (v > 0) this.pas = v; };
+      p.querySelectorAll('[data-ax]').forEach((b) => (b.onclick = () => { const v = nombreFr(champ.value); if (v > 0) this.pas = v; this.deplacer(b.dataset.ax, +b.dataset.sg * this.pas); }));
+    },
+    deplacer(axe, v) {
+      const k = { x: 0, y: 1, z: 2 }[axe], choisis = [...vue.outilPoints.choisis], par = new Map();
+      for (const c of choisis) { const [id, q] = c.split(':'); (par.get(id) || par.set(id, []).get(id)).push(q); }
+      const msgs = [];
+      for (const [id, qs] of par) {
+        const m = projet.modules.find((x) => x.id === id);
+        if (m) {
+          const cotes = new Set(qs.map((q) => (+q >> k) & 1));
+          if (cotes.size === 2) { m.position[k] += v; msgs.push(`${id} déplacé`); }
+          else { const signe = cotes.has(1) ? 1 : -1; if (etirerModule(m, axe, signe, signe * v)) msgs.push(`${id} allongé de ${signe * v} mm`); else msgs.push(`${id} : cette cote ne se règle pas`); }
+          continue;
+        }
+        const e = projet.esquisse.entites.find((x) => x.id === id); if (!e) continue;
+        const d = [0, 0, 0]; d[k] = v;
+        const [du, dv] = plan3dCAD(e.plan || { type: 'sol', decal: 0 }).delta(d);
+        const poi = Object.fromEntries(this.poignees(e).map(([c, p]) => [String(c), p]));
+        for (const q of qs) if (poi[q]) cad.bougerPoignee(e, isNaN(+q) ? q : +q, [poi[q][0] + du, poi[q][1] + dv]);
+        msgs.push(`${id} : points déplacés`);
+      }
+      histoire.nom = 'Points de contrôle'; if (cad) { cad.libelle = 'Points de contrôle'; cad.valider(); }
+      recalculer(true); majEsquisse3D(this.ents);
+      this.maj(); this.panneau();
+      aide(`${msgs.join(' · ')} (${v > 0 ? '+' : ''}${v} mm en ${axe.toUpperCase()}). Ctrl+Z pour revenir.`);
+    },
+  },
+  // BD : différence booléenne (Rhino BooleanDifference) : le solide de base, puis le ou les solides qui percent → trou ou poche dans chaque pièce touchée
+  difference: {
+    nom: 'Différence booléenne', icone: () => ICONE_PERCER, aide: 'Solide de base, puis le solide qui perce (BD)', esquisses: false,
+    debut() {
+      const pre = idsSel(); this.base = pre[0] || null; this.coupe = new Set(pre.slice(1)); this.garder = !!this.garder;
+      this.panneau();
+    },
+    panneau() {
+      const etape = !this.base ? '1. <b>Clique le solide de base</b> (celui à percer).'
+        : !this.coupe.size ? `2. Base : <b>${this.base}</b>. <b>Clique le ou les solides qui percent</b>, puis Entrée.`
+        : `Base <b>${this.base}</b> − <b>${[...this.coupe].join(', ')}</b> · Entrée ou « Faire la différence ».`;
+      const p = panneauOutil3d('Différence booléenne', etape, `<label class="champ-case"><input type="checkbox" id="bd-garder" ${this.garder ? 'checked' : ''}> Garder le solide qui perce</label>
+        <div class="ligne-btn"><button class="btn" id="bd-go" ${this.base && this.coupe.size ? '' : 'disabled'}>Faire la différence</button></div>`);
+      p.querySelector('#bd-garder').onchange = (ev) => (this.garder = ev.target.checked);
+      p.querySelector('#bd-go').onclick = () => this.faire();
+    },
+    objet(s) {
+      if (!s.moduleId) return;
+      const id = s.moduleId.split('.')[0];
+      if (!this.base) this.base = id;
+      else if (id === this.base) { if (!this.coupe.size) this.base = null; }
+      else this.coupe.has(id) ? this.coupe.delete(id) : this.coupe.add(id);
+      const l = [this.base, ...this.coupe].filter(Boolean);
+      sel = { ...sel, moduleId: l[0] || null, pieceId: null, multi: l.length > 1 ? l : undefined }; vue.selectionner(sel);
+      this.panneau();
+    },
+    // clic sur le tracé d'une pièce extrudée = la pièce
+    esquisse(id) { const m = projet.modules.find((x) => x.source === id); if (m) this.objet({ moduleId: m.id }); },
+    entree() { if (this.base && this.coupe.size) this.faire(); },
+    faire() {
+      const C = globalThis.ClipperLib, K = 1000, cles = Object.keys(vue.mesh || {});
+      const clesB = cles.filter((k) => k.split('/')[0] === this.base), clesC = cles.filter((k) => this.coupe.has(k.split('/')[0]));
+      const mo = projet.modules.find((m) => m.id === this.base), id = 'BD-' + [...this.coupe].join('-'), touchees = [], dedans = [];
+      if (!mo || !clesC.length || !C) return aide('Différence : solides introuvables.');
+      for (const cle of clesB) {
+        const pan = panDe(cle), r = pan && vue.empreinteDans(cle, clesC); if (!r) continue;
+        const F = plan2dPiece(pan), axe = { face: 2, plat: 1, cote: 0 }[F.orientation || 'plat'], lo = r.bb[0][axe], hi = r.bb[1][axe];
+        const vs = r.tris.flat().map((q) => q[axe]), cmin = Math.min(...vs), cmax = Math.max(...vs);
+        if (!(cmax > lo + 0.01 && cmin < hi - 0.01)) continue;
+        // silhouette du solide qui perce, vue dans l'épaisseur de la pièce, limitée à la pièce
+        const c = new C.Clipper(), sil = new C.Paths();
+        for (const t of r.tris) {
+          let p2 = t.map((q) => versContour(F, q)); const a = (p2[1][0] - p2[0][0]) * (p2[2][1] - p2[0][1]) - (p2[2][0] - p2[0][0]) * (p2[1][1] - p2[0][1]);
+          if (Math.abs(a) < 1e-4) continue; if (a < 0) p2 = p2.reverse();
+          c.AddPath(p2.map(([x, y]) => ({ X: Math.round(x * K), Y: Math.round(y * K) })), C.PolyType.ptSubject, true);
+        }
+        c.Execute(C.ClipType.ctUnion, sil, C.PolyFillType.pftNonZero, C.PolyFillType.pftNonZero);
+        const c2 = new C.Clipper(), sol = new C.Paths();
+        c2.AddPaths(sil, C.PolyType.ptSubject, true);
+        c2.AddPaths(F.contours.map((cc) => cc.map(([x, y]) => ({ X: Math.round(x * K), Y: Math.round(y * K) }))), C.PolyType.ptClip, true);
+        c2.Execute(C.ClipType.ctIntersection, sol, C.PolyFillType.pftNonZero, C.PolyFillType.pftEvenOdd);
+        const propre = C.Clipper.CleanPolygons(sol, 0.05 * K).filter((q) => q.length > 2 && Math.abs(C.Clipper.Area(q)) > 0.5 * K * K);
+        if (!propre.length) continue;
+        const contours = contoursPourExtrusionCAD([{ type: 'region', contours: propre.map((q) => q.map((w) => [Math.round(w.X / K * 100) / 100, Math.round(w.Y / K * 100) / 100])) }]);
+        const tol = 0.05, haut = cmax >= hi - tol, bas = cmin <= lo + tol;
+        if (!haut && !bas) { dedans.push(cle); continue; }
+        const prof = haut && bas ? 0 : haut ? hi - cmin : cmax - lo;
+        const pid = cle.split('/')[1], s = (mo.surcharges ||= {})[pid] ||= {};
+        s.decoupes = [...(s.decoupes || []).filter((d) => d.id !== id), { id, contours, prof: Math.round(prof * 100) / 100, cote: haut ? 'haut' : 'bas' }];
+        touchees.push(`${pid}${prof ? ` (poche ${String(Math.round(prof * 10) / 10).replace('.', ',')} mm)` : ''}`);
+      }
+      if (!touchees.length) return aide(dedans.length ? 'Différence : le solide qui perce est enfermé dans l’épaisseur, il ne débouche sur aucune face.' : 'Différence : les solides ne se touchent pas.');
+      histoire.nom = 'Différence booléenne';
+      if (!this.garder) [...this.coupe].forEach((x) => supprimer(projet, x));
+      finirOutil3d(); choisir({ moduleId: this.base, pieceId: null });
+      recalculer(true);
+      aide(`Différence faite dans ${this.base} : ${touchees.join(', ')}. Ctrl+Z pour revenir.`);
     },
   },
   // RC : récupérer la courbe du bord extérieur d'une face (DupFaceBorder) : sélection d'une esquisse fermée, ou clic sur une face de pièce
@@ -8358,23 +8579,37 @@ function initBarre3d() {
   const b = (id, label, icone, titre) => `<button data-o3="${id}" title="${titre}">${icone}${label}</button>`;
   // outils rangés par famille (menus déroulants, comme les onglets de Rhino) ; chaque ligne : [outil, nom, icône, raccourci, aide, action directe ?]
   const o = (id, nom, ic, rac, titre) => ({ id, nom, ic, rac, titre }), a = (id, nom, ic, rac, titre) => ({ id, nom, ic, rac, titre, b: true });
-  const FAMILLES = [
-    ['Créer', ICONES.extruder, [o('extruder', 'Extruder forme', ICONES.extruder, 'EX', 'Extruder la forme entière : la courbe fermée sélectionnée, ou clique son trait'), o('extruderEntre', 'Extruder entre', ICONES.extruder, 'EE', 'Extruder les surfaces entre les formes (Maj+clic : plusieurs, fusionnées)'), o('percer', 'Percer', ICONE_PERCER, 'PE', 'Enlever la forme d’une esquisse dans un panneau'), a('ajouter', 'Meuble ou brique…', '＋', '', 'Ajouter un meuble ou une brique')]],
-    ['Modifier', ICONES.conge, [o('conge', 'Congé', ICONES.conge, 'CG', 'Arrondir un angle ou le chant de n’importe quelle pièce'), o('chanfrein', 'Chanfrein', ICONES.chanfrein, 'CH', 'Couper un angle ou le chant'), a('pousser', 'Pousser / tirer', ICONES.echelle, '', 'Tirer une face pour changer une cote')]],
-    ['Transformer', ICONES.deplacer, [a('deplacer', 'Déplacer', ICONES.deplacer, 'G', 'Déplacer la sélection'), a('tourner', 'Tourner', ICONES.rotation, 'TO', 'Tourner la sélection'), o('aligner', 'Aligner', ICONES.aligner, 'AL', 'Aligner (lettre R L T B C puis un clic)'), o('copier', 'Copier', ICONES.deplacer, 'CO', 'Copier par point de base'), a('grouper', 'Grouper', '▣', 'GR', 'Grouper la sélection'), a('degrouper', 'Dégrouper', '▢', 'UGR', 'Dégrouper')]],
-    ['Esquisse', ICONES.ligne, [a('dessin', 'Ouvrir le Dessin', ICONES.ligne, '', 'Tracer une esquisse dans le Dessin'), o('esquisseFace', 'Sur une face', ICONES.ligne, 'SF', 'Esquisse sur la face d’une pièce'), o('rectangle', 'Rectangle au sol', ICONES.rectangle, 'RE', 'Tracer un rectangle au sol dans la 3D'), o('texte', 'Texte', ICONES.texte, 'TX', 'Poser un texte au sol'), o('recuperer', 'Récupérer la courbe', ICONES.ligne, 'RC', 'Bord extérieur d’une face ou d’une forme → courbe fermée'), a('projeter', 'Projeter au sol', '⤓', 'PR', 'Projeter au sol les esquisses sélectionnées'), a('esq', 'Montrer / cacher les esquisses', ICONES.points, 'H', 'Montrer ou cacher toutes les esquisses')]],
-    ['Mesurer', ICONES.echelle1d, [o('mesure', 'Mesurer', ICONES.echelle1d, 'ME', 'Distance entre deux points')]],
-    ['Vue', ICONES.zoom || '⤢', [a('zs', 'Zoom sur la sélection', ICONES.zoom || '⤢', 'ZS', 'Zoom sur la sélection'), a('tout', 'Tout voir', '⤢', 'ZE', 'Tout voir')]],
+  // un bouton par outil, ses variantes dans la petite flèche (comme Rhino) : le bouton lance la dernière variante choisie
+  const GROUPES = [
+    [o('extruder', 'Extruder forme', ICONES.extruder, 'EX', 'Extruder la forme entière : la courbe fermée sélectionnée, ou clique son trait'), o('extruderEntre', 'Extruder entre', ICONES.extruder, 'EE', 'Extruder les surfaces entre les formes (Maj+clic : plusieurs, fusionnées)')],
+    [o('difference', 'Différence', ICONE_PERCER, 'BD', 'Différence booléenne : solide de base, puis le solide qui perce'), o('percer', 'Percer avec une esquisse', ICONE_PERCER, 'PE', 'Enlever la forme d’une esquisse dans un panneau')],
+    [o('conge', 'Congé', ICONES.conge, 'CG', 'Arrondir un angle ou le chant de n’importe quelle pièce'), o('chanfrein', 'Chanfrein', ICONES.chanfrein, 'CH', 'Couper un angle ou le chant')],
+    [a('pousser', 'Pousser / tirer', ICONES.echelle, '', 'Tirer une face pour changer une cote')],
+    [a('deplacer', 'Déplacer', ICONES.deplacer, 'G', 'Déplacer la sélection'), o('copier', 'Copier', ICONES.deplacer, 'CO', 'Copier par point de base'), a('tourner', 'Tourner', ICONES.rotation, 'TO', 'Tourner la sélection')],
+    [o('aligner', 'Aligner', ICONES.aligner, 'AL', 'Aligner (lettre R L T B C puis un clic)')],
+    [o('points', 'Points de contrôle', ICONES.points, 'SP', 'SolidPtOn : afficher les points, en choisir à la fenêtre, les déplacer de X mm (allonger sans déformer)')],
+    [a('grouper', 'Grouper', '▣', 'GR', 'Grouper la sélection'), a('degrouper', 'Dégrouper', '▢', 'UGR', 'Dégrouper')],
+    [a('dessin', 'Esquisse', ICONES.ligne, '', 'Tracer une esquisse dans le Dessin'), o('esquisseFace', 'Esquisse sur une face', ICONES.ligne, 'SF', 'Esquisse sur la face d’une pièce'), o('rectangle', 'Rectangle au sol', ICONES.rectangle, 'RE', 'Tracer un rectangle au sol dans la 3D'), o('texte', 'Texte', ICONES.texte, 'TX', 'Poser un texte au sol'), o('recuperer', 'Récupérer la courbe', ICONES.ligne, 'RC', 'Bord extérieur d’une face ou d’une forme → courbe fermée'), a('projeter', 'Projeter au sol', '⤓', 'PR', 'Projeter au sol les esquisses sélectionnées'), a('esq', 'Montrer / cacher les esquisses', ICONES.points, 'H', 'Montrer ou cacher toutes les esquisses')],
+    [o('mesure', 'Mesurer', ICONES.echelle1d, 'ME', 'Distance entre deux points')],
+    [a('zs', 'Zoom sélection', ICONES.zoom || '⤢', 'ZS', 'Zoom sur la sélection'), a('tout', 'Tout voir', '⤢', 'ZE', 'Tout voir')],
+    [a('ajouter', 'Ajouter', '＋', '', 'Ajouter un meuble ou une brique')],
   ];
-  const ligne = (t) => `<button ${t.b ? 'data-o3b' : 'data-o3'}="${t.id}" title="${t.titre}">${t.ic}<span class="nom">${t.nom}</span>${t.rac ? `<kbd>${t.rac}</kbd>` : ''}</button>`;
-  $('#barre3d').innerHTML = FAMILLES.map(([nom, ic, ts]) => `<div class="fam3d"><button class="fam-tete" type="button">${ic}${nom} ▾</button><div class="fam-menu">${ts.map(ligne).join('')}</div></div>`).join('')
-    + `<div class="cmd3d"><label for="cmd3d">Commande</label><input id="cmd3d" autocomplete="off" spellcheck="false" placeholder="tape une commande (GR, EX, AL…) puis Entrée"></div>`;
-  // ouvrir / fermer les menus : clic sur la famille, clic sur un outil ou ailleurs ferme
+  const attr = (t) => `${t.b ? 'data-o3b' : 'data-o3'}="${t.id}"`;
+  const ligne = (t) => `<button ${attr(t)} title="${t.titre}">${t.ic}<span class="nom">${t.nom}</span>${t.rac ? `<kbd>${t.rac}</kbd>` : ''}</button>`;
+  const tete = (t) => `<button class="grp-main" ${attr(t)} title="${t.titre}${t.rac ? ' (' + t.rac + ')' : ''}">${t.ic}<span>${t.nom}</span></button>`;
+  $('#barre3d').innerHTML = GROUPES.map((ts, i) => `<div class="fam3d" data-g="${i}">${tete(ts[0])}${ts.length > 1 ? `<button class="fam-tete" type="button" title="Variantes">▾</button><div class="fam-menu">${ts.map(ligne).join('')}</div>` : ''}</div>`).join('')
+    + `<div class="cmd3d"><label for="cmd3d">Commande</label><input id="cmd3d" autocomplete="off" spellcheck="false" placeholder="tape une commande (GR, EX, BD…) puis Entrée"></div>`;
+  // ouvrir / fermer les variantes : la petite flèche ; clic sur une variante = elle devient le bouton principal
   const fermer = () => document.querySelectorAll('#barre3d .fam3d.ouvert').forEach((x) => x.classList.remove('ouvert'));
   document.querySelectorAll('#barre3d .fam-tete').forEach((t) => (t.onclick = (ev) => { ev.stopPropagation(); const f = t.parentElement, ouvert = f.classList.contains('ouvert'); fermer(); if (!ouvert) f.classList.add('ouvert'); }));
-  document.querySelectorAll('#barre3d .fam3d').forEach((f) => f.addEventListener('mouseenter', () => { if (document.querySelector('#barre3d .fam3d.ouvert') && !f.classList.contains('ouvert')) { fermer(); f.classList.add('ouvert'); } }));
   document.addEventListener('pointerdown', (ev) => { if (!ev.target.closest?.('#barre3d .fam3d')) fermer(); });
-  $('#barre3d').addEventListener('click', (ev) => { if (ev.target.closest('.fam-menu button')) fermer(); });
+  const lancer = (x) => (x.dataset.o3 ? lancerOutil3d(x.dataset.o3) : actions[x.dataset.o3b]?.());
+  $('#barre3d').addEventListener('click', (ev) => {
+    const x = ev.target.closest('[data-o3], [data-o3b]'); if (!x) return;
+    const it = ev.target.closest('.fam-menu button');
+    if (it) { const f = it.closest('.fam3d'), t = GROUPES[+f.dataset.g].find((q) => q.id === (it.dataset.o3 || it.dataset.o3b)); f.querySelector('.grp-main').outerHTML = tete(t); fermer(); }
+    lancer(x);
+  });
   // la ligne de commande 3D, toujours visible (comme Rhino)
   const champ = $('#cmd3d');
   champ.addEventListener('keydown', (ev) => {
@@ -8382,8 +8617,7 @@ function initBarre3d() {
     if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); const c = champ.value.trim(); champ.value = ''; commande3d = ''; champ.blur(); if (c) executerCommande3d(c); else if (derniereCommande3d) executerCommande3d(derniereCommande3d); }
     else if (ev.key === 'Escape') { champ.value = ''; commande3d = ''; champ.blur(); }
   });
-  document.querySelectorAll('#barre3d [data-o3]').forEach((x) => (x.onclick = () => lancerOutil3d(x.dataset.o3)));
-  const actions = {
+  var actions = {
     ajouter: () => document.querySelector('#menu-ajouter')?.closest('details')?.setAttribute('open', ''),
     pousser: () => $('#btn-pousser').click(), deplacer: () => $('#btn-deplacer').click(), tourner: () => $('#btn-tourner').click(),
     aligner: () => lancerOutil3d('aligner'),
@@ -8393,7 +8627,6 @@ function initBarre3d() {
     esq: () => basculerEsquisses(),
     zs: () => zoomSelection(), tout: () => boite && vue.vues.forEach((v) => vue.cadrerVue(v, boite)),
   };
-  document.querySelectorAll('#barre3d [data-o3b]').forEach((x) => (x.onclick = () => actions[x.dataset.o3b]()));
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && outil3d) finirOutil3d('Outil annulé.'); }, true);
 // Ctrl+S enregistre (dans le même fichier une fois choisi), Ctrl+Maj+S = Enregistrer sous, Ctrl+O ouvre : partout dans l'application
@@ -8448,7 +8681,17 @@ function carteExtrusion(e) {
     d.querySelector('#xt-ep').closest('.champ').style.display = op === 'couper' ? 'none' : '';
     d.querySelector('#xt-mat').closest('.champ').style.display = op === 'couper' ? 'none' : '';
   }));
+  // aperçu en direct dans la 3D : volume (orange) ou matière enlevée (rouge), dès qu'on tape la cote
+  const apercu = () => {
+    if (!d.isConnected) return vue.apercuExtrusion(null);
+    if (op === 'couper') { const pr = nombreFr(d.querySelector('#cp-prof')?.value); vue.apercuExtrusion(e, pr > 0 ? pr : 40, -(e.plan?.sens || 1), true); }
+    else vue.apercuExtrusion(e, nombreFr(d.querySelector('#xt-ep')?.value), sens);
+  };
+  d.addEventListener('input', apercu);
+  d.addEventListener('click', () => setTimeout(apercu, 0));
+  setTimeout(apercu, 0);
   if (d.querySelector('#xt-go')) d.querySelector('#xt-go').onclick = () => {
+    vue.apercuExtrusion(null);
     if (op === 'couper') return couperAvec(formesCoupe, lireCoupe?.());
     const ep = nombreFr(d.querySelector('#xt-ep').value);
     if (!(ep > 0)) { d.querySelector('#xt-ep').focus(); return aide('Épaisseur : tape un nombre de mm plus grand que 0 (ex. 1,5 ou 19).'); }
@@ -8461,6 +8704,7 @@ function carteExtrusion(e) {
 }
 function afficherInspecteur() {
   const box = $('#inspecteur');
+  vue.apercuExtrusion?.(null);
   box.innerHTML = '';
   const esq = esqSel && projet.esquisse?.entites.find((x) => x.id === esqSel);
   if (cad?.sel.length > 1) {
@@ -8995,6 +9239,37 @@ function degrouper3D() {
   histoire.nom = 'Dégrouper'; sauver();
   aide(`Dégroupé (${[...gs].join(', ')}).`);
 }
+// Allonger un meuble d'un côté (signe +1 : côté max, -1 : côté min) de mm (positif = plus grand) ; l'autre côté reste en place
+function etirerModule(m, axe, signe, mm) {
+  const i = { x: 0, y: 1, z: 2 }[axe];
+  if (m.typo === 'libre') {
+    const o = m.params.orientation || 'plat', epAxe = { plat: 'y', face: 'z', cote: 'x' }[o];
+    if (axe === epAxe) {
+      const ep = Math.max(0.5, m.params.ep + mm), r = ep - m.params.ep; m.params.ep = ep;
+      if (o === 'plat') { if (signe < 0) m.position[1] -= r; } else m.position[i] += (signe * r) / 2;
+      return true;
+    }
+    const e = projet.esquisse.entites.find((x) => x.id === m.source); if (!e) return false;
+    // axe 3D → axe 2D de l'esquisse et son sens (u = s·X)
+    const map = { plat: { x: [0, 1], z: [1, -1] }, face: { x: [0, 1], y: [1, 1] }, cote: { z: [0, -1], y: [1, 1] } }[o][axe];
+    if (!map) return false;
+    const [j, sg] = map, b = boiteCAD(e), max = signe * sg > 0, val = j ? (max ? b.y1 : b.y0) : (max ? b.x1 : b.x0), dep = signe * sg * mm;
+    const f = (p) => (Math.abs(p[j] - val) < 0.5 ? p.map((x, t) => (t === j ? x + dep : x)) : p);
+    if (e.type === 'rect') { if (j === 0) { if (max) e.w += dep; else { e.x += dep; e.w -= dep; } } else { if (max) e.h += dep; else { e.y += dep; e.h -= dep; } } }
+    else if (e.pts) e.pts = e.pts.map(f);
+    else if (e.contours) e.contours = e.contours.map((c) => c.map(f));
+    else if (e.type === 'ligne') { e.a = f(e.a); e.b = f(e.b); }
+    else return false;
+    return true;
+  }
+  const dim = { x: 'largeur', y: 'hauteur', z: 'profondeur' }[axe];
+  const champ = (SCHEMAS[m.typo] || SCHEMA).flatMap((g) => g.champs).find((c) => c.cle === dim);
+  if (!champ || m.params[dim] === undefined) return false;
+  const v = Math.max(champ.min ?? 1, Math.min(champ.max ?? 1e6, m.params[dim] + mm)), r = v - m.params[dim];
+  m.params[dim] = v;
+  if (axe === 'y') { if (signe < 0) m.position[1] = Math.max(0, m.position[1] - r); } else m.position[i] += (signe * r) / 2;
+  return true;
+}
 function choisir(s) {
   sel = { ...s, ouverts: sel.ouverts, calques: sel.calques };
   if (!s.pieceId) {
@@ -9177,7 +9452,7 @@ function presse3D(k) {
 }
 // Ligne de commande de la 3D, comme le Dessin et Rhino : AL + Entrée, ME, EX, DE, TO, ZS…
 let commande3d = '', minuterieG = null;
-const COMMANDES3D = { rc: 'recuperer', dupfaceborder: 'recuperer', dupborder: 'recuperer', gr: 'grouper', group: 'grouper', grouper: 'grouper', ugr: 'degrouper', ungroup: 'degrouper', degrouper: 'degrouper', ee: 'extruderEntre', exe: 'extruderEntre', sf: 'esquisseFace', esqface: 'esquisseFace', sk: 'esquisseFace', al: 'aligner', aligner: 'aligner', me: 'mesure', mes: 'mesure', mesurer: 'mesure', di: 'mesure', ex: 'extruder', pe: 'percer', re: 'rectangle', rec: 'rectangle', tx: 'texte', de: 'deplacer', g: 'deplacer', to: 'tourner', ro: 'tourner', t: 'tourner', zs: 'zs', ze: 'tout', h: 'esq', co: 'copier', copy: 'copier', copier: 'copier', cg: 'conge', fi: 'conge', ch: 'chanfrein', pr: 'projeter', proj: 'projeter', project: 'projeter' };
+const COMMANDES3D = { bd: 'difference', booleandifference: 'difference', diff: 'difference', difference: 'difference', sp: 'points', solidpton: 'points', pts: 'points', pointson: 'points', rc: 'recuperer', dupfaceborder: 'recuperer', dupborder: 'recuperer', gr: 'grouper', group: 'grouper', grouper: 'grouper', ugr: 'degrouper', ungroup: 'degrouper', degrouper: 'degrouper', ee: 'extruderEntre', exe: 'extruderEntre', sf: 'esquisseFace', esqface: 'esquisseFace', sk: 'esquisseFace', al: 'aligner', aligner: 'aligner', me: 'mesure', mes: 'mesure', mesurer: 'mesure', di: 'mesure', ex: 'extruder', pe: 'percer', re: 'rectangle', rec: 'rectangle', tx: 'texte', de: 'deplacer', g: 'deplacer', to: 'tourner', ro: 'tourner', t: 'tourner', zs: 'zs', ze: 'tout', h: 'esq', co: 'copier', copy: 'copier', copier: 'copier', cg: 'conge', fi: 'conge', ch: 'chanfrein', pr: 'projeter', proj: 'projeter', project: 'projeter' };
 let derniereCommande3d = '';
 function executerCommande3d(c) {
   derniereCommande3d = c;
@@ -9443,8 +9718,18 @@ document.querySelectorAll('details.menu').forEach((d) => d.addEventListener('tog
 }));
 
 const nomBase = () => (projet.cartouche.projet || 'projet').toLowerCase().replace(/[^a-z0-9]+/gi, '-');
-function telecharger(contenu, nom, type) {
+// Enregistrer un export : la fenêtre « Enregistrer sous » de Windows (nom et dossier au choix) quand le navigateur le permet (Chrome, Edge)
+async function telecharger(contenu, nom, type) {
   const blob = contenu instanceof Blob ? contenu : new Blob([contenu], { type });
+  if (window.showSaveFilePicker && !navigator.webdriver) {
+    try {
+      const ext = nom.includes('.') ? nom.slice(nom.lastIndexOf('.')) : '';
+      const h = await window.showSaveFilePicker({ suggestedName: nom, ...(ext ? { types: [{ description: ext.slice(1).toUpperCase(), accept: { [blob.type || type || 'application/octet-stream']: [ext] } }] } : {}) });
+      const w = await h.createWritable(); await w.write(blob); await w.close();
+      aide(`Enregistré : ${h.name}`);
+      return;
+    } catch (err) { if (err?.name === 'AbortError') return; }
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = nom; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -9680,7 +9965,7 @@ document.addEventListener('keydown', (e) => {
   if (onglet === '3d' && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (outil3d?.touche && !commande3d && (/^[a-zA-Z]$/.test(e.key) || e.key === 'F8') && outil3d.touche(e.key)) { e.preventDefault(); return; }
     // une lettre tapée va dans la ligne de commande (toujours visible, comme Rhino) ; Entrée lance (G Entrée = Déplacer)
-    if (/^[a-zA-Z]$/.test(e.key) && !(e.key.toLowerCase() === 'z' || (e.key.toLowerCase() === 's' && !commande3d) || (e.key.toLowerCase() === 'e' && !commande3d && Date.now() - toucheZ < 1200))) {
+    if (/^[a-zA-Z]$/.test(e.key) && e.key.toLowerCase() !== 'z') {
       const champ = $('#cmd3d');
       if (champ) { champ.value += e.key.toUpperCase(); champ.focus(); e.preventDefault(); return; }
       commande3d += e.key.toLowerCase();

@@ -373,6 +373,13 @@ export class Visionneuse {
       if (this.outilZone && e.button === 0 && this.zoneSous(e, vue)) return;
       if (this.outilArete && e.button === 0) return;
       if (this.outilFace && e.button === 0) return;
+      if (this.outilPoints && e.button === 0) {
+        const x0 = e.clientX, y0 = e.clientY, cadre = document.createElement('div'); cadre.className = 'fenetre-sel';
+        const bouger = (ev) => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return; if (!cadre.isConnected) document.body.appendChild(cadre); Object.assign(cadre.style, { left: Math.min(x0, ev.clientX) + 'px', top: Math.min(y0, ev.clientY) + 'px', width: Math.abs(ev.clientX - x0) + 'px', height: Math.abs(ev.clientY - y0) + 'px' }); };
+        const fin = (ev) => { window.removeEventListener('pointermove', bouger); window.removeEventListener('pointerup', fin); cadre.remove(); if (Math.hypot(ev.clientX - x0, ev.clientY - y0) >= 4) this.choisirPointsFenetre(vue, x0, y0, ev.clientX, ev.clientY, ev); else this.choisirPointClic(vue, ev); };
+        window.addEventListener('pointermove', bouger); window.addEventListener('pointerup', fin);
+        return;
+      }
       if (e.button === 0 && this.debutGlisserEsquisse(e, vue)) return;
       if (this.outilPousser && e.button === 0) this.debutPousser(e, vue);
       else if (e.button === 0 && (vue.type !== 'perspective' || this.navigation === 'rhino')) this.debutFenetre(e, vue);
@@ -383,6 +390,7 @@ export class Visionneuse {
       if (!down || this.enDeplacement || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
       if (this.outilSol && e.button === 0) return this.outilSol.clic(this.pointSol(e, vue), e, vue);
       if (this.outilPoint && e.button === 0) return this.outilPoint.clic(this.pointMesure(e, vue), e, vue);
+      if (this.outilPoints && e.button === 0) return;
       if (this.outilFace && e.button === 0) return this.outilFace.clic(this.faceSous(e, vue), e, vue);
       if (this.outilArete && e.button === 0) return this.outilArete.clic(this.areteSous(e, vue, this.outilArete.esquisses), e, vue);
       if (this.outilZone && e.button === 0 && this.zoneSous(e, vue)) { this.apercuZone(null); const oz = this.outilZone; this.choisirZone(e, vue).then((z) => { this.apercuZone(null); if (z && this.outilZone === oz) oz.clic(z, e, vue); }); return; }
@@ -1019,6 +1027,56 @@ export class Visionneuse {
     for (let i = 0; i + 1 < pts.length; i += 2) if (Math.abs(pts[i][k] - decal) < 0.3 && Math.abs(pts[i + 1][k] - decal) < 0.3) segments.push({ a: pts[i], b: pts[i + 1], a2: P3.de3d(pts[i]), b2: P3.de3d(pts[i + 1]) });
     return { plan, normale: n.toArray(), moduleId: mesh.userData.moduleId, pieceId: mesh.userData.pieceId, segments };
   }
+  // Points de contrôle (SolidPtOn) : affichage, fenêtre de sélection, clic ; outilPoints = { points: [{ cle, p }], choisis: Set, change() }
+  majPoints() {
+    if (this.ptsObj) { this.ptsObj.parent?.remove(this.ptsObj); this.ptsObj.geometry.dispose(); this.ptsObj = null; }
+    const o = this.outilPoints;
+    if (!o?.points.length) return;
+    const geo = new THREE.BufferGeometry(), pos = [], col = [];
+    for (const q of o.points) { pos.push(...q.p); const on = o.choisis.has(q.cle); col.push(...(on ? [0.91, 0.45, 0.13] : [0.1, 0.1, 0.1])); }
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    this.matPts ||= new THREE.PointsMaterial({ size: 9, sizeAttenuation: false, vertexColors: true, depthTest: false, transparent: true });
+    this.ptsObj = new THREE.Points(geo, this.matPts); this.ptsObj.renderOrder = 40;
+    this.meuble.add(this.ptsObj);
+  }
+  choisirPointsFenetre(vue, xa, ya, xb, yb, e) {
+    const o = this.outilPoints; if (!o) return;
+    const x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), y0 = Math.min(ya, yb), y1 = Math.max(ya, yb);
+    const pris = o.points.filter((q) => { const [x, y] = this.versEcran(vue, q.p); return x >= x0 && x <= x1 && y >= y0 && y <= y1; }).map((q) => q.cle);
+    this.appliquerChoixPoints(pris, e);
+  }
+  choisirPointClic(vue, e) {
+    const o = this.outilPoints; if (!o) return;
+    let best = null, dm = 12;
+    for (const q of o.points) { const [x, y] = this.versEcran(vue, q.p), d = Math.hypot(x - e.clientX, y - e.clientY); if (d < dm) { dm = d; best = q.cle; } }
+    this.appliquerChoixPoints(best ? [best] : [], e);
+  }
+  appliquerChoixPoints(cles, e) {
+    const o = this.outilPoints;
+    if (e?.ctrlKey) cles.forEach((k) => o.choisis.delete(k));
+    else if (e?.shiftKey) cles.forEach((k) => (o.choisis.has(k) && cles.length === 1 ? o.choisis.delete(k) : o.choisis.add(k)));
+    else o.choisis = new Set(cles);
+    this.majPoints(); o.change?.();
+  }
+  // Aperçu en direct d'une extrusion (ou d'une coupe, en rouge) pendant qu'on règle l'épaisseur / la profondeur
+  apercuExtrusion(ent, ep, sens = 1, couper = false) {
+    if (this.extApercu) { this.extApercu.parent?.remove(this.extApercu); this.extApercu.geometry.dispose(); this.extApercu = null; }
+    if (!ent || !(ep > 0)) return;
+    const cs = G2.contoursPourExtrusion([ent]);
+    if (!cs.length) return;
+    const aireS = (c) => c.reduce((a, p, i) => { const q = c[(i + 1) % c.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
+    const ext = cs.filter((c) => aireS(c) > 0), trous = cs.filter((c) => aireS(c) <= 0);
+    const formes = (ext.length ? ext : cs).map((c) => { const sh = new THREE.Shape(c.map(([x, y]) => new THREE.Vector2(x, y))); for (const t of trous) sh.holes.push(new THREE.Path(t.map(([x, y]) => new THREE.Vector2(x, y)))); return sh; });
+    const geo = new THREE.ExtrudeGeometry(formes, { depth: ep, bevelEnabled: false, curveSegments: 6 });
+    const P = G2.plan3d(ent.plan || { type: 'sol', decal: 0 }), pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setXYZ(i, ...P.en3d([pos.getX(i), pos.getY(i)], pos.getZ(i) * sens));
+    geo.computeVertexNormals();
+    this.matExt ||= new THREE.MeshBasicMaterial({ color: 0xe67e22, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false });
+    this.matCoupeApercu ||= new THREE.MeshBasicMaterial({ color: 0xd32f2f, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false, depthTest: false });
+    this.extApercu = new THREE.Mesh(geo, couper ? this.matCoupeApercu : this.matExt);
+    this.extApercu.renderOrder = 15;
+    this.meuble.add(this.extApercu);
+  }
   // Arêtes de toutes les pièces visibles, projetées sur une vue (dessus, face, côté) : le fond du Dessin pour dessiner dessus
   projectionAretes(type) {
     const P = G2.plan3d({ type }), M = this.meuble.matrixWorld.clone().invert(), v = new THREE.Vector3(), vu = new Set(), res = [];
@@ -1057,6 +1115,25 @@ export class Visionneuse {
       if (dans) res.push({ cle, decal: Math.round(decal * 100) / 100, prof: (pl.sens || 1) * decal });
     }
     return res;
+  }
+  // Différence booléenne : triangles des pièces qui percent, ramenés dans le repère d'une pièce de base (mm, centré, sans éclaté)
+  empreinteDans(cle, clesCoupe) {
+    const mesh = this.mesh?.[cle];
+    if (!mesh) return null;
+    const ms = [cle, ...clesCoupe].map((k) => this.mesh[k]).filter(Boolean), sv = ms.map((m) => m.position.clone());
+    ms.forEach((m) => m.userData.base && m.position.copy(m.userData.base));
+    this.meuble.updateMatrixWorld(true);
+    const inv = mesh.matrixWorld.clone().invert(), tris = [];
+    for (const k of clesCoupe) {
+      const m = this.mesh[k]; if (!m?.geometry) continue;
+      m.updateMatrixWorld(true);
+      const M = inv.clone().multiply(m.matrixWorld), pos = m.geometry.attributes.position, idx = m.geometry.index, n = idx ? idx.count : pos.count;
+      const v = (i) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(M).toArray();
+      for (let t = 0; t + 2 < n; t += 3) tris.push([0, 1, 2].map((j) => v(idx ? idx.getX(t + j) : t + j)));
+    }
+    ms.forEach((m, i) => m.position.copy(sv[i])); this.meuble.updateMatrixWorld(true);
+    const g = mesh.geometry; g.computeBoundingBox();
+    return { bb: [g.boundingBox.min.toArray(), g.boundingBox.max.toArray()], tris };
   }
   // Contours d'une esquisse dans le repère d'une pièce (mm, centré, sans éclaté) : pour la couper avec ce dessin
   contoursDansPiece(cle, ent) {
