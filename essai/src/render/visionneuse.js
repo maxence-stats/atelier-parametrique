@@ -9,6 +9,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -783,7 +785,7 @@ export class Visionneuse {
       const on = sel.includes(e.id), coul = o.couleur?.(e) || '#2f6fb3';
       // plan de l'esquisse : au sol (vue de dessus, à une hauteur) ou de face (vertical, à une profondeur)
       const pl = e.plan || { type: 'sol', decal: 0 };
-      const en3d = ([x, y]) => (pl.type === 'face' ? new THREE.Vector3(x, y, pl.decal || 0) : new THREE.Vector3(x, (pl.decal || 0) + 1.5, -y));
+      const P3 = G2.plan3d(pl), dA = G2.decalAffichage(pl), en3d = (q) => new THREE.Vector3(...P3.en3d(q, dA));
       if (e.type === 'texte') {
         const coins = G2.cadreTexte(e).map(en3d);
         const m = texteMesh(coins, e.texte, on ? '#d2691e' : coul);
@@ -797,7 +799,7 @@ export class Visionneuse {
       for (const { pts, ferme } of G2.echantillonner(e)) {
         const v = (ferme ? [...pts, pts[0]] : pts).map(en3d);
         const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(v), on ? MAT_ESQ_SEL : matEsq(coul));
-        l.userData = { esquisse: e.id, ferme, verrou: !!o.verrou?.(e), dy: pl.type === 'face' ? 0 : 1.5 };
+        l.userData = { esquisse: e.id, ferme, verrou: !!o.verrou?.(e), dy: P3.axe === 1 ? dA : 0 };
         this.esquisse.add(l);
       }
     }
@@ -974,11 +976,12 @@ export class Visionneuse {
     this.raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), vue.camera);
     this.meuble.updateMatrixWorld(true);
     const ray = this.raycaster.ray.clone().applyMatrix4(this.meuble.matrixWorld.clone().invert());
-    const face = pl.type === 'face', plan = face ? new THREE.Plane(new THREE.Vector3(0, 0, 1), -(pl.decal || 0)) : new THREE.Plane(new THREE.Vector3(0, 1, 0), -((pl.decal || 0) + 1.5));
+    const P3 = G2.plan3d(pl), nrm = [0, 0, 0]; nrm[P3.axe] = 1;
+    const plan = new THREE.Plane(new THREE.Vector3(...nrm), -((pl.decal || 0) + G2.decalAffichage(pl)));
     const n = plan.normal.dot(ray.direction);
     if (Math.abs(n) < 1e-4) return null; // plan vu par la tranche
     const q = ray.intersectPlane(plan, new THREE.Vector3());
-    return q ? (face ? [q.x, q.y] : [q.x, -q.z]) : null;
+    return q ? P3.de3d(q.toArray()) : null;
   }
   zoneSous(e, vue) {
     let mieux = null;
@@ -993,7 +996,10 @@ export class Visionneuse {
   surbrillanceEsquisse(id) {
     for (const o of this.surbEsq || []) { o.parent?.remove(o); }
     this.surbEsq = [];
+    if (!this.outilZone) this.apercuZone(null);
     if (!id || !this.esquisse) return;
+    const ent = this.entiteEsquisse?.(id), cs = ent ? G2.contoursFermes(ent) : [];
+    if (cs.length) this.apercuZone({ plan: ent.plan || { type: 'sol', decal: 0 }, zone: { contours: cs } }, 'choix');
     this.matSurb ||= new THREE.LineBasicMaterial({ color: 0x1e88ff, depthTest: false, transparent: true });
     for (const l of [...this.esquisse.children]) {
       if (l.userData.esquisse !== id || !l.geometry || l.userData.texteMesh) continue;
@@ -1017,19 +1023,21 @@ export class Visionneuse {
   async choisirZone(e, vue) {
     const cs = this.zonesSous(e, vue);
     if (cs.length < 2) return cs[0] || this.zoneSous(e, vue);
-    const i = await menuChoix(e.clientX, e.clientY, cs.map(G2.libelleSurface), (k) => this.apercuZone(k === null ? null : cs[k]));
+    const i = await menuChoix(e.clientX, e.clientY, cs.map(G2.libelleSurface), (k) => this.apercuZone(k === null ? null : cs[k], 'choix'));
     return i === null ? null : cs[i];
   }
-  apercuZone(z) {
+  apercuZone(z, couleur) {
     if (this.zoneMesh) { this.zoneMesh.parent?.remove(this.zoneMesh); this.zoneMesh.geometry.dispose(); this.zoneMesh = null; }
     if (!z) return;
     const [ext, ...trous] = z.zone.contours, forme = new THREE.Shape(ext.map(([x, y]) => new THREE.Vector2(x, y)));
     forme.holes = trous.map((h) => new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))));
     const geo = new THREE.ShapeGeometry(forme), pos = geo.attributes.position, pl = z.plan;
-    for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), y = pos.getY(i); if (pl.type === 'face') pos.setXYZ(i, x, y, (pl.decal || 0) + 0.5); else pos.setXYZ(i, x, (pl.decal || 0) + 2, -y); }
+    const P3 = G2.plan3d(pl), dA = G2.decalAffichage(pl) + 0.5 * (pl.sens || 1);
+    for (let i = 0; i < pos.count; i++) pos.setXYZ(i, ...P3.en3d([pos.getX(i), pos.getY(i)], dA));
     geo.computeBoundingSphere();
     this.zoneMat ||= new THREE.MeshBasicMaterial({ color: 0xe67e22, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthTest: false });
-    this.zoneMesh = new THREE.Mesh(geo, this.zoneMat);
+    this.zoneMatChoix ||= new THREE.MeshBasicMaterial({ color: 0x1e88ff, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthTest: false });
+    this.zoneMesh = new THREE.Mesh(geo, couleur ? this.zoneMatChoix : this.zoneMat);
     this.zoneMesh.renderOrder = 20;
     this.meuble.add(this.zoneMesh);
   }
@@ -1294,7 +1302,7 @@ export class Visionneuse {
     for (const [cle, m] of Object.entries(this.mesh || {})) {
       const on = sel.pieceId && cle === sel.moduleId + '/' + sel.pieceId;
       const mat = m.material;
-      if (mat === MAT_INVISIBLE) { m.children.forEach((c) => (c.material = on ? MAT_ARETE_SEL : m.userData.coulArete ? matLigne(m.userData.coulArete) : MAT_ARETE)); continue; }
+      if (mat === MAT_INVISIBLE) { m.children.forEach((c) => !c.userData.surligne && (c.material = on ? MAT_ARETE_SEL : m.userData.coulArete ? matLigne(m.userData.coulArete) : MAT_ARETE)); continue; }
       if (mat.userData.partage) {
         // matériau partagé (mode ombré) : on donne à la pièce sélectionnée sa propre copie teintée
         if (on) { m.material = mat.clone(); m.material.userData = { copie: true }; m.material.color.set(0xe8894a); }
@@ -1328,23 +1336,28 @@ export class Visionneuse {
     }
   }
 
+  // Sélection : seulement les contours (arêtes) des pièces des meubles choisis, en trait orange épais, comme Rhino. Pas de boîte englobante.
   majCadre() {
     const g = this.sel.moduleId && this.groupes?.[this.sel.moduleId];
-    this.cadreSel.visible = !!g && !this.hd;
-    if (g) {
-      this.scene.updateMatrixWorld(true);
-      this.cadreSel.box.setFromObject(g).expandByScalar(0.004);
-    }
-    // sélection multiple : un cadre par meuble
-    for (const c of [...this.cadresMulti.children]) { this.cadresMulti.remove(c); c.geometry.dispose(); }
-    this.cadresMulti.visible = this.cadreSel.visible;
-    for (const id of this.sel.multi || []) {
-      const o = this.groupes?.[id];
-      if (!o || id === this.sel.moduleId) continue;
-      this.cadresMulti.add(new THREE.Box3Helper(new THREE.Box3().setFromObject(o).expandByScalar(0.004), 0xb5652d));
-      this.cadresMulti.children.at(-1).material = this.cadreSel.material;
+    if (g) { this.scene.updateMatrixWorld(true); this.cadreSel.box.setFromObject(g).expandByScalar(0.004); }
+    this.cadreSel.visible = false; this.cadresMulti.visible = false;
+    for (const o of this.surlignes || []) { o.parent?.remove(o); o.geometry.dispose(); }
+    this.surlignes = [];
+    if (this.hd) return;
+    const ids = new Set([this.sel.moduleId, ...(this.sel.multi || [])].filter(Boolean));
+    if (!ids.size) return;
+    this.matSurligne ||= new LineMaterial({ color: 0xe8894a, linewidth: 2.5, transparent: true, depthTest: true });
+    this.matSurligne.resolution.set(this.conteneur.clientWidth, this.conteneur.clientHeight);
+    for (const m of Object.values(this.mesh || {})) {
+      if (!ids.has(m.userData.moduleId)) continue;
+      const a = m.children.find((c) => c.userData.arete);
+      if (!a) continue;
+      const l = new LineSegments2(new LineSegmentsGeometry().setPositions(a.geometry.attributes.position.array), this.matSurligne);
+      l.userData.surligne = true; l.renderOrder = 6;
+      m.add(l); this.surlignes.push(l);
     }
   }
+
 
   // ---------- Ambiances de rendu : pièce (sol, murs, plinthe), lumières, fond
   setAmbiance(nom, boite) {
@@ -1506,7 +1519,7 @@ export class Visionneuse {
 
   capture(largeur = 1400, hauteur = 900) {
     // Image propre (sans cotes, sans sélection) pour les plans.
-    const multi = this.cadresMulti.visible; this.cadresMulti.visible = false;
+    const multi = this.cadresMulti.visible; this.cadresMulti.visible = false; (this.surlignes || []).forEach((l) => (l.visible = false));
     const etat = { c: this.cotes.visible, s: this.cadreSel.visible, g: this.gizmo.getHelper().visible };
     this.cotes.visible = false; this.cadreSel.visible = false; this.gizmo.getHelper().visible = false;
     const taille = new THREE.Vector2();
@@ -1522,7 +1535,7 @@ export class Visionneuse {
     this.camera.aspect = aspect; this.camera.updateProjectionMatrix();
     if (this.composer) this.composer.setSize(taille.x, taille.y);
     this.redimensionner();
-    this.cadresMulti.visible = multi;
+    this.cadresMulti.visible = multi; (this.surlignes || []).forEach((l) => (l.visible = true));
     this.cotes.visible = etat.c; this.cadreSel.visible = etat.s; this.gizmo.getHelper().visible = etat.g;
     return url;
   }

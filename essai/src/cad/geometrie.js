@@ -480,3 +480,15 @@ export function libelleSurface(c) {
   if (c.type) return `Forme entière ${c.entite} (${NOMS_FORMES[c.type] || c.type}) · ${dim}`;
   return `${c.zone.contours.length > 1 ? 'Surface avec trou(s)' : 'Surface entre les traits'} · ${dim}`;
 }
+
+// Plans d'esquisse (repère meuble, mm) : sol (horizontal, decal = hauteur), face (vertical XY, decal = profondeur z),
+// cote (vertical YZ, decal = x ; u = -z, v = y, comme vu de droite). sens = côté de la matière vers lequel la face regarde (±1).
+export function plan3d(pl = {}) {
+  const t = pl.type || 'sol', d = pl.decal || 0;
+  if (t === 'face') return { axe: 2, en3d: ([u, v], o = 0) => [u, v, d + o], de3d: ([x, y]) => [x, y], delta: ([dx, dy, dz]) => [dx, dy, dz] };
+  if (t === 'cote') return { axe: 0, en3d: ([u, v], o = 0) => [d + o, v, -u], de3d: ([, y, z]) => [-z, y], delta: ([dx, dy, dz]) => [-dz, dy, dx] };
+  return { axe: 1, en3d: ([u, v], o = 0) => [u, d + o, -v], de3d: ([x, , z]) => [x, -z], delta: ([dx, dy, dz]) => [dx, -dz, dy] };
+}
+export const clePlan = (pl) => `${pl?.type || 'sol'}:${pl?.decal || 0}`;
+// décalage d'affichage des traits au-dessus de leur plan (évite qu'ils se noient dans la face d'une pièce)
+export const decalAffichage = (pl) => ((pl?.type || 'sol') === 'sol' ? 1.5 : pl?.piece ? 0.6 : 0) * (pl?.sens || 1);

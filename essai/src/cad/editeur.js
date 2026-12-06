@@ -976,10 +976,9 @@ export class EditeurCAD {
       const i0 = cs.findIndex((x) => m && x.z === m.z); if (i0 > 0) cs.unshift(...cs.splice(i0, 1));
       if (cs.length < 2) return cs[0] || m;
       const avant = this.apercu, [sx, sy] = this.versEcran(p);
-      this.apercu = () => [...pris.map((x) => region(x.z)), survol !== null ? region(cs[survol].z) : null];
-      let survol = null;
-      const i = await menuChoix(sx, sy, cs.map((x) => G.libelleSurface(x.c)), (k) => { survol = k; this.dessiner(); });
-      this.apercu = avant;
+      this.apercu = () => pris.map((x) => region(x.z));
+      const i = await menuChoix(sx, sy, cs.map((x) => G.libelleSurface(x.c)), (k) => { this.surbrillance = k === null ? null : region(cs[k].z); this.dessiner(); });
+      this.surbrillance = null; this.apercu = avant;
       return i === null ? undefined : cs[i];
     };
     const pris = [];
@@ -1000,7 +999,21 @@ export class EditeurCAD {
     if (!pris.length) return [];
     this.memoriser();
     const r2 = (c) => c.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
-    const ents = pris.map(({ g, z, entite }) => entite ? this.entite(entite) : this.ajouter({ type: 'region', contours: z.contours.map(r2), meta: { profil: true }, calque: G.calqueVoisin(g.ents, z.contours[0][0]), ...(g.plan && (g.plan.type === 'face' || g.plan.decal) ? { plan: { ...g.plan } } : {}) }));
+    let ents = pris.map(({ g, z, entite }) => entite ? this.entite(entite) : this.ajouter({ type: 'region', contours: z.contours.map(r2), meta: { profil: true }, calque: G.calqueVoisin(g.ents, z.contours[0][0]), ...(g.plan && (g.plan.type === 'face' || g.plan.decal) ? { plan: { ...g.plan } } : {}) }));
+    // plusieurs surfaces du même plan : fusionnées en une seule (union), pour une seule extrusion
+    const memePlan = ents.every((e) => G.clePlan(e.plan) === G.clePlan(ents[0].plan));
+    if (ents.length > 1 && memePlan) {
+      const C = await chargerClipper().catch(() => null);
+      if (C) {
+        const K = 1000, vers = (l) => l.map((c) => c.map(([x, y]) => ({ X: Math.round(x * K), Y: Math.round(y * K) })));
+        let res = vers(G.contoursPourExtrusion([ents[0]]));
+        for (const e of ents.slice(1)) { const c = new C.Clipper(), sol = new C.Paths(); c.AddPaths(res, C.PolyType.ptSubject, true); c.AddPaths(vers(G.contoursPourExtrusion([e])), C.PolyType.ptClip, true); c.Execute(C.ClipType.ctUnion, sol, C.PolyFillType.pftEvenOdd, C.PolyFillType.pftEvenOdd); res = sol; }
+        const contours = C.Clipper.CleanPolygons(res, 0.01 * K).filter((q) => q.length > 2).map((q) => q.map((w) => [Math.round(w.X / K * 100) / 100, Math.round(w.Y / K * 100) / 100]));
+        const temp = new Set(ents.filter((e) => e.meta?.profil).map((e) => e.id));
+        this.etat.entites = this.etat.entites.filter((e) => !temp.has(e.id));
+        ents = [this.ajouter({ type: 'region', contours, meta: { profil: true }, calque: ents[0].calque, ...(ents[0].plan ? { plan: { ...ents[0].plan } } : {}) })];
+      }
+    }
     this.sel = ents.map((e) => e.id);
     this.libelle = `Surface${ents.length > 1 ? 's' : ''} fermée${ents.length > 1 ? 's' : ''}`;
     this.valider();
@@ -1391,7 +1404,7 @@ export class EditeurCAD {
       for (const e of ap) if (e) s += `<path d="${this.chemin(e)}" fill="${this.apercuPlein ? 'rgba(232,140,60,.45)' : 'none'}" fill-rule="evenodd" stroke="#b5652d" stroke-width="${1.5 * k}" stroke-dasharray="${6 * k} ${4 * k}"/>`;
     }
     // objet survolé dans le menu « Lequel ? »
-    if (this.surbrillance) s += `<path d="${this.chemin(this.surbrillance)}" fill="rgba(40,140,255,.12)" fill-rule="evenodd" stroke="#1e88ff" stroke-width="${4 * k}" stroke-linejoin="round"/>`;
+    if (this.surbrillance) s += `<path d="${this.chemin(this.surbrillance)}" fill="${G.contoursFermes(this.surbrillance).length ? 'rgba(30,136,255,.5)' : 'none'}" fill-rule="evenodd" stroke="#1e88ff" stroke-width="${4 * k}" stroke-linejoin="round"/>`;
     // poignées
     for (const [, p] of this.poignees()) s += `<rect x="${p[0] - 4 * k}" y="${-p[1] - 4 * k}" width="${8 * k}" height="${8 * k}" fill="#fff" stroke="#d2691e" stroke-width="${1.5 * k}"/>`;
     // cotes de la sélection

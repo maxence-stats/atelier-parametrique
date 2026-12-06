@@ -537,6 +537,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -1517,7 +1519,19 @@ function libelleSurface(c) {
   if (c.type) return `Forme entière ${c.entite} (${NOMS_FORMES[c.type] || c.type}) · ${dim}`;
   return `${c.zone.contours.length > 1 ? 'Surface avec trou(s)' : 'Surface entre les traits'} · ${dim}`;
 }
-return { TAU, longueurPolyligne, aire, dedans, normAngle, balayage, pointArc, arcTroisPoints, extremitesArc, echantillonner, contoursFermes, LARGEUR_LETTRE, cadreTexte, boite, pointsCles, segments, intersectionSegments, projeteSurSegment, piedPerpendiculaire, pointsTangents, transformer, translation, rotation, echelle, miroir, conge, chanfrein, sommetsDe, arrondirSommet, chanfreinSommet, decalerOuvert, epaissir, joindre, eclater, contoursPourExtrusion, zonesFermees, zoneAuPoint, calqueVoisin, candidatsSurface, libelleSurface };
+
+// Plans d'esquisse (repère meuble, mm) : sol (horizontal, decal = hauteur), face (vertical XY, decal = profondeur z),
+// cote (vertical YZ, decal = x ; u = -z, v = y, comme vu de droite). sens = côté de la matière vers lequel la face regarde (±1).
+function plan3d(pl = {}) {
+  const t = pl.type || 'sol', d = pl.decal || 0;
+  if (t === 'face') return { axe: 2, en3d: ([u, v], o = 0) => [u, v, d + o], de3d: ([x, y]) => [x, y], delta: ([dx, dy, dz]) => [dx, dy, dz] };
+  if (t === 'cote') return { axe: 0, en3d: ([u, v], o = 0) => [d + o, v, -u], de3d: ([, y, z]) => [-z, y], delta: ([dx, dy, dz]) => [-dz, dy, dx] };
+  return { axe: 1, en3d: ([u, v], o = 0) => [u, d + o, -v], de3d: ([x, , z]) => [x, -z], delta: ([dx, dy, dz]) => [dx, -dz, dy] };
+}
+const clePlan = (pl) => `${pl?.type || 'sol'}:${pl?.decal || 0}`;
+// décalage d'affichage des traits au-dessus de leur plan (évite qu'ils se noient dans la face d'une pièce)
+const decalAffichage = (pl) => ((pl?.type || 'sol') === 'sol' ? 1.5 : pl?.piece ? 0.6 : 0) * (pl?.sens || 1);
+return { TAU, longueurPolyligne, aire, dedans, normAngle, balayage, pointArc, arcTroisPoints, extremitesArc, echantillonner, contoursFermes, LARGEUR_LETTRE, cadreTexte, boite, pointsCles, segments, intersectionSegments, projeteSurSegment, piedPerpendiculaire, pointsTangents, transformer, translation, rotation, echelle, miroir, conge, chanfrein, sommetsDe, arrondirSommet, chanfreinSommet, decalerOuvert, epaissir, joindre, eclater, contoursPourExtrusion, zonesFermees, zoneAuPoint, calqueVoisin, candidatsSurface, libelleSurface, plan3d, clePlan, decalAffichage };
 })();
 
 const __m_cad_menu = (() => {
@@ -5044,7 +5058,7 @@ class Visionneuse {
       const on = sel.includes(e.id), coul = o.couleur?.(e) || '#2f6fb3';
       // plan de l'esquisse : au sol (vue de dessus, à une hauteur) ou de face (vertical, à une profondeur)
       const pl = e.plan || { type: 'sol', decal: 0 };
-      const en3d = ([x, y]) => (pl.type === 'face' ? new THREE.Vector3(x, y, pl.decal || 0) : new THREE.Vector3(x, (pl.decal || 0) + 1.5, -y));
+      const P3 = G2.plan3d(pl), dA = G2.decalAffichage(pl), en3d = (q) => new THREE.Vector3(...P3.en3d(q, dA));
       if (e.type === 'texte') {
         const coins = G2.cadreTexte(e).map(en3d);
         const m = texteMesh(coins, e.texte, on ? '#d2691e' : coul);
@@ -5058,7 +5072,7 @@ class Visionneuse {
       for (const { pts, ferme } of G2.echantillonner(e)) {
         const v = (ferme ? [...pts, pts[0]] : pts).map(en3d);
         const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(v), on ? MAT_ESQ_SEL : matEsq(coul));
-        l.userData = { esquisse: e.id, ferme, verrou: !!o.verrou?.(e), dy: pl.type === 'face' ? 0 : 1.5 };
+        l.userData = { esquisse: e.id, ferme, verrou: !!o.verrou?.(e), dy: P3.axe === 1 ? dA : 0 };
         this.esquisse.add(l);
       }
     }
@@ -5235,11 +5249,12 @@ class Visionneuse {
     this.raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), vue.camera);
     this.meuble.updateMatrixWorld(true);
     const ray = this.raycaster.ray.clone().applyMatrix4(this.meuble.matrixWorld.clone().invert());
-    const face = pl.type === 'face', plan = face ? new THREE.Plane(new THREE.Vector3(0, 0, 1), -(pl.decal || 0)) : new THREE.Plane(new THREE.Vector3(0, 1, 0), -((pl.decal || 0) + 1.5));
+    const P3 = G2.plan3d(pl), nrm = [0, 0, 0]; nrm[P3.axe] = 1;
+    const plan = new THREE.Plane(new THREE.Vector3(...nrm), -((pl.decal || 0) + G2.decalAffichage(pl)));
     const n = plan.normal.dot(ray.direction);
     if (Math.abs(n) < 1e-4) return null; // plan vu par la tranche
     const q = ray.intersectPlane(plan, new THREE.Vector3());
-    return q ? (face ? [q.x, q.y] : [q.x, -q.z]) : null;
+    return q ? P3.de3d(q.toArray()) : null;
   }
   zoneSous(e, vue) {
     let mieux = null;
@@ -5254,7 +5269,10 @@ class Visionneuse {
   surbrillanceEsquisse(id) {
     for (const o of this.surbEsq || []) { o.parent?.remove(o); }
     this.surbEsq = [];
+    if (!this.outilZone) this.apercuZone(null);
     if (!id || !this.esquisse) return;
+    const ent = this.entiteEsquisse?.(id), cs = ent ? G2.contoursFermes(ent) : [];
+    if (cs.length) this.apercuZone({ plan: ent.plan || { type: 'sol', decal: 0 }, zone: { contours: cs } }, 'choix');
     this.matSurb ||= new THREE.LineBasicMaterial({ color: 0x1e88ff, depthTest: false, transparent: true });
     for (const l of [...this.esquisse.children]) {
       if (l.userData.esquisse !== id || !l.geometry || l.userData.texteMesh) continue;
@@ -5278,19 +5296,21 @@ class Visionneuse {
   async choisirZone(e, vue) {
     const cs = this.zonesSous(e, vue);
     if (cs.length < 2) return cs[0] || this.zoneSous(e, vue);
-    const i = await menuChoix(e.clientX, e.clientY, cs.map(G2.libelleSurface), (k) => this.apercuZone(k === null ? null : cs[k]));
+    const i = await menuChoix(e.clientX, e.clientY, cs.map(G2.libelleSurface), (k) => this.apercuZone(k === null ? null : cs[k], 'choix'));
     return i === null ? null : cs[i];
   }
-  apercuZone(z) {
+  apercuZone(z, couleur) {
     if (this.zoneMesh) { this.zoneMesh.parent?.remove(this.zoneMesh); this.zoneMesh.geometry.dispose(); this.zoneMesh = null; }
     if (!z) return;
     const [ext, ...trous] = z.zone.contours, forme = new THREE.Shape(ext.map(([x, y]) => new THREE.Vector2(x, y)));
     forme.holes = trous.map((h) => new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))));
     const geo = new THREE.ShapeGeometry(forme), pos = geo.attributes.position, pl = z.plan;
-    for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), y = pos.getY(i); if (pl.type === 'face') pos.setXYZ(i, x, y, (pl.decal || 0) + 0.5); else pos.setXYZ(i, x, (pl.decal || 0) + 2, -y); }
+    const P3 = G2.plan3d(pl), dA = G2.decalAffichage(pl) + 0.5 * (pl.sens || 1);
+    for (let i = 0; i < pos.count; i++) pos.setXYZ(i, ...P3.en3d([pos.getX(i), pos.getY(i)], dA));
     geo.computeBoundingSphere();
     this.zoneMat ||= new THREE.MeshBasicMaterial({ color: 0xe67e22, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthTest: false });
-    this.zoneMesh = new THREE.Mesh(geo, this.zoneMat);
+    this.zoneMatChoix ||= new THREE.MeshBasicMaterial({ color: 0x1e88ff, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthTest: false });
+    this.zoneMesh = new THREE.Mesh(geo, couleur ? this.zoneMatChoix : this.zoneMat);
     this.zoneMesh.renderOrder = 20;
     this.meuble.add(this.zoneMesh);
   }
@@ -5555,7 +5575,7 @@ class Visionneuse {
     for (const [cle, m] of Object.entries(this.mesh || {})) {
       const on = sel.pieceId && cle === sel.moduleId + '/' + sel.pieceId;
       const mat = m.material;
-      if (mat === MAT_INVISIBLE) { m.children.forEach((c) => (c.material = on ? MAT_ARETE_SEL : m.userData.coulArete ? matLigne(m.userData.coulArete) : MAT_ARETE)); continue; }
+      if (mat === MAT_INVISIBLE) { m.children.forEach((c) => !c.userData.surligne && (c.material = on ? MAT_ARETE_SEL : m.userData.coulArete ? matLigne(m.userData.coulArete) : MAT_ARETE)); continue; }
       if (mat.userData.partage) {
         // matériau partagé (mode ombré) : on donne à la pièce sélectionnée sa propre copie teintée
         if (on) { m.material = mat.clone(); m.material.userData = { copie: true }; m.material.color.set(0xe8894a); }
@@ -5589,23 +5609,28 @@ class Visionneuse {
     }
   }
 
+  // Sélection : seulement les contours (arêtes) des pièces des meubles choisis, en trait orange épais, comme Rhino. Pas de boîte englobante.
   majCadre() {
     const g = this.sel.moduleId && this.groupes?.[this.sel.moduleId];
-    this.cadreSel.visible = !!g && !this.hd;
-    if (g) {
-      this.scene.updateMatrixWorld(true);
-      this.cadreSel.box.setFromObject(g).expandByScalar(0.004);
-    }
-    // sélection multiple : un cadre par meuble
-    for (const c of [...this.cadresMulti.children]) { this.cadresMulti.remove(c); c.geometry.dispose(); }
-    this.cadresMulti.visible = this.cadreSel.visible;
-    for (const id of this.sel.multi || []) {
-      const o = this.groupes?.[id];
-      if (!o || id === this.sel.moduleId) continue;
-      this.cadresMulti.add(new THREE.Box3Helper(new THREE.Box3().setFromObject(o).expandByScalar(0.004), 0xb5652d));
-      this.cadresMulti.children.at(-1).material = this.cadreSel.material;
+    if (g) { this.scene.updateMatrixWorld(true); this.cadreSel.box.setFromObject(g).expandByScalar(0.004); }
+    this.cadreSel.visible = false; this.cadresMulti.visible = false;
+    for (const o of this.surlignes || []) { o.parent?.remove(o); o.geometry.dispose(); }
+    this.surlignes = [];
+    if (this.hd) return;
+    const ids = new Set([this.sel.moduleId, ...(this.sel.multi || [])].filter(Boolean));
+    if (!ids.size) return;
+    this.matSurligne ||= new LineMaterial({ color: 0xe8894a, linewidth: 2.5, transparent: true, depthTest: true });
+    this.matSurligne.resolution.set(this.conteneur.clientWidth, this.conteneur.clientHeight);
+    for (const m of Object.values(this.mesh || {})) {
+      if (!ids.has(m.userData.moduleId)) continue;
+      const a = m.children.find((c) => c.userData.arete);
+      if (!a) continue;
+      const l = new LineSegments2(new LineSegmentsGeometry().setPositions(a.geometry.attributes.position.array), this.matSurligne);
+      l.userData.surligne = true; l.renderOrder = 6;
+      m.add(l); this.surlignes.push(l);
     }
   }
+
 
   // ---------- Ambiances de rendu : pièce (sol, murs, plinthe), lumières, fond
   setAmbiance(nom, boite) {
@@ -5767,7 +5792,7 @@ class Visionneuse {
 
   capture(largeur = 1400, hauteur = 900) {
     // Image propre (sans cotes, sans sélection) pour les plans.
-    const multi = this.cadresMulti.visible; this.cadresMulti.visible = false;
+    const multi = this.cadresMulti.visible; this.cadresMulti.visible = false; (this.surlignes || []).forEach((l) => (l.visible = false));
     const etat = { c: this.cotes.visible, s: this.cadreSel.visible, g: this.gizmo.getHelper().visible };
     this.cotes.visible = false; this.cadreSel.visible = false; this.gizmo.getHelper().visible = false;
     const taille = new THREE.Vector2();
@@ -5783,7 +5808,7 @@ class Visionneuse {
     this.camera.aspect = aspect; this.camera.updateProjectionMatrix();
     if (this.composer) this.composer.setSize(taille.x, taille.y);
     this.redimensionner();
-    this.cadresMulti.visible = multi;
+    this.cadresMulti.visible = multi; (this.surlignes || []).forEach((l) => (l.visible = true));
     this.cotes.visible = etat.c; this.cadreSel.visible = etat.s; this.gizmo.getHelper().visible = etat.g;
     return url;
   }
@@ -6770,10 +6795,9 @@ class EditeurCAD {
       const i0 = cs.findIndex((x) => m && x.z === m.z); if (i0 > 0) cs.unshift(...cs.splice(i0, 1));
       if (cs.length < 2) return cs[0] || m;
       const avant = this.apercu, [sx, sy] = this.versEcran(p);
-      this.apercu = () => [...pris.map((x) => region(x.z)), survol !== null ? region(cs[survol].z) : null];
-      let survol = null;
-      const i = await menuChoix(sx, sy, cs.map((x) => G.libelleSurface(x.c)), (k) => { survol = k; this.dessiner(); });
-      this.apercu = avant;
+      this.apercu = () => pris.map((x) => region(x.z));
+      const i = await menuChoix(sx, sy, cs.map((x) => G.libelleSurface(x.c)), (k) => { this.surbrillance = k === null ? null : region(cs[k].z); this.dessiner(); });
+      this.surbrillance = null; this.apercu = avant;
       return i === null ? undefined : cs[i];
     };
     const pris = [];
@@ -6794,7 +6818,21 @@ class EditeurCAD {
     if (!pris.length) return [];
     this.memoriser();
     const r2 = (c) => c.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
-    const ents = pris.map(({ g, z, entite }) => entite ? this.entite(entite) : this.ajouter({ type: 'region', contours: z.contours.map(r2), meta: { profil: true }, calque: G.calqueVoisin(g.ents, z.contours[0][0]), ...(g.plan && (g.plan.type === 'face' || g.plan.decal) ? { plan: { ...g.plan } } : {}) }));
+    let ents = pris.map(({ g, z, entite }) => entite ? this.entite(entite) : this.ajouter({ type: 'region', contours: z.contours.map(r2), meta: { profil: true }, calque: G.calqueVoisin(g.ents, z.contours[0][0]), ...(g.plan && (g.plan.type === 'face' || g.plan.decal) ? { plan: { ...g.plan } } : {}) }));
+    // plusieurs surfaces du même plan : fusionnées en une seule (union), pour une seule extrusion
+    const memePlan = ents.every((e) => G.clePlan(e.plan) === G.clePlan(ents[0].plan));
+    if (ents.length > 1 && memePlan) {
+      const C = await chargerClipper().catch(() => null);
+      if (C) {
+        const K = 1000, vers = (l) => l.map((c) => c.map(([x, y]) => ({ X: Math.round(x * K), Y: Math.round(y * K) })));
+        let res = vers(G.contoursPourExtrusion([ents[0]]));
+        for (const e of ents.slice(1)) { const c = new C.Clipper(), sol = new C.Paths(); c.AddPaths(res, C.PolyType.ptSubject, true); c.AddPaths(vers(G.contoursPourExtrusion([e])), C.PolyType.ptClip, true); c.Execute(C.ClipType.ctUnion, sol, C.PolyFillType.pftEvenOdd, C.PolyFillType.pftEvenOdd); res = sol; }
+        const contours = C.Clipper.CleanPolygons(res, 0.01 * K).filter((q) => q.length > 2).map((q) => q.map((w) => [Math.round(w.X / K * 100) / 100, Math.round(w.Y / K * 100) / 100]));
+        const temp = new Set(ents.filter((e) => e.meta?.profil).map((e) => e.id));
+        this.etat.entites = this.etat.entites.filter((e) => !temp.has(e.id));
+        ents = [this.ajouter({ type: 'region', contours, meta: { profil: true }, calque: ents[0].calque, ...(ents[0].plan ? { plan: { ...ents[0].plan } } : {}) })];
+      }
+    }
     this.sel = ents.map((e) => e.id);
     this.libelle = `Surface${ents.length > 1 ? 's' : ''} fermée${ents.length > 1 ? 's' : ''}`;
     this.valider();
@@ -7185,7 +7223,7 @@ class EditeurCAD {
       for (const e of ap) if (e) s += `<path d="${this.chemin(e)}" fill="${this.apercuPlein ? 'rgba(232,140,60,.45)' : 'none'}" fill-rule="evenodd" stroke="#b5652d" stroke-width="${1.5 * k}" stroke-dasharray="${6 * k} ${4 * k}"/>`;
     }
     // objet survolé dans le menu « Lequel ? »
-    if (this.surbrillance) s += `<path d="${this.chemin(this.surbrillance)}" fill="rgba(40,140,255,.12)" fill-rule="evenodd" stroke="#1e88ff" stroke-width="${4 * k}" stroke-linejoin="round"/>`;
+    if (this.surbrillance) s += `<path d="${this.chemin(this.surbrillance)}" fill="${G.contoursFermes(this.surbrillance).length ? 'rgba(30,136,255,.5)' : 'none'}" fill-rule="evenodd" stroke="#1e88ff" stroke-width="${4 * k}" stroke-linejoin="round"/>`;
     // poignées
     for (const [, p] of this.poignees()) s += `<rect x="${p[0] - 4 * k}" y="${-p[1] - 4 * k}" width="${8 * k}" height="${8 * k}" fill="#fff" stroke="#d2691e" stroke-width="${1.5 * k}"/>`;
     // cotes de la sélection
@@ -7262,7 +7300,7 @@ const { etapesPose, etapesAssemblage } = __m_model_montage;
 const { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } = __m_render_modeles3d;
 const { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES, SENS_ALIGN, Calques, COULEURS_CALQUES } = __m_cad_editeur;
 const { chargerClipper } = __m_model_dessin;
-const { echantillonner: echantillonnerCAD, joindre: joindreCAD, sommetsDe: sommetsDeCAD, arrondirSommet: arrondirSommetCAD, chanfreinSommet: chanfreinSommetCAD, contoursFermes: contoursFermesCAD, zonesFermees: zonesFermeesCAD, calqueVoisin: calqueVoisinCAD, aire: aireCAD, contoursPourExtrusion: contoursPourExtrusionCAD, arcTroisPoints: arcTroisPointsCAD, epaissir: epaissirCAD, boite: boiteCAD, transformer: transformerCAD, normAngle: normAngleCAD, balayage: balayageCAD } = __m_cad_geometrie;
+const { echantillonner: echantillonnerCAD, joindre: joindreCAD, sommetsDe: sommetsDeCAD, arrondirSommet: arrondirSommetCAD, chanfreinSommet: chanfreinSommetCAD, contoursFermes: contoursFermesCAD, zonesFermees: zonesFermeesCAD, calqueVoisin: calqueVoisinCAD, aire: aireCAD, contoursPourExtrusion: contoursPourExtrusionCAD, arcTroisPoints: arcTroisPointsCAD, epaissir: epaissirCAD, boite: boiteCAD, transformer: transformerCAD, normAngle: normAngleCAD, balayage: balayageCAD, plan3d: plan3dCAD, clePlan: clePlanCAD } = __m_cad_geometrie;
 const { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, plan2dPiece, versContour, typesPourCourbe, boiteModule, aimanter, genererModule } = __m_model_projet;
 const { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } = __m_model_debit;
 const { exporterExcel } = __m_export_excel;
@@ -7633,8 +7671,30 @@ function entiteDeZone({ plan, zone }) {
   return r.id;
 }
 function activerZones(suite) {
-  vue.outilZone = { groupes: groupesZones(), clic: (z) => suite(entiteDeZone(z)) };
+  vue.outilZone = { groupes: groupesZones(), clic: (z, e) => suite(entiteDeZone(z), e) };
 }
+// Plusieurs surfaces (ou esquisses fermées) du même plan → une seule surface (union), cachée comme un profil
+async function unirEnSurface(ents) {
+  if (ents.length === 1) return ents[0];
+  await chargerClipper().catch(() => {});
+  const C = window.ClipperLib;
+  if (!C) { aide('Fusion des surfaces : bibliothèque de géométrie non chargée (connexion Internet ?).'); return null; }
+  const K = 1000, vers = (l) => l.map((c) => c.map(([x, y]) => ({ X: Math.round(x * K), Y: Math.round(y * K) })));
+  let res = vers(contoursPourExtrusionCAD([ents[0]]));
+  for (const e of ents.slice(1)) {
+    const c = new C.Clipper(), sol = new C.Paths();
+    c.AddPaths(res, C.PolyType.ptSubject, true); c.AddPaths(vers(contoursPourExtrusionCAD([e])), C.PolyType.ptClip, true);
+    c.Execute(C.ClipType.ctUnion, sol, C.PolyFillType.pftEvenOdd, C.PolyFillType.pftEvenOdd);
+    res = sol;
+  }
+  const contours = C.Clipper.CleanPolygons(res, 0.01 * K).filter((q) => q.length > 2).map((q) => q.map((w) => [Math.round(w.X / K * 100) / 100, Math.round(w.Y / K * 100) / 100]));
+  initCAD();
+  const pl = ents[0].plan;
+  const r = cad.ajouter({ type: 'region', contours, meta: { profil: true }, calque: ents[0].calque, ...(pl ? { plan: { ...pl } } : {}) });
+  cad.libelle = `Fusion de ${ents.length} surfaces`; cad.valider();
+  return r;
+}
+const esquissesFermeesChoisies = () => (cad?.sel || []).map((id) => projet.esquisse.entites.find((x) => x.id === id)).filter((e) => e && contoursFermesCAD(e).length);
 // surfaces choisies mais pas extrudées : retirées (une surface extrudée reste, cachée, comme forme de son panneau)
 function purgerProfils() {
   const E = projet.esquisse, utile = new Set(projet.modules.flatMap((m) => [m.source, ...(m.params?.trous || []), ...(m.params?.coupes || []).map((c) => c.id)]));
@@ -7667,7 +7727,35 @@ function versDessin(m, pt) {
 const OUTILS3D = {
   extruder: {
     nom: 'Extruder', icone: () => ICONES.extruder, aide: 'Esquisse fermée → panneau 3D',
-    debut() { panneauOutil3d('Extruder', '1. <b>Clique une surface fermée</b> (elle s’allume en orange au survol, même entre des lignes qui se croisent) ou une esquisse fermée, dans n’importe quelle vue.'); activerZones((id) => this.esquisse(id)); },
+    // déjà sélectionné (une esquisse fermée, ou plusieurs → fusionnées) : on passe directement aux réglages
+    debut() {
+      const pre = esquissesFermeesChoisies();
+      if (pre.length) return void unirEnSurface(pre).then((r) => r && this.esquisse(r.id));
+      this.pris = [];
+      this.etape1();
+      activerZones((id, e) => this.zone(id, e));
+    },
+    etape1() {
+      const n = this.pris.length;
+      const p = panneauOutil3d('Extruder', `1. <b>Clique une surface fermée</b> (orange au survol) ou une esquisse fermée. <b>Maj+clic</b> pour en prendre plusieurs : elles sont fusionnées en une seule surface.${n ? `<br><b>${n} surface${n > 1 ? 's' : ''} choisie${n > 1 ? 's' : ''}</b> · Entrée ou le bouton pour extruder` : ''}`,
+        n ? `<div class="ligne-btn"><button class="btn btn-plein" id="o3-unir">Extruder ${n > 1 ? `ces ${n} surfaces (fusionnées)` : 'cette surface'}</button></div>` : '');
+      p.querySelector('#o3-unir')?.addEventListener('click', () => this.entree());
+    },
+    zone(id, e) {
+      if (!e?.shiftKey && !this.pris.length) return this.esquisse(id);
+      const i = this.pris.indexOf(id);
+      if (i >= 0) this.pris.splice(i, 1); else this.pris.push(id);
+      if (cad) cad.sel = [...this.pris];
+      majEsquisse3D(this.pris);
+      if (!e?.shiftKey) return this.entree();
+      this.etape1();
+    },
+    entree() {
+      if (!this.pris?.length) return;
+      const ents = this.pris.map((id) => projet.esquisse.entites.find((x) => x.id === id)).filter(Boolean);
+      this.pris = [];
+      unirEnSurface(ents).then((r) => r && this.esquisse(r.id));
+    },
     esquisse(id) {
       vue.outilZone = null; vue.apercuZone(null);
       let e = projet.esquisse.entites.find((x) => x.id === id);
@@ -8708,9 +8796,10 @@ function projeterAuSol() {
   let n = 0;
   for (const id of ids) {
     const e = E.find((x) => x.id === id), pl = e.plan || { type: 'sol', decal: 0 };
-    if (pl.type !== 'face' && !(pl.decal || 0)) continue;
-    if (pl.type === 'face') {
-      const z = pl.decal || 0, t = transformerCAD(e, ([x]) => [x, -z]);
+    if ((pl.type || 'sol') === 'sol' && !(pl.decal || 0)) continue;
+    if (pl.type === 'face' || pl.type === 'cote') {
+      // chaque point du plan vertical tombe au sol à sa place (x, z) : un trait vertical devient un point
+      const P = plan3dCAD(pl), t = transformerCAD(e, (q) => { const [x, , z] = P.en3d(q); return [x, -z]; });
       Object.keys(e).forEach((k) => delete e[k]); Object.assign(e, t, { id, calque: t.calque ?? e.calque });
     }
     e.plan = { type: 'sol', decal: 0 };
@@ -8733,10 +8822,10 @@ function copierObjets3D(mods, ents, d) {
     return m.id;
   });
   const ne = ents.map((o) => {
-    const pl = o.plan || { type: 'sol', decal: 0 }, face = pl.type === 'face';
-    const t = transformerCAD(o, ([x, y]) => [x + d[0], y + (face ? d[1] : -d[2])], { conserveRect: true });
+    const pl = o.plan || { type: 'sol', decal: 0 }, [du, dv, dd] = plan3dCAD(pl).delta(d);
+    const t = transformerCAD(o, ([x, y]) => [x + du, y + dv], { conserveRect: true });
     delete t.id;
-    return cad.ajouter({ ...t, calque: o.calque, plan: { ...pl, decal: (pl.decal || 0) + (face ? d[2] : d[1]) } }).id;
+    return cad.ajouter({ ...t, calque: o.calque, plan: { ...pl, decal: (pl.decal || 0) + dd } }).id;
   });
   if (ne.length) { cad.libelle = 'Copier'; cad.valider(); }
   return { nm, ne };
@@ -8793,9 +8882,9 @@ vue.onGlisserEsquisse = (ids, d, fin, avecMeubles = false) => {
   const [dx, dy, dz] = d.map((v) => Math.round(v));
   for (const o of glisseOrig) {
     const e = E.find((x) => x.id === o.id); if (!e) continue;
-    const pl = o.plan || { type: 'sol', decal: 0 }, face = pl.type === 'face';
-    const t = transformerCAD(o, ([x, y]) => [x + dx, y + (face ? dy : -dz)], { conserveRect: true });
-    Object.keys(e).forEach((k) => delete e[k]); Object.assign(e, t, { plan: { ...pl, decal: (pl.decal || 0) + (face ? dz : dy) } });
+    const pl = o.plan || { type: 'sol', decal: 0 }, [du, dv, dd] = plan3dCAD(pl).delta([dx, dy, dz]);
+    const t = transformerCAD(o, ([x, y]) => [x + du, y + dv], { conserveRect: true });
+    Object.keys(e).forEach((k) => delete e[k]); Object.assign(e, t, { plan: { ...pl, decal: (pl.decal || 0) + dd } });
   }
   majEsquisse3D(ids);
   const txt = `Esquisse ${ids.join(', ')} : ${(glisseOrig[0]?.plan?.type || 'sol') === 'face' ? `X ${dx} · haut. ${dy} · prof. ${dz}` : `X ${dx} · Z ${dz} · hauteur ${dy}`} mm`;
@@ -8804,13 +8893,14 @@ vue.onGlisserEsquisse = (ids, d, fin, avecMeubles = false) => {
   if (avecMeubles) { glisseOrig = null; cad.libelle = 'Déplacer'; cad.valider(); return; }
   // les panneaux extrudés de ces esquisses suivent (montée / descente du plan)
   for (const o of glisseOrig) for (const m of projet.modules.filter((x) => x.source === o.id)) {
-    if (m.params.orientation === 'face') m.position[2] += dz; else m.position[1] += dy;
+    if (m.params.orientation === 'face') m.position[2] += dz; else if (m.params.orientation === 'cote') m.position[0] += dx; else m.position[1] += dy;
   }
   glisseOrig = null;
   cad.libelle = 'Déplacer l’esquisse (3D)'; cad.valider();
   recalculer(true);
   $('#aide').textContent = txt + ' · Ctrl+Z pour revenir';
 };
+vue.entiteEsquisse = (id) => projet.esquisse.entites.find((x) => x.id === id);
 vue.nomEsquisse = (id) => {
   const e = projet.esquisse.entites.find((x) => x.id === id); if (!e) return id;
   const b = boiteCAD(e), r = (v) => Math.round(v * 10) / 10;

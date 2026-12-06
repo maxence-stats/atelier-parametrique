@@ -8,7 +8,7 @@ import { etapesPose, etapesAssemblage } from './model/montage.js';
 import { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } from './render/modeles3d.js';
 import { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES, SENS_ALIGN, Calques, COULEURS_CALQUES } from './cad/editeur.js';
 import { chargerClipper } from './model/dessin.js';
-import { echantillonner as echantillonnerCAD, joindre as joindreCAD, sommetsDe as sommetsDeCAD, arrondirSommet as arrondirSommetCAD, chanfreinSommet as chanfreinSommetCAD, contoursFermes as contoursFermesCAD, zonesFermees as zonesFermeesCAD, calqueVoisin as calqueVoisinCAD, aire as aireCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD, boite as boiteCAD, transformer as transformerCAD, normAngle as normAngleCAD, balayage as balayageCAD } from './cad/geometrie.js';
+import { echantillonner as echantillonnerCAD, joindre as joindreCAD, sommetsDe as sommetsDeCAD, arrondirSommet as arrondirSommetCAD, chanfreinSommet as chanfreinSommetCAD, contoursFermes as contoursFermesCAD, zonesFermees as zonesFermeesCAD, calqueVoisin as calqueVoisinCAD, aire as aireCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD, boite as boiteCAD, transformer as transformerCAD, normAngle as normAngleCAD, balayage as balayageCAD, plan3d as plan3dCAD, clePlan as clePlanCAD } from './cad/geometrie.js';
 import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, plan2dPiece, versContour, typesPourCourbe, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
 import { exporterExcel } from './export/excel.js';
@@ -379,8 +379,30 @@ function entiteDeZone({ plan, zone }) {
   return r.id;
 }
 function activerZones(suite) {
-  vue.outilZone = { groupes: groupesZones(), clic: (z) => suite(entiteDeZone(z)) };
+  vue.outilZone = { groupes: groupesZones(), clic: (z, e) => suite(entiteDeZone(z), e) };
 }
+// Plusieurs surfaces (ou esquisses fermées) du même plan → une seule surface (union), cachée comme un profil
+async function unirEnSurface(ents) {
+  if (ents.length === 1) return ents[0];
+  await chargerClipper().catch(() => {});
+  const C = window.ClipperLib;
+  if (!C) { aide('Fusion des surfaces : bibliothèque de géométrie non chargée (connexion Internet ?).'); return null; }
+  const K = 1000, vers = (l) => l.map((c) => c.map(([x, y]) => ({ X: Math.round(x * K), Y: Math.round(y * K) })));
+  let res = vers(contoursPourExtrusionCAD([ents[0]]));
+  for (const e of ents.slice(1)) {
+    const c = new C.Clipper(), sol = new C.Paths();
+    c.AddPaths(res, C.PolyType.ptSubject, true); c.AddPaths(vers(contoursPourExtrusionCAD([e])), C.PolyType.ptClip, true);
+    c.Execute(C.ClipType.ctUnion, sol, C.PolyFillType.pftEvenOdd, C.PolyFillType.pftEvenOdd);
+    res = sol;
+  }
+  const contours = C.Clipper.CleanPolygons(res, 0.01 * K).filter((q) => q.length > 2).map((q) => q.map((w) => [Math.round(w.X / K * 100) / 100, Math.round(w.Y / K * 100) / 100]));
+  initCAD();
+  const pl = ents[0].plan;
+  const r = cad.ajouter({ type: 'region', contours, meta: { profil: true }, calque: ents[0].calque, ...(pl ? { plan: { ...pl } } : {}) });
+  cad.libelle = `Fusion de ${ents.length} surfaces`; cad.valider();
+  return r;
+}
+const esquissesFermeesChoisies = () => (cad?.sel || []).map((id) => projet.esquisse.entites.find((x) => x.id === id)).filter((e) => e && contoursFermesCAD(e).length);
 // surfaces choisies mais pas extrudées : retirées (une surface extrudée reste, cachée, comme forme de son panneau)
 function purgerProfils() {
   const E = projet.esquisse, utile = new Set(projet.modules.flatMap((m) => [m.source, ...(m.params?.trous || []), ...(m.params?.coupes || []).map((c) => c.id)]));
@@ -413,7 +435,35 @@ function versDessin(m, pt) {
 const OUTILS3D = {
   extruder: {
     nom: 'Extruder', icone: () => ICONES.extruder, aide: 'Esquisse fermée → panneau 3D',
-    debut() { panneauOutil3d('Extruder', '1. <b>Clique une surface fermée</b> (elle s’allume en orange au survol, même entre des lignes qui se croisent) ou une esquisse fermée, dans n’importe quelle vue.'); activerZones((id) => this.esquisse(id)); },
+    // déjà sélectionné (une esquisse fermée, ou plusieurs → fusionnées) : on passe directement aux réglages
+    debut() {
+      const pre = esquissesFermeesChoisies();
+      if (pre.length) return void unirEnSurface(pre).then((r) => r && this.esquisse(r.id));
+      this.pris = [];
+      this.etape1();
+      activerZones((id, e) => this.zone(id, e));
+    },
+    etape1() {
+      const n = this.pris.length;
+      const p = panneauOutil3d('Extruder', `1. <b>Clique une surface fermée</b> (orange au survol) ou une esquisse fermée. <b>Maj+clic</b> pour en prendre plusieurs : elles sont fusionnées en une seule surface.${n ? `<br><b>${n} surface${n > 1 ? 's' : ''} choisie${n > 1 ? 's' : ''}</b> · Entrée ou le bouton pour extruder` : ''}`,
+        n ? `<div class="ligne-btn"><button class="btn btn-plein" id="o3-unir">Extruder ${n > 1 ? `ces ${n} surfaces (fusionnées)` : 'cette surface'}</button></div>` : '');
+      p.querySelector('#o3-unir')?.addEventListener('click', () => this.entree());
+    },
+    zone(id, e) {
+      if (!e?.shiftKey && !this.pris.length) return this.esquisse(id);
+      const i = this.pris.indexOf(id);
+      if (i >= 0) this.pris.splice(i, 1); else this.pris.push(id);
+      if (cad) cad.sel = [...this.pris];
+      majEsquisse3D(this.pris);
+      if (!e?.shiftKey) return this.entree();
+      this.etape1();
+    },
+    entree() {
+      if (!this.pris?.length) return;
+      const ents = this.pris.map((id) => projet.esquisse.entites.find((x) => x.id === id)).filter(Boolean);
+      this.pris = [];
+      unirEnSurface(ents).then((r) => r && this.esquisse(r.id));
+    },
     esquisse(id) {
       vue.outilZone = null; vue.apercuZone(null);
       let e = projet.esquisse.entites.find((x) => x.id === id);
@@ -1454,9 +1504,10 @@ function projeterAuSol() {
   let n = 0;
   for (const id of ids) {
     const e = E.find((x) => x.id === id), pl = e.plan || { type: 'sol', decal: 0 };
-    if (pl.type !== 'face' && !(pl.decal || 0)) continue;
-    if (pl.type === 'face') {
-      const z = pl.decal || 0, t = transformerCAD(e, ([x]) => [x, -z]);
+    if ((pl.type || 'sol') === 'sol' && !(pl.decal || 0)) continue;
+    if (pl.type === 'face' || pl.type === 'cote') {
+      // chaque point du plan vertical tombe au sol à sa place (x, z) : un trait vertical devient un point
+      const P = plan3dCAD(pl), t = transformerCAD(e, (q) => { const [x, , z] = P.en3d(q); return [x, -z]; });
       Object.keys(e).forEach((k) => delete e[k]); Object.assign(e, t, { id, calque: t.calque ?? e.calque });
     }
     e.plan = { type: 'sol', decal: 0 };
@@ -1479,10 +1530,10 @@ function copierObjets3D(mods, ents, d) {
     return m.id;
   });
   const ne = ents.map((o) => {
-    const pl = o.plan || { type: 'sol', decal: 0 }, face = pl.type === 'face';
-    const t = transformerCAD(o, ([x, y]) => [x + d[0], y + (face ? d[1] : -d[2])], { conserveRect: true });
+    const pl = o.plan || { type: 'sol', decal: 0 }, [du, dv, dd] = plan3dCAD(pl).delta(d);
+    const t = transformerCAD(o, ([x, y]) => [x + du, y + dv], { conserveRect: true });
     delete t.id;
-    return cad.ajouter({ ...t, calque: o.calque, plan: { ...pl, decal: (pl.decal || 0) + (face ? d[2] : d[1]) } }).id;
+    return cad.ajouter({ ...t, calque: o.calque, plan: { ...pl, decal: (pl.decal || 0) + dd } }).id;
   });
   if (ne.length) { cad.libelle = 'Copier'; cad.valider(); }
   return { nm, ne };
@@ -1539,9 +1590,9 @@ vue.onGlisserEsquisse = (ids, d, fin, avecMeubles = false) => {
   const [dx, dy, dz] = d.map((v) => Math.round(v));
   for (const o of glisseOrig) {
     const e = E.find((x) => x.id === o.id); if (!e) continue;
-    const pl = o.plan || { type: 'sol', decal: 0 }, face = pl.type === 'face';
-    const t = transformerCAD(o, ([x, y]) => [x + dx, y + (face ? dy : -dz)], { conserveRect: true });
-    Object.keys(e).forEach((k) => delete e[k]); Object.assign(e, t, { plan: { ...pl, decal: (pl.decal || 0) + (face ? dz : dy) } });
+    const pl = o.plan || { type: 'sol', decal: 0 }, [du, dv, dd] = plan3dCAD(pl).delta([dx, dy, dz]);
+    const t = transformerCAD(o, ([x, y]) => [x + du, y + dv], { conserveRect: true });
+    Object.keys(e).forEach((k) => delete e[k]); Object.assign(e, t, { plan: { ...pl, decal: (pl.decal || 0) + dd } });
   }
   majEsquisse3D(ids);
   const txt = `Esquisse ${ids.join(', ')} : ${(glisseOrig[0]?.plan?.type || 'sol') === 'face' ? `X ${dx} · haut. ${dy} · prof. ${dz}` : `X ${dx} · Z ${dz} · hauteur ${dy}`} mm`;
@@ -1550,13 +1601,14 @@ vue.onGlisserEsquisse = (ids, d, fin, avecMeubles = false) => {
   if (avecMeubles) { glisseOrig = null; cad.libelle = 'Déplacer'; cad.valider(); return; }
   // les panneaux extrudés de ces esquisses suivent (montée / descente du plan)
   for (const o of glisseOrig) for (const m of projet.modules.filter((x) => x.source === o.id)) {
-    if (m.params.orientation === 'face') m.position[2] += dz; else m.position[1] += dy;
+    if (m.params.orientation === 'face') m.position[2] += dz; else if (m.params.orientation === 'cote') m.position[0] += dx; else m.position[1] += dy;
   }
   glisseOrig = null;
   cad.libelle = 'Déplacer l’esquisse (3D)'; cad.valider();
   recalculer(true);
   $('#aide').textContent = txt + ' · Ctrl+Z pour revenir';
 };
+vue.entiteEsquisse = (id) => projet.esquisse.entites.find((x) => x.id === id);
 vue.nomEsquisse = (id) => {
   const e = projet.esquisse.entites.find((x) => x.id === id); if (!e) return id;
   const b = boiteCAD(e), r = (v) => Math.round(v * 10) / 10;
