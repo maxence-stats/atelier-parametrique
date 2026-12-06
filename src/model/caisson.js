@@ -98,7 +98,7 @@ export const SCHEMAS = {
     { cle: 'orientation', label: 'Orientation', type: 'choix', options: [['cote', 'Debout, de côté (joue)'], ['face', 'Debout, de face (fileur)'], ['plat', 'À plat (étagère)']] },
     { cle: 'largeur', label: 'Largeur (ou profondeur)', type: 'nombre', min: 20, max: 3000, pas: 1, unite: 'mm' },
     { cle: 'hauteur', label: 'Hauteur (ou longueur)', type: 'nombre', min: 20, max: 3000, pas: 1, unite: 'mm' },
-    { cle: 'ep', label: 'Épaisseur', type: 'nombre', min: 3, max: 80, pas: 1, unite: 'mm' },
+    { cle: 'ep', label: 'Épaisseur', type: 'nombre', min: 0.5, max: 200, pas: 0.5, unite: 'mm' },
     { cle: 'materiau', label: 'Matériau', type: 'materiau' },
     { cle: 'chants', label: 'Chants', type: 'choix', options: [['avant', 'Chant avant'], ['tous', '4 chants'], ['aucun', 'Aucun']] },
   ]}],
@@ -143,7 +143,7 @@ export function genererPanneau(p, nomMeuble) {
 TYPOLOGIES.libre = { nom: 'Panneau dessiné', cache: true, defauts: { nom: 'Panneau dessiné', ep: 21, materiau: 'agglo-blanc', orientation: 'face', chant: 'ABS1', contours: [[[0, 0], [600, 0], [600, 400], [0, 400]]], L: 600, H: 400 } };
 export const SCHEMA_LIBRE = [
   { groupe: 'Panneau dessiné', champs: [
-    { cle: 'ep', label: 'Épaisseur', type: 'nombre', min: 3, max: 80, pas: 1, unite: 'mm' },
+    { cle: 'ep', label: 'Épaisseur', type: 'nombre', min: 0.5, max: 200, pas: 0.5, unite: 'mm' },
     { cle: 'materiau', label: 'Matériau', type: 'materiau' },
     { cle: 'orientation', label: 'Orientation', type: 'choix', options: [['face', 'Debout, de face'], ['plat', 'À plat / extrudé en hauteur'], ['cote', 'Debout, de côté']] },
     { cle: 'chant', label: 'Chant périphérique', type: 'choix', options: [['', 'Aucun'], ['ABS1', 'ABS 1 mm'], ['ABS2', 'ABS 2 mm']] },

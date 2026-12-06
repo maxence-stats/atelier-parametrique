@@ -65,7 +65,11 @@ function etatMeubles() {
   const K = (projet.calquesMeubles ||= []);
   if (!K.length) K.push({ id: 'K0', nom: 'Calque 0', couleur: COULEURS_CALQUES[0], visible: true, verrou: false, parent: null });
   if (!K.some((k) => k.id === projet.calqueMeublesActif)) projet.calqueMeublesActif = K[0].id;
-  for (const m of projet.modules || []) if (!m.calque || !K.some((k) => k.id === m.calque)) m.calque = projet.calqueMeublesActif;
+  for (const m of projet.modules || []) if (!m.calque || !K.some((k) => k.id === m.calque)) {
+    m.calque = projet.calqueMeublesActif;
+    // un nouveau meuble ne doit pas disparaître parce que le calque actif est caché ou verrouillé
+    for (let k = K.find((x) => x.id === m.calque), n = 0; k && n < 20; k = K.find((x) => x.id === k.parent), n++) { k.visible = true; k.verrou = false; }
+  }
   return { calques: K, calqueActif: projet.calqueMeublesActif, entites: projet.modules };
 }
 function majCalquesMeubles() {
@@ -79,6 +83,8 @@ function majCalquesMeubles() {
   vue.couleurModule = projet.rendu3d === 'calque' ? (x) => Calques.couleur(E, x) : null;
 }
 preparerProjet();
+// nombre tapé à la française (virgule, espaces) ou à l'anglaise
+const nombreFr = (t) => parseFloat(String(t ?? '').replace(/\s/g, '').replace(',', '.'));
 const matsChoisissables = () => Object.entries(MATERIAUX).filter(([, v]) => !v.feuille);
 let sel = { moduleId: projet.modules[0]?.id || null, pieceId: null };
 let plat, lignes, quinc, boite, onglet = '3d';
@@ -483,11 +489,13 @@ function carteExtrusion(e) {
   d.innerHTML = `<div class="carte-titre"><b>Esquisse ${e.id}</b><span class="note">${{ ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'rond', arc: 'arc', courbe: 'courbe', chemin: 'courbe jointe', region: 'contour' }[e.type] || e.type}</span></div>
     <div class="champ"><label>Plan de l’esquisse</label><select id="xt-plan"><option value="sol">Au sol (vue de dessus)</option><option value="face" ${pl.type === 'face' ? 'selected' : ''}>De face (vertical)</option></select></div>
     <div class="champ"><label id="xt-dl">${pl.type === 'face' ? 'Profondeur du plan' : 'Hauteur du plan'}</label><div class="unite"><input type="number" id="xt-dec" value="${pl.decal || 0}"><span>mm</span></div></div>
-    ${ferme ? (deja ? `<div class="note">Déjà extrudée : ${deja.id} (${nomTypo(deja)}). Elle suit l’esquisse.</div><div class="ligne-btn"><button class="btn-mini" id="xt-voir">Sélectionner ${deja.id}</button></div>` : `
-    <div class="champ"><label>Épaisseur</label><div class="unite"><input type="number" id="xt-ep" value="${reglagesCAD.derniereExtrusion ?? 19}"><span>mm</span></div></div>
+    ${ferme ? (deja ? `<div class="note">Déjà extrudée : ${deja.id} (${nomTypo(deja)}), elle suit l’esquisse.</div>
+    <div class="champ"><label>Épaisseur de ${deja.id}</label><div class="unite"><input type="text" inputmode="decimal" id="xt-ep-deja" value="${String(deja.params.ep).replace('.', ',')}"><span>mm</span></div></div>
+    <div class="ligne-btn"><button class="btn-mini" id="xt-voir">Sélectionner ${deja.id}</button></div><div class="note" style="margin-top:6px">Ou une autre extrusion de la même esquisse :</div>` : '') + `
+    <div class="champ"><label>Épaisseur</label><div class="unite"><input type="text" inputmode="decimal" id="xt-ep" value="${String(reglagesCAD.derniereExtrusion ?? 19).replace('.', ',')}"><span>mm</span></div></div>
     <div class="champ"><label>Sens</label><div class="segment" id="xt-sens"><button data-v="1" class="actif">${pl.type === 'face' ? '▲ Vers l’avant' : '▲ Vers le haut'}</button><button data-v="-1">${pl.type === 'face' ? '▼ Vers l’arrière' : '▼ Vers le bas'}</button></div></div>
     <div class="champ"><label>Matériau</label><select id="xt-mat">${matsChoisissables().map(([k, v]) => `<option value="${k}">${v.nom}</option>`).join('')}</select></div>
-    <button class="btn btn-plein" id="xt-go">Extruder</button>`) : '<div class="note">Courbe ouverte : ferme-la dans le Dessin (ou « Épaissir ») pour l’extruder, ou choisis « En faire un meuble » dans le Dessin.</div>'}`;
+    <button class="btn btn-plein" id="xt-go">${deja ? 'Extruder encore' : 'Extruder'}</button>` : '<div class="note">Courbe ouverte : ferme-la dans le Dessin (ou « Épaissir ») pour l’extruder, ou choisis « En faire un meuble » dans le Dessin.</div>'}`;
   let sens = 1;
   const majPlan = () => { e.plan = { type: d.querySelector('#xt-plan').value, decal: parseFloat(d.querySelector('#xt-dec').value) || 0 }; sauver(); majEsquisse3D([e.id]); afficherInspecteur(); };
   d.querySelector('#xt-plan').onchange = majPlan;
@@ -495,8 +503,19 @@ function carteExtrusion(e) {
   d.querySelectorAll('#xt-sens button').forEach((b) => (b.onclick = () => { sens = +b.dataset.v; d.querySelectorAll('#xt-sens button').forEach((x) => x.classList.toggle('actif', x === b)); }));
   if (d.querySelector('#xt-mat')) d.querySelector('#xt-mat').value = pl.type === 'face' ? 'agglo-blanc' : 'agglo-chene';
   if (d.querySelector('#xt-voir')) d.querySelector('#xt-voir').onclick = () => { esqSel = null; choisir({ moduleId: deja.id, pieceId: null }); };
+  const epDeja = d.querySelector('#xt-ep-deja');
+  if (epDeja) {
+    epDeja.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') epDeja.blur(); };
+    epDeja.onchange = () => {
+      const v = nombreFr(epDeja.value);
+      if (!(v > 0)) { epDeja.value = String(deja.params.ep).replace('.', ','); return aide('Épaisseur : tape un nombre de mm plus grand que 0 (ex. 1,5).'); }
+      deja.params.ep = v; recalculer(true); aide(`${deja.id} : épaisseur ${String(v).replace('.', ',')} mm.`);
+    };
+  }
+  d.querySelector('#xt-ep')?.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') d.querySelector('#xt-go')?.click(); });
   if (d.querySelector('#xt-go')) d.querySelector('#xt-go').onclick = () => {
-    const ep = parseFloat(d.querySelector('#xt-ep').value) || 19;
+    const ep = nombreFr(d.querySelector('#xt-ep').value);
+    if (!(ep > 0)) { d.querySelector('#xt-ep').focus(); return aide('Épaisseur : tape un nombre de mm plus grand que 0 (ex. 1,5 ou 19).'); }
     reglagesCAD.derniereExtrusion = ep; sauverReglagesCAD();
     const m = creerMeubleSurCourbe(e, 'libre', { ep, orientation: (e.plan?.type || 'sol') === 'face' ? 'face' : 'plat', decal: e.plan?.decal || 0, sens, materiau: d.querySelector('#xt-mat').value });
     esqSel = null;
@@ -861,7 +880,7 @@ function champ(m, c) {
   el.className = 'champ';
   let input;
   if (c.type === 'nombre') {
-    input = `<div class="unite"><input type="number" min="${c.min}" max="${c.max}" step="${c.pas}" value="${p[c.cle]}"><span>${c.unite}</span></div>`;
+    input = `<div class="unite"><input type="number" min="${c.min}" max="${c.max}" step="any" value="${p[c.cle]}"><span>${c.unite}</span></div>`;
   } else if (c.type === 'materiau') {
     const fams = {};
     for (const [k, v] of matsChoisissables()) (fams[v.famille] ||= []).push([k, v.nom]);
@@ -879,6 +898,16 @@ function champ(m, c) {
     }
     p[c.cle] = v;
     recalculer(c.type !== 'nombre');
+  });
+  // valeur hors limites : on ne l'ignore pas en silence, on la ramène dans les limites et on le dit
+  if (c.type === 'nombre') inp.addEventListener('change', (e) => {
+    const v = nombreFr(e.target.value);
+    if (isNaN(v)) { e.target.value = p[c.cle]; return aide(`${c.label} : tape un nombre (ex. 1,5).`); }
+    if (v < c.min || v > c.max) {
+      p[c.cle] = Math.max(c.min, Math.min(c.max, v)); e.target.value = p[c.cle];
+      aide(`${c.label} : entre ${c.min} et ${c.max} ${c.unite || ''}, ramené à ${p[c.cle]}.`);
+      recalculer(true);
+    }
   });
   return el;
 }
