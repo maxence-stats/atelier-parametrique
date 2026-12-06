@@ -5712,12 +5712,18 @@ class Visionneuse {
     // les pièces, puis le meuble entier
     for (const bb of [...boites, ...parMeuble.values()]) {
       const c = bb.getCenter(new THREE.Vector3());
-      const cs = [c];
-      for (let i = 0; i < 3; i++) for (const t of [bb.min, bb.max]) { const q = c.clone(); q.setComponent(i, t.getComponent(i)); cs.push(q); }
-      for (const P of cs) {
+      const cs = [[c, 'centre']];
+      for (let i = 0; i < 3; i++) for (const t of [bb.min, bb.max]) { const q = c.clone(); q.setComponent(i, t.getComponent(i)); cs.push([q, 'centre face']); }
+      // avec les repères affichés (Aligner) : les coins et milieux des boîtes aussi, là où on les voit
+      if (this.accrochesObj?.length) {
+        const a = bb.min, b = bb.max;
+        for (let i = 0; i < 8; i++) cs.push([new THREE.Vector3(i & 1 ? b.x : a.x, i & 2 ? b.y : a.y, i & 4 ? b.z : a.z), 'coin']);
+        for (const [x, y, z] of [[c.x, a.y, a.z], [c.x, b.y, a.z], [c.x, a.y, b.z], [c.x, b.y, b.z], [a.x, c.y, a.z], [b.x, c.y, a.z], [a.x, c.y, b.z], [b.x, c.y, b.z], [a.x, a.y, c.z], [b.x, a.y, c.z], [a.x, b.y, c.z], [b.x, b.y, c.z]]) cs.push([new THREE.Vector3(x, y, z), 'milieu']);
+      }
+      for (const [P, g] of cs) {
         if (!this.gardeCoupe(P)) continue;
         const s2 = ecran(P), d = Math.hypot(s2[0] - e.clientX, s2[1] - e.clientY) + 1.5;
-        if (s2[2] <= 1 && d < dS) { dS = d; zS = s2[2]; som = P.clone(); genreS = 'centre'; }
+        if (s2[2] <= 1 && d < dS) { dS = d; zS = s2[2]; som = P.clone(); genreS = g; }
       }
     }
     for (const [A, B, dy] of segs) {
@@ -5743,13 +5749,49 @@ class Visionneuse {
     const q = s0 || this.pointPlanVue(e, vue);
     return q && { p: q };
   }
+  // Points d'accroche affichés en permanence (Aligner…) : coins, milieux d'arêtes, centres des faces et des pièces, et du meuble entier
+  afficherAccroches(on) {
+    for (const o of this.accrochesObj || []) { o.parent?.remove(o); o.geometry.dispose(); }
+    this.accrochesObj = [];
+    if (!on) return;
+    const ign = this.accrocheIgnore, visible = (o) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
+    const boites = [], parMeuble = new Map();
+    for (const [k, m] of Object.entries(this.mesh || {})) {
+      const id = k.split('/')[0].split('.')[0];
+      if (!visible(m) || ign?.has(id)) continue;
+      const bb = new THREE.Box3().setFromObject(m); boites.push(bb);
+      (parMeuble.get(id) || parMeuble.set(id, new THREE.Box3()).get(id)).union(bb);
+    }
+    const coins = [], milieux = [], centres = [];
+    for (const bb of [...boites, ...parMeuble.values()]) {
+      const a = bb.min, b = bb.max, c = bb.getCenter(new THREE.Vector3()), v = (x, y, z) => [x, y, z];
+      for (let i = 0; i < 8; i++) coins.push(v(i & 1 ? b.x : a.x, i & 2 ? b.y : a.y, i & 4 ? b.z : a.z));
+      for (const [x, y, z] of [[c.x, a.y, a.z], [c.x, b.y, a.z], [c.x, a.y, b.z], [c.x, b.y, b.z], [a.x, c.y, a.z], [b.x, c.y, a.z], [a.x, c.y, b.z], [b.x, c.y, b.z], [a.x, a.y, c.z], [b.x, a.y, c.z], [a.x, b.y, c.z], [b.x, b.y, c.z]]) milieux.push(v(x, y, z));
+      centres.push(v(c.x, c.y, c.z));
+      for (let i = 0; i < 3; i++) for (const t of [a, b]) { const q = c.clone(); q.setComponent(i, t.getComponent(i)); centres.push(v(q.x, q.y, q.z)); }
+    }
+    for (const [pts, couleur, taille] of [[coins, 0x333333, 6], [milieux, 0xe67e22, 7], [centres, 0x1e88ff, 8]]) {
+      if (!pts.length) continue;
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts.flat(), 3));
+      const o = new THREE.Points(g, new THREE.PointsMaterial({ color: couleur, size: taille, sizeAttenuation: false, depthTest: false, transparent: true, opacity: 0.9 }));
+      o.renderOrder = 21; this.scene.add(o); this.accrochesObj.push(o);
+    }
+  }
+  // étiquette à côté du curseur : Coin, Milieu, Centre face…
+  etiquetteAccroche(e, genre) {
+    let d = this.etiqAcc;
+    if (!genre || !e) { if (d) d.hidden = true; return; }
+    if (!d) { d = this.etiqAcc = document.createElement('div'); d.className = 'etiq-gumball'; document.body.appendChild(d); }
+    d.hidden = false; d.textContent = { coin: 'Coin', milieu: 'Milieu', 'arête': 'Sur l’arête', face: 'Sur la face', centre: 'Centre', 'centre face': 'Centre de la face' }[genre] || genre;
+    Object.assign(d.style, { left: e.clientX + 16 + 'px', top: e.clientY + 14 + 'px' });
+  }
   // repère d'accroche bien visible : carré (coin), triangle (milieu), rond (arête), croix (face)
   marqueurAccroche(p, genre) {
     if (!this.marqueur) {
       const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 });
       this.marqueurCanvas = c;
       this.marqueur = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, sizeAttenuation: false }));
-      this.marqueur.scale.set(0.035, 0.035, 1); this.marqueur.renderOrder = 22;
+      this.marqueur.scale.set(0.05, 0.05, 1); this.marqueur.renderOrder = 22;
     }
     if (this.marqueur.parent !== this.meuble) this.meuble.add(this.marqueur);
     if (!p || !genre) { this.marqueur.visible = false; return; }
@@ -5760,7 +5802,7 @@ class Visionneuse {
       if (genre === 'coin') x.rect(14, 14, 36, 36);
       else if (genre === 'milieu') { x.moveTo(32, 10); x.lineTo(54, 50); x.lineTo(10, 50); x.closePath(); }
       else if (genre === 'arête') x.arc(32, 32, 18, 0, Math.PI * 2);
-      else if (genre === 'centre') { x.arc(32, 32, 20, 0, Math.PI * 2); x.moveTo(32, 4); x.lineTo(32, 60); x.moveTo(4, 32); x.lineTo(60, 32); }
+      else if (genre === 'centre' || genre === 'centre face') { x.arc(32, 32, 20, 0, Math.PI * 2); x.moveTo(32, 4); x.lineTo(32, 60); x.moveTo(4, 32); x.lineTo(60, 32); }
       else { x.moveTo(14, 14); x.lineTo(50, 50); x.moveTo(50, 14); x.lineTo(14, 50); }
       x.fill(); x.stroke();
       this.marqueur.material.map.needsUpdate = true; this.marqueur.userData.genre = genre;
@@ -8158,7 +8200,7 @@ function purgerProfils() {
 function finirOutil3d(msg) {
   outil3d = null;
   if (purgerProfils()) majEsquisse3D();
-  vue.accrocheIgnore = null;
+  vue.accrocheIgnore = null; vue.afficherAccroches(false); vue.etiquetteAccroche(null);
   vue.outilSol = null; vue.apercuSol(null); vue.outilPoint = null; vue.apercuMesure(null); vue.outilZone = null; vue.apercuZone(null); vue.outilArete = null; vue.outilFace = null; if (vue.outilPoints) { vue.outilPoints = null; vue.majPoints(); } vue.apercuExtrusion(null); vue.apercuAretes([]); vue.marqueurAccroche(null);
   $('#outil3d').hidden = true;
   document.querySelectorAll('#barre3d [data-o3]').forEach((b) => b.classList.remove('actif'));
@@ -8490,7 +8532,8 @@ const OUTILS3D = {
       if (!'RLTBCVH'.includes(k) || (!idsSel().length && !this.esqs().length)) return false;
       this.mode = k; this.lettre();
       vue.accrocheIgnore = new Set(idsSel());
-      vue.outilPoint = { clic: (q, e, v) => this.clic(q, v), survol: (q) => vue.marqueurAccroche(q?.p, q?.accroche) };
+      vue.outilPoint = { clic: (q, e, v) => this.clic(q, v), survol: (q, e) => { vue.marqueurAccroche(q?.p, q?.accroche); vue.etiquetteAccroche(e, q?.accroche); } };
+      vue.afficherAccroches(true);
       aide(`Aligner (${NOMS_ALIGNER[k]}) : clique l’endroit visé, dans n’importe quelle vue. Ça s’accroche aux coins, aux milieux des arêtes et aux centres des pièces et des faces (rond barré).`);
       return true;
     },

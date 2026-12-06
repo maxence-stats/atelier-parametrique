@@ -448,7 +448,7 @@ function purgerProfils() {
 function finirOutil3d(msg) {
   outil3d = null;
   if (purgerProfils()) majEsquisse3D();
-  vue.accrocheIgnore = null;
+  vue.accrocheIgnore = null; vue.afficherAccroches(false); vue.etiquetteAccroche(null);
   vue.outilSol = null; vue.apercuSol(null); vue.outilPoint = null; vue.apercuMesure(null); vue.outilZone = null; vue.apercuZone(null); vue.outilArete = null; vue.outilFace = null; if (vue.outilPoints) { vue.outilPoints = null; vue.majPoints(); } vue.apercuExtrusion(null); vue.apercuAretes([]); vue.marqueurAccroche(null);
   $('#outil3d').hidden = true;
   document.querySelectorAll('#barre3d [data-o3]').forEach((b) => b.classList.remove('actif'));
@@ -780,7 +780,8 @@ const OUTILS3D = {
       if (!'RLTBCVH'.includes(k) || (!idsSel().length && !this.esqs().length)) return false;
       this.mode = k; this.lettre();
       vue.accrocheIgnore = new Set(idsSel());
-      vue.outilPoint = { clic: (q, e, v) => this.clic(q, v), survol: (q) => vue.marqueurAccroche(q?.p, q?.accroche) };
+      vue.outilPoint = { clic: (q, e, v) => this.clic(q, v), survol: (q, e) => { vue.marqueurAccroche(q?.p, q?.accroche); vue.etiquetteAccroche(e, q?.accroche); } };
+      vue.afficherAccroches(true);
       aide(`Aligner (${NOMS_ALIGNER[k]}) : clique l’endroit visé, dans n’importe quelle vue. Ça s’accroche aux coins, aux milieux des arêtes et aux centres des pièces et des faces (rond barré).`);
       return true;
     },
