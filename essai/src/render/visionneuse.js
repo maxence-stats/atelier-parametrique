@@ -1066,13 +1066,16 @@ export class Visionneuse {
     const ps = o.points.filter((q) => o.choisis.has(q.cle)).map((q) => q.p), all = o.points.map((q) => q.p);
     const c = [0, 1, 2].map((i) => ps.reduce((a, q) => a + q[i], 0) / ps.length);
     const ext = Math.max(...[0, 1, 2].map((i) => Math.max(...all.map((q) => q[i])) - Math.min(...all.map((q) => q[i]))));
-    const L = Math.max(120, Math.min(600, ext * 0.4));
+    // taille fixe à l'écran (≈ 80 px) dans la vue où l'on a choisi les points
+    const v = o.vue || this.vueActive || this.vues[0], c0 = this.versEcran(v, c);
+    const pxmm = Math.max(...[0, 1, 2].map((i) => { const q = c.slice(); q[i] += 100; const e = this.versEcran(v, q); return Math.hypot(e[0] - c0[0], e[1] - c0[1]) / 100; }));
+    const L = pxmm > 0 ? Math.max(20, Math.min(5000, 80 / pxmm)) : Math.max(120, ext * 0.4);
     const g = new THREE.Group(); g.position.set(...c); g.renderOrder = 45;
     const coul = [0xd62828, 0x1f6fd1, 0x2a9d3a];
     this.gumFleches = [];
     for (let i = 0; i < 3; i++) for (const sg of [1, -1]) {
       const d = new THREE.Vector3(); d.setComponent(i, sg);
-      const mat = new THREE.MeshBasicMaterial({ color: coul[i], depthTest: false, transparent: true, opacity: sg > 0 ? 1 : 0.75 });
+      const mat = new THREE.MeshBasicMaterial({ color: coul[i], depthTest: false, transparent: true, opacity: o.sens ? (o.sens.i === i && o.sens.sg === sg ? 1 : 0.25) : sg > 0 ? 1 : 0.75 });
       const tige = new THREE.Mesh(new THREE.CylinderGeometry(L * 0.018, L * 0.018, L * 0.82, 8), mat);
       const pointe = new THREE.Mesh(new THREE.ConeGeometry(L * 0.07, L * 0.2, 14), mat);
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
@@ -1120,13 +1123,13 @@ export class Visionneuse {
     return true;
   }
   choisirPointsFenetre(vue, xa, ya, xb, yb, e) {
-    const o = this.outilPoints; if (!o) return;
+    const o = this.outilPoints; if (!o) return; o.vue = vue;
     const x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), y0 = Math.min(ya, yb), y1 = Math.max(ya, yb);
     const pris = o.points.filter((q) => { const [x, y] = this.versEcran(vue, q.p); return x >= x0 && x <= x1 && y >= y0 && y <= y1; }).map((q) => q.cle);
     this.appliquerChoixPoints(pris, e);
   }
   choisirPointClic(vue, e) {
-    const o = this.outilPoints; if (!o) return;
+    const o = this.outilPoints; if (!o) return; o.vue = vue;
     let best = null, dm = 12;
     for (const q of o.points) { const [x, y] = this.versEcran(vue, q.p), d = Math.hypot(x - e.clientX, y - e.clientY); if (d < dm) { dm = d; best = q.cle; } }
     this.appliquerChoixPoints(best ? [best] : [], e);

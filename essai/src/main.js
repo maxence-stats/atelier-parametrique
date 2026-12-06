@@ -8,7 +8,7 @@ import { etapesPose, etapesAssemblage } from './model/montage.js';
 import { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } from './render/modeles3d.js';
 import { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES, SENS_ALIGN, Calques, COULEURS_CALQUES } from './cad/editeur.js';
 import { chargerClipper } from './model/dessin.js';
-import { echantillonner as echantillonnerCAD, joindre as joindreCAD, sommetsDe as sommetsDeCAD, arrondirSommet as arrondirSommetCAD, chanfreinSommet as chanfreinSommetCAD, contoursFermes as contoursFermesCAD, zonesFermees as zonesFermeesCAD, calqueVoisin as calqueVoisinCAD, aire as aireCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD, boite as boiteCAD, transformer as transformerCAD, normAngle as normAngleCAD, balayage as balayageCAD, plan3d as plan3dCAD, clePlan as clePlanCAD, boucles as bouclesCAD, bordExterieur as bordExterieurCAD } from './cad/geometrie.js';
+import { echantillonner as echantillonnerCAD, joindre as joindreCAD, sommetsDe as sommetsDeCAD, arrondirSommet as arrondirSommetCAD, chanfreinSommet as chanfreinSommetCAD, contoursFermes as contoursFermesCAD, zonesFermees as zonesFermeesCAD, calqueVoisin as calqueVoisinCAD, aire as aireCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD, boite as boiteCAD, transformer as transformerCAD, normAngle as normAngleCAD, balayage as balayageCAD, plan3d as plan3dCAD, clePlan as clePlanCAD, decalAffichage as decalAffichageCAD, boucles as bouclesCAD, bordExterieur as bordExterieurCAD } from './cad/geometrie.js';
 import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, plan2dPiece, versContour, typesPourCourbe, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
 import { exporterExcel } from './export/excel.js';
@@ -327,7 +327,7 @@ document.addEventListener('keydown', (e) => {
   if (k !== 'z' && k !== 'y') return;
   const t = e.target;
   // un texte en cours de frappe garde son propre Ctrl+Z
-  if (t.matches?.('textarea, input[type=text], input:not([type])') && !['cad-saisie', 'vcb-val'].includes(t.id)) return;
+  if (t.matches?.('textarea, input[type=text], input:not([type])') && !['cad-saisie', 'vcb-val', 'pt-pas'].includes(t.id)) return;
   if (['cad-saisie', 'vcb-val'].includes(t.id) && t.value) return;
   if (t.matches?.('input, select')) t.blur();
   e.preventDefault(); e.stopPropagation();
@@ -496,73 +496,88 @@ const OUTILS3D = {
   // SolidPtOn (SP) : points de contrôle des meubles (8 coins) et des esquisses ; fenêtre ou clic pour les choisir,
   // puis une flèche (ou une distance par axe) : les points bougent, la pièce s'allonge sans se déformer
   points: {
-    nom: 'Points de contrôle', icone: () => ICONES.points, aide: 'SolidPtOn : allonger une pièce en déplaçant ses points',
+    nom: 'Points de contrôle', icone: () => ICONES.points, aide: 'SolidPtOn : déplacer des points de la pièce (3D) ou de l’esquisse',
+    // SolidPtOn : tous les sommets réels. Fenêtre sur les points, clic sur une flèche = le sens, on tape la distance, Entrée.
+    // Pièce dessinée (panneau libre) : on bouge les sommets de son esquisse source (le volume 3D suit). Meuble paramétrique : on étire la cote.
     debut() {
-      this.mods = idsSel().slice(); this.ents = (cad?.sel || []).filter((id) => projet.esquisse.entites.some((e) => e.id === id && !e.meta?.profil));
+      initCAD();
+      const mods = new Set(idsSel()), ents = [];
+      for (const id of (cad?.sel || [])) {
+        const e = projet.esquisse.entites.find((x) => x.id === id); if (!e || e.meta?.profil) continue;
+        // une esquisse qui a servi à une pièce 3D (directement, ou par la surface entre les formes) → on travaille sur la pièce
+        const lies = projet.modules.filter((m) => { if (m.source === id) return true; const src = projet.esquisse.entites.find((x) => x.id === m.source); return src && clePlanCAD(src.plan || { type: 'sol', decal: 0 }) === clePlanCAD(e.plan || { type: 'sol', decal: 0 }) && sommets2D(e).some((p) => sommets2D(src).some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.6)); });
+        if (lies.length) lies.forEach((m) => mods.add(m.id)); else ents.push(id);
+      }
+      this.mods = [...mods]; this.ents = ents; this.sens = null;
       if (!this.mods.length && !this.ents.length) { panneauOutil3d('Points de contrôle', '1. <b>Sélectionne d’abord</b> la pièce ou l’esquisse (clic, Maj+clic), puis SP + Entrée.'); return; }
       this.pas = this.pas || 20;
-      vue.outilPoints = { points: [], choisis: new Set(), change: () => this.panneau(), fleche: (axe, sg) => this.deplacer(axe, sg * this.pasLu()), tirer: (axe, mm) => this.deplacer(axe, mm) };
+      vue.outilPoints = { points: [], choisis: new Set(), change: () => { this.sens = null; vue.outilPoints.sens = null; vue.gumballPts(); this.panneau(); }, fleche: (axe, sg) => this.choisirSens(axe, sg), tirer: (axe, mm) => this.deplacer(axe, mm) };
       this.maj(); this.panneau();
     },
     maj() {
       const pts = [];
       for (const id of this.mods) {
-        const b = vue.boiteModules([id]); if (!b) continue;
-        const som = vue.sommetsModule(id);
+        const som = vue.sommetsModule(id), b = vue.boiteModules([id]);
         if (som.length) som.forEach((q, c) => pts.push({ cle: `${id}:${c}`, p: q }));
-        else for (let c = 0; c < 8; c++) pts.push({ cle: `${id}:${c}`, p: [c & 1 ? b.max[0] : b.min[0], c & 2 ? b.max[1] : b.min[1], c & 4 ? b.max[2] : b.min[2]] });
+        else if (b) for (let c = 0; c < 8; c++) pts.push({ cle: `${id}:${c}`, p: [c & 1 ? b.max[0] : b.min[0], c & 2 ? b.max[1] : b.min[1], c & 4 ? b.max[2] : b.min[2]] });
       }
-      initCAD();
       for (const id of this.ents) {
         const e = projet.esquisse.entites.find((x) => x.id === id); if (!e) continue;
-        const P = plan3dCAD(e.plan || { type: 'sol', decal: 0 });
-        for (const [k, q] of this.poignees(e)) pts.push({ cle: `${id}:${k}`, p: P.en3d(q, 1.5 * ((e.plan?.type || 'sol') === 'sol')) });
+        const pl = e.plan || { type: 'sol', decal: 0 }, P = plan3dCAD(pl);
+        sommets2D(e).forEach((q, c) => pts.push({ cle: `${id}:${c}`, p: P.en3d(q, decalAffichageCAD(pl)) }));
       }
       vue.outilPoints.points = pts; vue.majPoints();
     },
-    poignees(e) { const av = [cad.sel, cad.pointsActifs, cad.attente]; cad.sel = [e.id]; cad.pointsActifs = true; cad.attente = null; const r = cad.poignees(); [cad.sel, cad.pointsActifs, cad.attente] = av; return r; },
-    pasLu() { const v = nombreFr($('#pt-pas')?.value); if (v > 0) this.pas = v; return this.pas; },
     panneau() {
-      const n = vue.outilPoints?.choisis.size || 0;
-      const fl = [['x', 1, '+X'], ['x', -1, '−X'], ['z', -1, '+Y'], ['z', 1, '−Y'], ['y', 1, '+Z'], ['y', -1, '−Z']];
-      const p = panneauOutil3d('Points de contrôle (SolidPtOn)', n ? `<b>${n} point${n > 1 ? 's' : ''} choisi${n > 1 ? 's' : ''}</b> · <b>clique une flèche du gumball</b> (rouge X, vert Y, bleu Z) pour les déplacer de la distance, ou <b>tire-la</b>` : '1. <b>Fenêtre</b> (glisser) ou clic sur les points à déplacer (Maj : ajouter, Ctrl : enlever).',
-        `<div class="champ"><label>Distance</label><div class="unite"><input type="text" inputmode="decimal" id="pt-pas" value="${String(this.pas).replace('.', ',')}"><span>mm</span></div></div>
-        <div class="fleches-pts">${fl.map(([a, sg, t]) => `<button class="btn-mini" data-ax="${a}" data-sg="${sg}" ${n ? '' : 'disabled'}>${t}</button>`).join('')}</div>`);
+      const o = vue.outilPoints, n = o?.choisis.size || 0, NOMS = { x: ['+X', '−X'], y: ['+Z (haut)', '−Z (bas)'], z: ['−Y (avant)', '+Y (arrière)'] };
+      if (!n) { panneauOutil3d('Points de contrôle (SolidPtOn)', `${o.points.length} points · <b>Fenêtre</b> (glisser) ou clic sur les points à déplacer (Maj : ajouter, Ctrl : enlever).`); return; }
+      if (!this.sens) { panneauOutil3d('Points de contrôle (SolidPtOn)', `<b>${n} point${n > 1 ? 's' : ''} choisi${n > 1 ? 's' : ''}</b> · <b>clique la flèche</b> du sens où aller.`); return; }
+      const [axe, sg] = this.sens;
+      const p = panneauOutil3d('Points de contrôle (SolidPtOn)', `${n} point${n > 1 ? 's' : ''} · sens <b>${NOMS[axe][sg > 0 ? 0 : 1]}</b> · <b>tape la distance puis Entrée</b>`,
+        `<div class="champ"><label>Distance</label><div class="unite"><input type="text" inputmode="decimal" id="pt-pas" value="${String(this.pas).replace('.', ',')}"><span>mm</span></div></div>`);
       const champ = p.querySelector('#pt-pas');
-      champ.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' && this.dernier && n) { ev.preventDefault(); this.deplacer(this.dernier[0], this.dernier[1] * this.pasLu()); } };
-      champ.onchange = () => { const v = nombreFr(champ.value); if (v > 0) this.pas = v; };
-      p.querySelectorAll('[data-ax]').forEach((b) => (b.onclick = () => { const v = nombreFr(champ.value); if (v > 0) this.pas = v; this.deplacer(b.dataset.ax, +b.dataset.sg * this.pas); }));
+      champ.onkeydown = (ev) => {
+        ev.stopPropagation();
+        if (ev.key === 'Enter') { ev.preventDefault(); const v = nombreFr(champ.value); if (v) { this.pas = Math.abs(v); this.deplacer(axe, sg * v); } }
+        if (ev.key === 'Escape') { this.sens = null; vue.outilPoints.sens = null; vue.gumballPts(); this.panneau(); }
+      };
+      setTimeout(() => { champ.focus(); champ.select(); }, 0);
     },
+    choisirSens(axe, sg) { this.sens = [axe, sg]; vue.outilPoints.sens = { i: { x: 0, y: 1, z: 2 }[axe], sg }; vue.gumballPts(); this.panneau(); },
     deplacer(axe, v) {
-      this.dernier = [axe, Math.sign(v) || 1];
-      const k = { x: 0, y: 1, z: 2 }[axe], choisis = [...vue.outilPoints.choisis], par = new Map();
-      for (const c of choisis) { const [id, q] = c.split(':'); (par.get(id) || par.set(id, []).get(id)).push(q); }
-      const msgs = [];
+      const k = { x: 0, y: 1, z: 2 }[axe], o = vue.outilPoints, d3 = [0, 0, 0]; d3[k] = v;
+      const choisis = o.points.filter((q) => o.choisis.has(q.cle)), par = new Map();
+      for (const q of choisis) { const id = q.cle.split(':')[0]; (par.get(id) || par.set(id, []).get(id)).push(q); }
+      const msgs = [], E = projet.esquisse.entites, proche = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.6;
+      // bouge les sommets pris d'une esquisse, et ceux des esquisses du même plan posées aux mêmes endroits
+      const bougerSurPlan = (e, pts3) => {
+        const pl = e.plan || { type: 'sol', decal: 0 }, P = plan3dCAD(pl), c2 = pts3.map((p) => P.de3d(p)), [du, dv] = P.delta(d3), test = (p) => c2.some((c) => proche(c, p));
+        let n = 0;
+        for (const x of E) if (x === e || (!x.meta?.profil && clePlanCAD(x.plan || { type: 'sol', decal: 0 }) === clePlanCAD(pl))) n += bougerSommets(x, test, [du, dv]) && x === e ? 1 : 0;
+        return n > 0;
+      };
       for (const [id, qs] of par) {
         const m = projet.modules.find((x) => x.id === id);
         if (m) {
-          // comme Stretch de Rhino : les points pris doivent être tous d'un côté des autres le long de l'axe
-          const tous = vue.outilPoints.points.filter((q) => q.cle.split(':')[0] === id), pris = new Set(qs.map((q) => `${id}:${q}`));
-          const a = tous.filter((q) => pris.has(q.cle)).map((q) => q.p[k]), r = tous.filter((q) => !pris.has(q.cle)).map((q) => q.p[k]);
-          if (!r.length) { m.position[k] += v; msgs.push(`${id} déplacé`); }
-          else {
-            // côté étiré : celui où sont les points pris (le plus loin des autres)
-            const moy = (l) => l.reduce((x, y) => x + y, 0) / l.length;
-            const signe = Math.min(...a) >= Math.max(...r) ? 1 : Math.max(...a) <= Math.min(...r) ? -1 : moy(a) >= moy(r) ? 1 : -1;
-            if (etirerModule(m, axe, signe, signe * v)) msgs.push(`${id} ${signe * v > 0 ? 'allongé' : 'raccourci'} de ${Math.abs(v)} mm`); else msgs.push(`${id} : cette cote ne se règle pas`);
-          }
+          const src = m.typo === 'libre' && E.find((x) => x.id === m.source), pl = src && (src.plan || { type: 'sol', decal: 0 });
+          const tous = o.points.filter((q) => q.cle.split(':')[0] === id), a = qs.map((q) => q.p[k]), r = tous.filter((q) => !o.choisis.has(q.cle)).map((q) => q.p[k]);
+          if (!r.length) { m.position[k] += v; msgs.push(`${id} déplacé`); continue; }
+          if (src && plan3dCAD(pl).axe !== k && bougerSurPlan(src, qs.map((q) => q.p))) { msgs.push(`${id} : ${qs.length} points déplacés`); continue; }
+          const moy = (l) => l.reduce((x, y) => x + y, 0) / l.length;
+          const signe = Math.min(...a) >= Math.max(...r) ? 1 : Math.max(...a) <= Math.min(...r) ? -1 : moy(a) >= moy(r) ? 1 : -1;
+          if (etirerModule(m, axe, signe, signe * v)) msgs.push(`${id} ${signe * v > 0 ? 'allongé' : 'raccourci'} de ${Math.abs(v)} mm`); else msgs.push(`${id} : cette cote ne se règle pas`);
           continue;
         }
-        const e = projet.esquisse.entites.find((x) => x.id === id); if (!e) continue;
-        const d = [0, 0, 0]; d[k] = v;
-        const [du, dv] = plan3dCAD(e.plan || { type: 'sol', decal: 0 }).delta(d);
-        const poi = Object.fromEntries(this.poignees(e).map(([c, p]) => [String(c), p]));
-        for (const q of qs) if (poi[q]) cad.bougerPoignee(e, isNaN(+q) ? q : +q, [poi[q][0] + du, poi[q][1] + dv]);
-        msgs.push(`${id} : points déplacés`);
+        const e = E.find((x) => x.id === id); if (!e) continue;
+        if (bougerSurPlan(e, qs.map((q) => q.p))) msgs.push(`${id} : ${qs.length} points déplacés`); else msgs.push(`${id} : ces points ne bougent pas dans ce sens`);
       }
       histoire.nom = 'Points de contrôle'; if (cad) { cad.libelle = 'Points de contrôle'; cad.valider(); }
       recalculer(true); majEsquisse3D(this.ents);
-      this.maj(); this.panneau();
+      // on garde les mêmes points choisis (à leur nouvelle place) et le même sens
+      const cibles = choisis.map((q) => q.p.map((x, t) => x + d3[t]));
+      this.maj();
+      o.choisis = new Set(o.points.filter((q) => cibles.some((c) => Math.hypot(c[0] - q.p[0], c[1] - q.p[1], c[2] - q.p[2]) < 0.6)).map((q) => q.cle));
+      vue.majPoints(); this.panneau();
       aide(`${msgs.join(' · ')} (${v > 0 ? '+' : ''}${v} mm en ${{ x: 'X', y: 'Z', z: 'Y' }[axe]}). Ctrl+Z pour revenir.`);
     },
   },
@@ -1686,6 +1701,27 @@ function degrouper3D() {
   aide(`Dégroupé (${[...gs].join(', ')}).`);
 }
 // Allonger un meuble d'un côté (signe +1 : côté max, -1 : côté min) de mm (positif = plus grand) ; l'autre côté reste en place
+// sommets éditables d'une esquisse (coins d'un rectangle, points d'une polyligne, contours d'une surface)
+function sommets2D(e) {
+  if (e.type === 'rect') return [[e.x, e.y], [e.x + e.w, e.y], [e.x + e.w, e.y + e.h], [e.x, e.y + e.h]];
+  if (e.type === 'region') return (e.contours || []).flat();
+  if (e.pts) return e.pts;
+  if (e.type === 'ligne') return [e.a, e.b];
+  return [];
+}
+// déplace les sommets d'une esquisse qui passent le test ; un rectangle reste un rectangle tant que c'est possible
+function bougerSommets(e, test, [du, dv]) {
+  const r2 = (x) => Math.round(x * 100) / 100, mv = (p) => (test(p) ? [r2(p[0] + du), r2(p[1] + dv)] : p);
+  const av = sommets2D(e); if (!av.some(test)) return false;
+  if (e.type === 'rect') {
+    const n = av.map(mv), xs = n.map((p) => p[0]), ys = n.map((p) => p[1]);
+    if (n[0][1] === n[1][1] && n[2][1] === n[3][1] && n[0][0] === n[3][0] && n[1][0] === n[2][0]) Object.assign(e, { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) });
+    else { for (const k of ['x', 'y', 'w', 'h']) delete e[k]; Object.assign(e, { type: 'poly', ferme: true, pts: n }); }
+  } else if (e.type === 'region') e.contours = e.contours.map((c) => c.map(mv));
+  else if (e.pts) e.pts = e.pts.map(mv);
+  else if (e.type === 'ligne') { e.a = mv(e.a); e.b = mv(e.b); }
+  return true;
+}
 function etirerModule(m, axe, signe, mm) {
   const i = { x: 0, y: 1, z: 2 }[axe];
   if (m.typo === 'libre') {
