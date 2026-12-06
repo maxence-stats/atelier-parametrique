@@ -7513,13 +7513,14 @@ function initBarre3d() {
     <div class="groupe3d"><div class="icones">${b('extruder', 'Extruder', ICONES.extruder, 'Esquisse fermée du Dessin → panneau')}${b('percer', 'Percer', ICONE_PERCER, 'Enlever la forme d’une esquisse dans un panneau')}<button data-o3b="ajouter" title="Ajouter un meuble ou une brique">＋ Meuble</button></div><span class="titre">Créer</span></div>
     <div class="groupe3d"><div class="icones">${b('conge', 'Congé', ICONES.conge, 'Arrondir un angle, tous les angles ou le chant de n’importe quelle pièce')}${b('chanfrein', 'Chanfrein', ICONES.chanfrein, 'Couper un angle, tous les angles ou le chant de n’importe quelle pièce')}<button data-o3b="pousser" title="Tirer une face pour changer une cote">${ICONES.echelle}Pousser/tirer</button></div><span class="titre">Modifier</span></div>
     <div class="groupe3d"><div class="icones"><button data-o3b="deplacer" title="Déplacer le meuble sélectionné (G)">${ICONES.deplacer}Déplacer</button><button data-o3b="tourner" title="Tourner le meuble sélectionné (T)">${ICONES.rotation}Tourner</button><button data-o3b="aligner" title="Aligner sur un autre meuble">${ICONES.aligner}Aligner</button></div><span class="titre">Placer</span></div>
-    <div class="groupe3d"><div class="icones">${b('rectangle', 'Rectangle', ICONES.rectangle, 'Tracer un rectangle au sol, vu de dessus, directement dans la 3D')}${b('texte', 'Texte', ICONES.texte, 'Poser un texte au sol (nom de zone, repère)')}${b('mesure', 'Mesurer', ICONES.echelle1d, 'Distance entre deux points, pour vérifier une cote')}<button data-o3b="dessin" title="Ouvrir le Dessin pour tracer une esquisse">${ICONES.ligne}Dessin</button><button data-o3b="esq" id="btn-esq" title="Montrer / cacher toutes les esquisses (tracés) · raccourci : H">${ICONES.points}<span>Masquer</span></button></div><span class="titre">Esquisse</span></div>
+    <div class="groupe3d"><div class="icones">${b('rectangle', 'Rectangle', ICONES.rectangle, 'Tracer un rectangle au sol, vu de dessus, directement dans la 3D')}${b('texte', 'Texte', ICONES.texte, 'Poser un texte au sol (nom de zone, repère)')}${b('mesure', 'Mesurer', ICONES.echelle1d, 'Distance entre deux points, pour vérifier une cote')}<button data-o3b="dessin" title="Ouvrir le Dessin pour tracer une esquisse">${ICONES.ligne}Dessin</button><button data-o3b="projeter" title="Projeter au sol les esquisses sélectionnées (PR + Entrée)">⤓ Projeter</button><button data-o3b="esq" id="btn-esq" title="Montrer / cacher toutes les esquisses (tracés) · raccourci : H">${ICONES.points}<span>Masquer</span></button></div><span class="titre">Esquisse</span></div>
     <div class="groupe3d"><div class="icones"><button data-o3b="zs" title="Zoom sur la sélection (Z puis S)">${ICONES.zoom || ''}Zoom sélection</button><button data-o3b="tout" title="Tout voir">⤢ Tout</button></div><span class="titre">Vue</span></div>`;
   document.querySelectorAll('#barre3d [data-o3]').forEach((x) => (x.onclick = () => lancerOutil3d(x.dataset.o3)));
   const actions = {
     ajouter: () => document.querySelector('#menu-ajouter')?.closest('details')?.setAttribute('open', ''),
     pousser: () => $('#btn-pousser').click(), deplacer: () => $('#btn-deplacer').click(), tourner: () => $('#btn-tourner').click(),
     aligner: () => lancerOutil3d('aligner'),
+    projeter: () => projeterAuSol(),
     dessin: () => changerOnglet('dessin'),
     esq: () => basculerEsquisses(),
     zs: () => zoomSelection(), tout: () => boite && vue.vues.forEach((v) => vue.cadrerVue(v, boite)),
@@ -8190,9 +8191,31 @@ function basculerEsquisses() {
   majBoutonEsq();
   aide(vue.visibles.esquisse === false ? 'Esquisses masquées (H ou le bouton pour les remontrer).' : 'Esquisses affichées.');
 }
+// Projeter (Project de Rhino) : les esquisses sélectionnées retombent au sol, à plat (hauteur 0).
+// Une esquisse verticale (plan de face) s'écrase sur sa trace au sol.
+function projeterAuSol() {
+  initCAD();
+  const E = projet.esquisse.entites, ids = (cad.sel || []).filter((id) => E.some((e) => e.id === id));
+  if (!ids.length) return aide('Projeter : sélectionne d’abord les esquisses (clic, Maj+clic ou fenêtre), puis Projeter ou PR + Entrée.');
+  let n = 0;
+  for (const id of ids) {
+    const e = E.find((x) => x.id === id), pl = e.plan || { type: 'sol', decal: 0 };
+    if (pl.type !== 'face' && !(pl.decal || 0)) continue;
+    if (pl.type === 'face') {
+      const z = pl.decal || 0, t = transformerCAD(e, ([x]) => [x, -z]);
+      Object.keys(e).forEach((k) => delete e[k]); Object.assign(e, t, { id, calque: t.calque ?? e.calque });
+    }
+    e.plan = { type: 'sol', decal: 0 };
+    n++;
+  }
+  if (!n) return aide('Projeter : ces esquisses sont déjà au sol.');
+  cad.libelle = `Projeter au sol (${n})`; cad.valider();
+  recalculer(true); majEsquisse3D(cad.sel);
+  aide(`${n} esquisse(s) projetée(s) au sol (hauteur 0). Ctrl+Z pour revenir.`);
+}
 // Ligne de commande de la 3D, comme le Dessin et Rhino : AL + Entrée, ME, EX, DE, TO, ZS…
 let commande3d = '';
-const COMMANDES3D = { al: 'aligner', aligner: 'aligner', me: 'mesure', mes: 'mesure', mesurer: 'mesure', di: 'mesure', ex: 'extruder', pe: 'percer', re: 'rectangle', rec: 'rectangle', tx: 'texte', de: 'deplacer', g: 'deplacer', to: 'tourner', ro: 'tourner', t: 'tourner', zs: 'zs', ze: 'tout', h: 'esq', co: 'conge', ch: 'chanfrein' };
+const COMMANDES3D = { al: 'aligner', aligner: 'aligner', me: 'mesure', mes: 'mesure', mesurer: 'mesure', di: 'mesure', ex: 'extruder', pe: 'percer', re: 'rectangle', rec: 'rectangle', tx: 'texte', de: 'deplacer', g: 'deplacer', to: 'tourner', ro: 'tourner', t: 'tourner', zs: 'zs', ze: 'tout', h: 'esq', co: 'conge', ch: 'chanfrein', pr: 'projeter', proj: 'projeter', project: 'projeter' };
 function executerCommande3d(c) {
   const n = COMMANDES3D[c.toLowerCase()];
   if (!n) return aide(`Commande inconnue : ${c.toUpperCase()} (AL aligner · ME mesurer · EX extruder · DE déplacer · TO tourner · ZS zoom · H esquisses)`);
@@ -8201,6 +8224,7 @@ function executerCommande3d(c) {
   if (n === 'zs') return zoomSelection();
   if (n === 'tout') return boite && vue.vues.forEach((v) => vue.cadrerVue(v, boite));
   if (n === 'esq') return basculerEsquisses();
+  if (n === 'projeter') return projeterAuSol();
   $('#aide').textContent = AIDE;
   lancerOutil3d(n);
 }
