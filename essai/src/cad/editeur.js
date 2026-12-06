@@ -117,10 +117,10 @@ export const Calques = {
 
 // Alignement d'une boîte b sur une référence : déplacement (dx, dy) à appliquer
 export const SENS_ALIGN = { H: 'sur la même horizontale', V: 'sur la même verticale', C: 'centré', L: 'aligné à gauche', R: 'aligné à droite', T: 'aligné en haut', B: 'aligné en bas' };
-const SYMBOLE_ALIGN = { H: '═', V: '‖', C: '⊕', L: '⇤', R: '⇥', T: '⤒', B: '⤓' };
+const SYMBOLE_ALIGN = { H: '‖', V: '═', C: '⊕', L: '⇤', R: '⇥', T: '⤒', B: '⤓' };
 function deplacementAlign(sens, decal, ref, b) {
   const cx = (ref.x0 + ref.x1) / 2, cy = (ref.y0 + ref.y1) / 2, bx = (b.x0 + b.x1) / 2, by = (b.y0 + b.y1) / 2;
-  return { H: [0, cy - by + decal], V: [cx - bx + decal, 0], C: [cx - bx, cy - by], L: [ref.x0 - b.x0 + decal, 0], R: [ref.x1 - b.x1 - decal, 0], T: [0, ref.y1 - b.y1 - decal], B: [0, ref.y0 - b.y0 + decal] }[sens];
+  return { H: [cx - bx + decal, 0], V: [0, cy - by + decal], C: [cx - bx, cy - by], L: [ref.x0 - b.x0 + decal, 0], R: [ref.x1 - b.x1 - decal, 0], T: [0, ref.y1 - b.y1 - decal], B: [0, ref.y0 - b.y0 + decal] }[sens];
 }
 
 export class EditeurCAD {
@@ -221,6 +221,8 @@ export class EditeurCAD {
   appliquerContraintes() {
     const C = (this.etat.contraintes ||= []);
     this.etat.contraintes = C.filter((c) => this.entite(c.cible) && this.entite(c.ref) && c.cible !== c.ref);
+    // anciennes contraintes (H = même hauteur avant) : passées au sens de Rhino (H = centre horizontal)
+    for (const c of this.etat.contraintes) if (!c.v) { if (c.sens === 'H') c.sens = 'V'; else if (c.sens === 'V') c.sens = 'H'; c.v = 2; }
     for (let passe = 0; passe < 6; passe++) {
       let bouge = false;
       for (const c of this.etat.contraintes) {
@@ -929,7 +931,7 @@ export class EditeurCAD {
   // ou Entrée pour aligner les objets entre eux. Une valeur tapée avant le clic décale l'alignement.
   async cmd_aligner() {
     const ents = await this.demanderSelection('Clique l’objet à aligner (Maj+clic pour en ajouter)', { multi: false });
-    const sens = await this.demanderChoix('Aligner ( H : même horizontale · V : même verticale · C : centrer · L : à gauche · R : à droite · T : en haut · B : en bas )',
+    const sens = await this.demanderChoix('Aligner ( H : centrer à l’horizontale (centres l’un au-dessus de l’autre) · V : centrer à la verticale (centres à la même hauteur) · C : centrer · L : à gauche · R : à droite · T : en haut · B : en bas )',
       { H: 'H', V: 'V', C: 'C', L: 'L', R: 'R', T: 'T', B: 'B', G: 'L', D: 'R' });
     const ids = ents.map((e) => e.id), bs = ents.map(G.boite);
     const tout = { x0: Math.min(...bs.map((b) => b.x0)), x1: Math.max(...bs.map((b) => b.x1)), y0: Math.min(...bs.map((b) => b.y0)), y1: Math.max(...bs.map((b) => b.y1)) };
@@ -941,7 +943,7 @@ export class EditeurCAD {
       if (e && !ids.includes(e.id)) return G.boite(e);
       return { x0: p[0], x1: p[0], y0: p[1], y1: p[1] };
     };
-    const nomSens = { H: 'sur la même horizontale', V: 'sur la même verticale', C: 'centrés', L: 'à gauche', R: 'à droite', T: 'en haut', B: 'en bas' }[sens];
+    const nomSens = { H: 'centré à l’horizontale', V: 'centré à la verticale', C: 'centrés', L: 'à gauche', R: 'à droite', T: 'en haut', B: 'en bas' }[sens];
     const invite = () => `Aligner ${nomSens} : clique la forme ou le point de référence · Entrée : entre eux ( ${sens !== 'C' ? `Décalage=${fmt(decal)} mm, tape une valeur · ` : ''}K : lien ${garder ? 'gardé' : 'non gardé'} )`;
     this.apercu = (p) => appliquer(refDe(p));
     let p;
@@ -956,9 +958,9 @@ export class EditeurCAD {
     const refE = p && this.toucher(p);
     if (garder && refE && !ids.includes(refE.id)) for (const id of ids) {
       // une seule contrainte par axe et par forme : la nouvelle remplace l'ancienne
-      const axe = (s) => ({ H: 'y', T: 'y', B: 'y', V: 'x', L: 'x', R: 'x', C: 'xy' }[s]);
+      const axe = (s) => ({ H: 'x', T: 'y', B: 'y', V: 'y', L: 'x', R: 'x', C: 'xy' }[s]);
       this.etat.contraintes = this.etat.contraintes.filter((c) => !(c.cible === id && [...axe(c.sens)].some((a) => axe(sens).includes(a))));
-      this.etat.contraintes.push({ cible: id, ref: refE.id, sens, decal });
+      this.etat.contraintes.push({ cible: id, ref: refE.id, sens, decal, v: 2 });
     }
     this.libelle = `${garder && p ? 'Contrainte' : 'Aligner'} ${nomSens}`;
     this.sel = ids;

@@ -771,8 +771,8 @@ const OUTILS3D = {
       if (!this.mode) this.lettre();
     },
     lettre() {
-      const p = panneauOutil3d('Aligner', `<b>R L T B</b> (droite, gauche, haut, bas), <b>V</b> centrer ↔, <b>H</b> centrer ↕, <b>C</b> les deux, puis <b>clique où l’aligner</b> · ${[...idsSel(), ...this.esqs()].join(', ')}`,
-        `<div class="ligne-btn">${[['R', 'Droite'], ['L', 'Gauche'], ['T', 'Haut'], ['B', 'Bas'], ['V', 'Centrer sur la même verticale'], ['H', 'Centrer sur la même horizontale'], ['C', 'Centrer dans les deux sens']].map(([k, n]) => `<button class="btn-mini ${this.mode === k ? 'actif' : ''}" data-al="${k}" title="${n}">${k}</button>`).join('')}</div>`);
+      const p = panneauOutil3d('Aligner', `<b>R L T B</b> (droite, gauche, haut, bas), <b>H</b> centrer ↔, <b>V</b> centrer ↕, <b>C</b> les deux, puis <b>clique où l’aligner</b> · ${[...idsSel(), ...this.esqs()].join(', ')}`,
+        `<div class="ligne-btn">${[['R', 'Droite'], ['L', 'Gauche'], ['T', 'Haut'], ['B', 'Bas'], ['H', 'Centrer à l’horizontale (glisse ↔)'], ['V', 'Centrer à la verticale (glisse ↕)'], ['C', 'Centrer dans les deux sens']].map(([k, n]) => `<button class="btn-mini ${this.mode === k ? 'actif' : ''}" data-al="${k}" title="${n}">${k}</button>`).join('')}</div>`);
       p.querySelectorAll('[data-al]').forEach((b) => (b.onclick = () => this.touche(b.dataset.al)));
     },
     touche(k) {
@@ -796,8 +796,9 @@ const OUTILS3D = {
       if (m === 'T') d[haut.k] = q.p[haut.k] - bord(haut, 1);
       if (m === 'B') d[haut.k] = q.p[haut.k] - bord(haut, -1);
       if (m === 'C') for (const a of [droite, haut]) d[a.k] = q.p[a.k] - (bx.min[a.k] + bx.max[a.k]) / 2;
-      if (m === 'V') d[droite.k] = q.p[droite.k] - (bx.min[droite.k] + bx.max[droite.k]) / 2;
-      if (m === 'H') d[haut.k] = q.p[haut.k] - (bx.min[haut.k] + bx.max[haut.k]) / 2;
+      // comme Rhino : H = centre horizontal (on glisse à gauche/droite), V = centre vertical (on glisse en haut/bas)
+      if (m === 'H') d[droite.k] = q.p[droite.k] - (bx.min[droite.k] + bx.max[droite.k]) / 2;
+      if (m === 'V') d[haut.k] = q.p[haut.k] - (bx.min[haut.k] + bx.max[haut.k]) / 2;
       const r = d.map((t) => Math.round(t * 10) / 10);
       for (const x of projet.modules.filter((y) => ids.includes(y.id))) x.position = x.position.map((t, i) => Math.round((t + r[i]) * 10) / 10);
       if (esqs.length) vue.onGlisserEsquisse(esqs, r, true, true);
@@ -1972,7 +1973,7 @@ function presse3D(k) {
 }
 // Ligne de commande de la 3D, comme le Dessin et Rhino : AL + Entrée, ME, EX, DE, TO, ZS…
 let commande3d = '', minuterieG = null;
-const NOMS_ALIGNER = { R: 'à droite', L: 'à gauche', T: 'en haut', B: 'en bas', C: 'au centre', V: 'centré sur la même verticale', H: 'centré sur la même horizontale' };
+const NOMS_ALIGNER = { R: 'à droite', L: 'à gauche', T: 'en haut', B: 'en bas', C: 'au centre', H: 'centré à l’horizontale', V: 'centré à la verticale' };
 const COMMANDES3D = { bd: 'difference', booleandifference: 'difference', diff: 'difference', difference: 'difference', sp: 'points', solidpton: 'points', pts: 'points', pointson: 'points', rc: 'recuperer', dupfaceborder: 'recuperer', dupborder: 'recuperer', gr: 'grouper', group: 'grouper', grouper: 'grouper', ugr: 'degrouper', ungroup: 'degrouper', degrouper: 'degrouper', ee: 'extruderEntre', exe: 'extruderEntre', sf: 'esquisseFace', esqface: 'esquisseFace', sk: 'esquisseFace', al: 'aligner', aligner: 'aligner', me: 'mesure', mes: 'mesure', mesurer: 'mesure', di: 'mesure', ex: 'extruder', pe: 'percer', re: 'rectangle', rec: 'rectangle', tx: 'texte', de: 'deplacer', g: 'deplacer', to: 'tourner', ro: 'tourner', t: 'tourner', zs: 'zs', ze: 'tout', h: 'esq', co: 'copier', copy: 'copier', copier: 'copier', cg: 'conge', fi: 'conge', ch: 'chanfrein', pr: 'projeter', proj: 'projeter', project: 'projeter' };
 let derniereCommande3d = '';
 function executerCommande3d(c) {
