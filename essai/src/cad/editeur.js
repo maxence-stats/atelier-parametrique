@@ -2,6 +2,7 @@
 // commandes avec invite, points cliqués ou tapés (x,y · @dx,dy · @d<angle · distance · <angle), accrochages,
 // mode Ortho (F8 ou Maj), repères d'alignement, poignées d'édition, annuler.
 import * as G from './geometrie.js';
+import { menuChoix } from './menu.js';
 import { chargerClipper } from '../model/dessin.js';
 
 const ECH = 1000;
@@ -153,6 +154,7 @@ export class EditeurCAD {
   affichees() { return this.etat.entites.filter((e) => Calques.visible(this.etat, e) && (!e.meta?.profil || this.sel.includes(e.id))); }
   cliquables() { return this.affichees().filter((e) => !Calques.verrouille(this.etat, e)); }
   entite(id) { return this.etat.entites.find((e) => e.id === id); }
+  versEcran([x, y]) { const pt = this.svg.createSVGPoint(); pt.x = x; pt.y = -y; const q = pt.matrixTransform(this.svg.getScreenCTM()); return [q.x, q.y]; }
   selectionnees() { return this.sel.map((id) => this.entite(id)).filter(Boolean); }
   // Historique des étapes : une étape par commande terminée, on peut revenir à n'importe laquelle d'un clic
   memoriser() {}
@@ -966,6 +968,20 @@ export class EditeurCAD {
     const groupes = [...plans.values()].map((g) => ({ ...g, zones: G.zonesFermees(g.ents) }));
     const sous = (p) => { let m = null; for (const g of groupes) { const z = G.zoneAuPoint(g.zones, p); if (z && (!m || z.aire < m.z.aire)) m = { g, z }; } return m; };
     const region = (z) => ({ type: 'region', contours: z.contours });
+    const meme = (a, b) => a.z === b.z || (a.entite && a.entite === b.entite);
+    // plusieurs choses sous le clic (surface, grand rectangle entier…) : menu « Lequel ? » au curseur
+    const choisir = async (p) => {
+      const m = sous(p), cs = [];
+      for (const g of groupes) for (const c of G.candidatsSurface(g.ents, g.zones, p)) cs.push({ g, z: c.zone, entite: c.type ? c.entite : null, c });
+      const i0 = cs.findIndex((x) => m && x.z === m.z); if (i0 > 0) cs.unshift(...cs.splice(i0, 1));
+      if (cs.length < 2) return cs[0] || m;
+      const avant = this.apercu, [sx, sy] = this.versEcran(p);
+      this.apercu = () => [...pris.map((x) => region(x.z)), survol !== null ? region(cs[survol].z) : null];
+      let survol = null;
+      const i = await menuChoix(sx, sy, cs.map((x) => G.libelleSurface(x.c)), (k) => { survol = k; this.dessiner(); });
+      this.apercu = avant;
+      return i === null ? undefined : cs[i];
+    };
     const pris = [];
     this.sel = [];
     for (;;) {
@@ -974,16 +990,17 @@ export class EditeurCAD {
       let p;
       try { p = await this.demanderPoint(`Clique les surfaces à extruder (orange au survol), puis Entrée · ${pris.length} choisie(s)`, { finEntree: true, brut: true }); } finally { this.apercuPlein = false; }
       if (p === null) break;
-      const m = sous(p);
+      const m = await choisir(p);
+      if (m === undefined) continue;
       if (!m) { this.note = 'Pas de surface fermée ici'; continue; }
-      const i = pris.findIndex((x) => x.z === m.z);
+      const i = pris.findIndex((x) => meme(x, m));
       if (i >= 0) pris.splice(i, 1); else pris.push(m);
     }
     this.apercu = null;
     if (!pris.length) return [];
     this.memoriser();
     const r2 = (c) => c.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
-    const ents = pris.map(({ g, z }) => this.ajouter({ type: 'region', contours: z.contours.map(r2), meta: { profil: true }, calque: G.calqueVoisin(g.ents, z.contours[0][0]), ...(g.plan && (g.plan.type === 'face' || g.plan.decal) ? { plan: { ...g.plan } } : {}) }));
+    const ents = pris.map(({ g, z, entite }) => entite ? this.entite(entite) : this.ajouter({ type: 'region', contours: z.contours.map(r2), meta: { profil: true }, calque: G.calqueVoisin(g.ents, z.contours[0][0]), ...(g.plan && (g.plan.type === 'face' || g.plan.decal) ? { plan: { ...g.plan } } : {}) }));
     this.sel = ents.map((e) => e.id);
     this.libelle = `Surface${ents.length > 1 ? 's' : ''} fermée${ents.length > 1 ? 's' : ''}`;
     this.valider();
@@ -1051,6 +1068,29 @@ export class EditeurCAD {
   cmd_intersection() { return this.booleen('intersection'); }
 
   // ---------- interaction
+  // tous les traits à portée du clic (pour le menu « Lequel ? »), du plus proche au plus loin
+  touches(brut, filtre = () => true) {
+    const tol = 8 * this.mmParPx, r = [];
+    for (const e of this.cliquables()) {
+      if (!filtre(e)) continue;
+      let d = Infinity;
+      for (const s of G.segments(e)) { const q = G.projeteSurSegment(brut, s); d = Math.min(d, Math.hypot(q[0] - brut[0], q[1] - brut[1])); }
+      if (d < tol) r.push({ e, d });
+    }
+    return r.sort((a, b) => a.d - b.d).map((x) => x.e);
+  }
+  nomEntite(e) {
+    const N = { ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', arc: 'arc', courbe: 'courbe', chemin: 'contour', region: 'région', texte: 'texte', ellipse: 'ellipse' };
+    const b = G.boite(e), r = (v) => Math.round(v * 10) / 10;
+    return `${e.id} (${N[e.type] || e.type}) · ${r(b.x1 - b.x0)} × ${r(b.y1 - b.y0)}`;
+  }
+  async lequel(ents, pt) {
+    if (ents.length < 2) return ents[0] || null;
+    const [x, y] = this.versEcran(pt);
+    const i = await menuChoix(x, y, ents.map((e) => this.nomEntite(e)), (k) => { this.surbrillance = k === null ? null : ents[k]; this.dessiner(); });
+    this.surbrillance = null; this.dessiner();
+    return i === null ? null : ents[i];
+  }
   toucher(brut) {
     const tol = 8 * this.mmParPx;
     let best = null, dm = tol;
@@ -1112,7 +1152,11 @@ export class EditeurCAD {
       if (a?.type === 'nombre' || a?.type === 'texte' || a?.type === 'choix') return;
       this.accroche = acc;
       if (a?.type === 'point') { const pt = a.options.brut ? brut : acc.pt; this.dernier = pt; return this.resoudre(pt); }
-      if (a?.type === 'entite') { const e = this.toucher(brut); if (e && a.options.filtre(e)) return this.resoudre({ e, pt: brut }); this.message('Clique sur une forme'); return; }
+      if (a?.type === 'entite') {
+        const ts = this.touches(brut, a.options.filtre);
+        if (ts.length > 1) { this.lequel(ts, brut).then((e) => { if (e && this.attente === a) this.resoudre({ e, pt: brut }); }); return; }
+        const e = this.toucher(brut); if (e && a.options.filtre(e)) return this.resoudre({ e, pt: brut }); this.message('Clique sur une forme'); return;
+      }
       // poignées
       const tol = 7 * this.mmParPx;
       const g = !a && this.poignees().find(([, p]) => Math.hypot(p[0] - brut[0], p[1] - brut[1]) < tol);
@@ -1182,7 +1226,11 @@ export class EditeurCAD {
         this.valider();
         const lie = gl.ents.find((e) => (this.etat.contraintes || []).some((c) => c.cible === e.id));
         if (lie && !this.attente) this.message(`${lie.id} est contrainte : elle reste sur sa référence. Retire la contrainte (à gauche) pour la bouger librement sur cet axe.`);
-      } else if (gl.deplacer) { this.sel = [gl.seul]; this.valider(); }
+      } else if (gl.deplacer) {
+        const ts = this.touches(this.pointEcran(ev));
+        if (ts.length > 1) { this.lequel(ts, this.pointEcran(ev)).then((e) => { if (e) { this.sel = [e.id]; this.valider(); this.onSelection?.(this.selectionnees()); } this.dessiner(); }); return; }
+        this.sel = [gl.seul]; this.valider();
+      }
       if (gl.boite) {
         const [a, b] = [gl.boite, gl.fin];
         const att = this.attente;
@@ -1193,6 +1241,18 @@ export class EditeurCAD {
           else if (ev.shiftKey || multi) this.sel = [...new Set([...this.sel, ...ids])];
           else this.sel = ids;
         };
+        const ts = Math.hypot(ev.clientX - gl.x0, ev.clientY - gl.y0) < 4 ? this.touches(this.pointEcran(ev)) : [];
+        if (ts.length > 1) {
+          this.lequel(ts, this.pointEcran(ev)).then((e) => {
+            if (e) {
+              if (ev.shiftKey && this.sel.includes(e.id)) this.sel = this.sel.filter((x) => x !== e.id); else combiner([e.id]);
+              this.valider();
+              if (this.attente === att && att?.type === 'selection' && !multi && this.sel.length && !ev.shiftKey && !ev.ctrlKey) this.resoudre(true);
+            }
+            this.dessiner();
+          });
+          return;
+        }
         if (Math.hypot(ev.clientX - gl.x0, ev.clientY - gl.y0) < 4) {
           if (gl.ent && ev.shiftKey && this.sel.includes(gl.ent.id)) this.sel = this.sel.filter((x) => x !== gl.ent.id);
           else combiner(gl.ent ? [gl.ent.id] : []);
@@ -1330,6 +1390,8 @@ export class EditeurCAD {
       const ap = [].concat(this.apercu(this.accroche.pt) || []);
       for (const e of ap) if (e) s += `<path d="${this.chemin(e)}" fill="${this.apercuPlein ? 'rgba(232,140,60,.45)' : 'none'}" fill-rule="evenodd" stroke="#b5652d" stroke-width="${1.5 * k}" stroke-dasharray="${6 * k} ${4 * k}"/>`;
     }
+    // objet survolé dans le menu « Lequel ? »
+    if (this.surbrillance) s += `<path d="${this.chemin(this.surbrillance)}" fill="rgba(40,140,255,.12)" fill-rule="evenodd" stroke="#1e88ff" stroke-width="${4 * k}" stroke-linejoin="round"/>`;
     // poignées
     for (const [, p] of this.poignees()) s += `<rect x="${p[0] - 4 * k}" y="${-p[1] - 4 * k}" width="${8 * k}" height="${8 * k}" fill="#fff" stroke="#d2691e" stroke-width="${1.5 * k}"/>`;
     // cotes de la sélection

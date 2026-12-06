@@ -455,3 +455,28 @@ export function calqueVoisin(ents, p) {
   for (const e of ents) for (const { pts } of echantillonner(e)) for (const q of pts) { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < dmin) { dmin = d; best = e; } }
   return best?.calque;
 }
+
+// Tout ce qui peut être pris sous un clic pour Extruder / Percer : la surface entre les traits (la plus petite)
+// et chaque forme fermée entière qui contient le point (le grand rectangle, même coupé par d'autres traits).
+// Une forme identique à la surface n'est proposée qu'une fois. Ordre : surface, puis formes de la plus petite à la plus grande.
+const NOMS_FORMES = { poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', courbe: 'courbe', chemin: 'contour', region: 'région', ellipse: 'ellipse' };
+export function candidatsSurface(ents, zones, p) {
+  const z = zoneAuPoint(zones, p), out = z ? [{ zone: z }] : [];
+  const formes = [];
+  for (const e of ents) {
+    if (e.meta?.profil || e.type === 'texte') continue;
+    const cs = contoursFermes(e);
+    if (!cs.length || !dedans(p, cs[0]) || cs.slice(1).some((h) => dedans(p, h))) continue;
+    const a = Math.abs(aire(cs[0])) - cs.slice(1).reduce((s, h) => s + Math.abs(aire(h)), 0);
+    if (z && z.contours.length === cs.length && Math.abs(a - Math.abs(z.aire)) < Math.max(1, Math.abs(z.aire) * 0.005)) { out[0].entite = e.id; continue; }
+    if (formes.some((f) => Math.abs(f.zone.aire - a) < 0.5)) continue;
+    formes.push({ zone: { contours: cs, aire: a, entite: e.id }, entite: e.id, type: e.type });
+  }
+  return [...out, ...formes.sort((x, y) => x.zone.aire - y.zone.aire)];
+}
+export function libelleSurface(c) {
+  const b = boite({ type: 'region', contours: c.zone.contours }), r = (v) => Math.round(v * 10) / 10;
+  const dim = `${r(b.x1 - b.x0)} × ${r(b.y1 - b.y0)}`;
+  if (c.type) return `Forme entière ${c.entite} (${NOMS_FORMES[c.type] || c.type}) · ${dim}`;
+  return `${c.zone.contours.length > 1 ? 'Surface avec trou(s)' : 'Surface entre les traits'} · ${dim}`;
+}

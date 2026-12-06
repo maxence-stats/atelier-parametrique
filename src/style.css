@@ -368,3 +368,9 @@ table.edit td { vertical-align: middle; }
 .calques-rhino .cq.objet { display: flex; align-items: center; gap: 2px; }
 .calques-rhino .cq.objet .nom-m { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .calques-rhino .cq.objet.cache .nom-m { opacity: .5; text-decoration: line-through; }
+/* ---------- Menu « Lequel ? » (objets superposés sous le clic) */
+.menu-choix { position: fixed; z-index: 1000; background: #fff; border: 1px solid var(--ligne, #ddd); border-radius: 7px; box-shadow: 0 6px 20px rgba(0,0,0,.18); padding: 4px; min-width: 200px; font-size: 12.5px; }
+.menu-choix .titre { font-size: 11px; color: var(--texte-2, #777); padding: 2px 6px 4px; }
+.menu-choix button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 5px 8px; border-radius: 5px; cursor: pointer; font: inherit; color: inherit; white-space: nowrap; }
+.menu-choix button:hover { background: #fbe6d2; }
+.menu-choix button b { display: inline-block; width: 14px; color: #b5652d; }

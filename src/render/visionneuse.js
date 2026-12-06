@@ -1,5 +1,6 @@
 // Visionneuse 3D : scène studio, modules, quincailleries, cotes, vue éclatée, sélection, déplacement, rendu HD.
 import * as G2 from '../cad/geometrie.js';
+import { menuChoix } from '../cad/menu.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
@@ -380,10 +381,10 @@ export class Visionneuse {
       if (this.outilSol && e.button === 0) return this.outilSol.clic(this.pointSol(e, vue), e, vue);
       if (this.outilPoint && e.button === 0) return this.outilPoint.clic(this.pointMesure(e, vue), e, vue);
       if (this.outilArete && e.button === 0) return this.outilArete.clic(this.areteSous(e, vue, this.outilArete.esquisses), e, vue);
-      if (this.outilZone && e.button === 0) { const z = this.zoneSous(e, vue); if (z) { this.apercuZone(null); return this.outilZone.clic(z, e, vue); } }
+      if (this.outilZone && e.button === 0 && this.zoneSous(e, vue)) { this.apercuZone(null); const oz = this.outilZone; this.choisirZone(e, vue).then((z) => { this.apercuZone(null); if (z && this.outilZone === oz) oz.clic(z, e, vue); }); return; }
       this.clic(e, vue);
     });
-    div.addEventListener('pointermove', (e) => { if (this.poussee) this.bougerPousser(e); else if (this.outilSol) this.outilSol.survol?.(this.pointSol(e, vue), e, vue); else if (this.outilPoint) this.outilPoint.survol?.(this.pointMesure(e, vue), e, vue); else if (this.outilArete && !this.enDeplacement) { const a = this.areteSous(e, vue, this.outilArete.esquisses); this.outilArete.survol?.(a, e, vue); vue.div.style.cursor = a ? 'pointer' : ''; } else if (this.outilZone && !this.enDeplacement) { const z = this.zoneSous(e, vue); this.apercuZone(z); vue.div.style.cursor = z ? 'pointer' : ''; } });
+    div.addEventListener('pointermove', (e) => { if (this.poussee) this.bougerPousser(e); else if (this.outilSol) this.outilSol.survol?.(this.pointSol(e, vue), e, vue); else if (this.outilPoint) this.outilPoint.survol?.(this.pointMesure(e, vue), e, vue); else if (this.outilArete && !this.enDeplacement) { const a = this.areteSous(e, vue, this.outilArete.esquisses); this.outilArete.survol?.(a, e, vue); vue.div.style.cursor = a ? 'pointer' : ''; } else if (this.outilZone && !this.enDeplacement && !document.querySelector('.menu-choix')) { const z = this.zoneSous(e, vue); this.apercuZone(z); vue.div.style.cursor = z ? 'pointer' : ''; } });
     div.addEventListener('pointerleave', () => { if (this.outilZone) this.apercuZone(null); });
     this.setTypeVue(vue, type);
     return vue;
@@ -749,7 +750,16 @@ export class Visionneuse {
     // un trait d'esquisse à moins de 10 px passe avant le meuble (comme une courbe dans Rhino), même s'il est dessous
     // (pas pendant un outil qui attend une pièce : congé, chanfrein, percer…)
     const es = this.esquisse?.visible && this.esquisse.children.length ? this.esquisseSous(e, vue || this.vues[1], 10, true) : {};
-    if (es.trait && (avant || !this.outilActif?.())) { this.vueDernierClic = vue; return this.onEsquisse(es.trait, e); }
+    if (es.trait && (avant || !this.outilActif?.())) {
+      this.vueDernierClic = vue;
+      // plusieurs traits sous le clic : menu « Lequel ? » (comme Rhino), le trait survolé s'allume
+      if (es.traits.length > 1 && this.nomEsquisse) {
+        menuChoix(e.clientX, e.clientY, es.traits.map((id) => this.nomEsquisse(id)), (k) => this.surbrillanceEsquisse(k === null ? null : es.traits[k]))
+          .then((i) => { if (i !== null) this.onEsquisse(es.traits[i], e); });
+        return;
+      }
+      return this.onEsquisse(es.trait, e);
+    }
     const hit = avant ? null : this.viser(e, vue || this.vues[1]);
     // pas de meuble sous la souris : l'intérieur d'une esquisse fermée ?
     if (!hit && es.dedans) return this.onEsquisse(es.dedans, e);
@@ -807,7 +817,7 @@ export class Visionneuse {
     this.esquisse.updateMatrixWorld(true);
     vue.camera.updateMatrixWorld();
     const v = new THREE.Vector3();
-    let trait = null, dedansId = null, aireMin = Infinity;
+    let trait = null, dedansId = null, aireMin = Infinity; const proches = {};
     for (const l of this.esquisse.children) {
       if (l.userData.texteMesh || (l.userData.verrou && !this.preferEsquisse?.())) continue; // verrouillé : cliquable seulement par un outil qui attend une esquisse (Extruder, Percer)
       const pos = l.geometry.attributes.position, pts = [];
@@ -821,6 +831,7 @@ export class Visionneuse {
         const [a, b] = [pts[i], pts[i + 1]], dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy || 1;
         const k = Math.max(0, Math.min(1, ((mx - a[0]) * dx + (my - a[1]) * dy) / L)), d = Math.hypot(a[0] + k * dx - mx, a[1] + k * dy - my);
         if (d <= rayon && (!trait || d < trait.d)) trait = { d, id: l.userData.esquisse };
+        if (d <= rayon) { const id = l.userData.esquisse; if (!(id in proches) || d < proches[id]) proches[id] = d; }
       }
       if (l.userData.ferme && pts.length > 3) {
         let ok = false, aire = 0;
@@ -833,7 +844,7 @@ export class Visionneuse {
         if (ok && aire > 30 && aire < aireMin) { aireMin = aire; dedansId = l.userData.esquisse; }
       }
     }
-    if (detail) return { trait: trait?.id || null, dedans: dedansId };
+    if (detail) return { trait: trait?.id || null, dedans: dedansId, traits: Object.keys(proches).sort((a, b) => proches[a] - proches[b]) };
     return trait?.id || dedansId;
   }
   // Esquisses prises dans une fenêtre de sélection (mêmes règles que pour les meubles)
@@ -978,6 +989,36 @@ export class Visionneuse {
       if (z && (!mieux || z.aire < mieux.zone.aire)) mieux = { plan: g.plan, zone: z };
     }
     return mieux;
+  }
+  surbrillanceEsquisse(id) {
+    for (const o of this.surbEsq || []) { o.parent?.remove(o); }
+    this.surbEsq = [];
+    if (!id || !this.esquisse) return;
+    this.matSurb ||= new THREE.LineBasicMaterial({ color: 0x1e88ff, depthTest: false, transparent: true });
+    for (const l of [...this.esquisse.children]) {
+      if (l.userData.esquisse !== id || !l.geometry || l.userData.texteMesh) continue;
+      const o = new (l.isLineSegments ? THREE.LineSegments : l.isLineLoop ? THREE.LineLoop : THREE.Line)(l.geometry, this.matSurb);
+      l.updateMatrixWorld(true); o.matrixAutoUpdate = false; o.matrix.copy(l.matrixWorld); o.renderOrder = 30;
+      this.scene.add(o); this.surbEsq.push(o);
+    }
+  }
+  // tout ce qui peut être pris sous le clic : surface entre les traits + formes entières (grand rectangle…)
+  zonesSous(e, vue) {
+    const out = [];
+    for (const g of this.outilZone?.groupes || []) {
+      const p = this.pointSurPlanEsq(e, vue, g.plan);
+      if (p) out.push(...G2.candidatsSurface(g.ents || [], g.zones, p).map((c) => ({ ...c, plan: g.plan })));
+    }
+    // la plus petite surface d'abord (celle qu'on voit en orange au survol)
+    const i = out.findIndex((c) => !c.type && c.zone === this.zoneSous(e, vue)?.zone);
+    if (i > 0) out.unshift(...out.splice(i, 1));
+    return out;
+  }
+  async choisirZone(e, vue) {
+    const cs = this.zonesSous(e, vue);
+    if (cs.length < 2) return cs[0] || this.zoneSous(e, vue);
+    const i = await menuChoix(e.clientX, e.clientY, cs.map(G2.libelleSurface), (k) => this.apercuZone(k === null ? null : cs[k]));
+    return i === null ? null : cs[i];
   }
   apercuZone(z) {
     if (this.zoneMesh) { this.zoneMesh.parent?.remove(this.zoneMesh); this.zoneMesh.geometry.dispose(); this.zoneMesh = null; }

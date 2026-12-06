@@ -364,6 +364,7 @@ function groupesZones() {
   return groupes;
 }
 function entiteDeZone({ plan, zone }) {
+  if (zone.entite) return zone.entite; // forme entière choisie dans le menu « Lequel ? »
   const E = projet.esquisse, aireZ = zone.aire, bz = boiteCAD({ type: 'region', contours: zone.contours });
   const g = groupesZones().find((x) => (x.plan.type || 'sol') === (plan.type || 'sol') && (x.plan.decal || 0) === (plan.decal || 0));
   for (const e of g?.ents || []) {
@@ -1555,6 +1556,11 @@ vue.onGlisserEsquisse = (ids, d, fin, avecMeubles = false) => {
   cad.libelle = 'Déplacer l’esquisse (3D)'; cad.valider();
   recalculer(true);
   $('#aide').textContent = txt + ' · Ctrl+Z pour revenir';
+};
+vue.nomEsquisse = (id) => {
+  const e = projet.esquisse.entites.find((x) => x.id === id); if (!e) return id;
+  const b = boiteCAD(e), r = (v) => Math.round(v * 10) / 10;
+  return `${id} (${NOMS_TYPES[e.type] || e.type}) · ${r(b.x1 - b.x0)} × ${r(b.y1 - b.y0)}`;
 };
 vue.onEsquisse = (id, e) => {
   if (outil3d) return outil3d.esquisse?.(id);
