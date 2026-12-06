@@ -358,6 +358,15 @@ table.edit td { vertical-align: middle; }
 .calques-rhino .cq.survol { outline: 2px dashed #b5652d; }
 .calques-rhino .plier { width: 14px; }
 .calques-rhino .nom-m { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calques-rhino .cq.zone-av { box-shadow: inset 0 2px 0 #b5652d; }
+.calques-rhino .cq.zone-ap { box-shadow: inset 0 -2px 0 #b5652d; }
+.calques-rhino .cq .compte { width: auto; min-width: 22px; font-family: var(--mono); font-size: 10.5px; color: var(--texte-2); }
+.menu-cq { position: fixed; z-index: 1000; background: #fff; border: 1px solid var(--ligne); border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.18); padding: 4px; display: flex; flex-direction: column; min-width: 210px; }
+.menu-cq button { border: 0; background: none; text-align: left; padding: 5px 10px; font-size: 12.5px; border-radius: 4px; cursor: pointer; color: var(--texte); }
+.menu-cq button:hover:not(:disabled) { background: #fbf1e7; }
+.menu-cq button:disabled { opacity: .4; cursor: default; }
+.menu-cq button.danger { color: #b03a2e; }
+.menu-cq hr { border: 0; border-top: 1px solid var(--ligne); margin: 3px 0; }
 </style>
   <script type="importmap">
   {
@@ -7434,78 +7443,158 @@ function carteCalques() {
 }
 // meubles choisis : sélection multiple ou meuble seul
 const meublesChoisis = () => (sel.multi || [sel.moduleId]).map((id) => projet.modules.find((m) => m.id === id)).filter(Boolean);
-// Calques façon Rhino / Photoshop : une ligne par calque (couleur, nom, œil, cadenas), ses objets en dessous (dépliables),
-// clic sur le nom = calque courant, ⇣ = y mettre la sélection, glisser un objet sur un calque = l'y passer
-const calquesOuverts = new Set();
+// Calques façon Rhino : arborescence (calques et sous-calques), glisser un calque au-dessus / en dessous / dedans,
+// glisser un objet sur un calque, clic droit = menu (ajouter la sélection, sous-calque, renommer, couleur, masquer, supprimer).
+// Masquer ou verrouiller un parent agit sur ses enfants. Même panneau dans le Dessin et la 3D.
+const calquesFermes = new Set(), calquesOuverts = new Set();
+const NOMS_TYPES = { ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', arc: 'arc', courbe: 'courbe', chemin: 'contour', region: 'région', texte: 'texte' };
+function fermerMenuCalque() { document.querySelector('.menu-cq')?.remove(); }
 function listeCalques() {
-  const E = etatMeubles(), K = E.calques, c = document.createElement('div');
-  const ES = projet.esquisse;
+  const E = etatMeubles(), ES = projet.esquisse, c = document.createElement('div');
+  let K = ES.calques;
   c.className = 'calques-esq calques-rhino';
   const objets = (id) => [...projet.modules.filter((m) => m.calque === id).map((m) => ({ t: 'm', id: m.id, nom: `${m.id} · ${nomTypo(m)}` })),
-    ...(ES.entites || []).filter((e) => e.calque === id).map((e) => ({ t: 'e', id: e.id, nom: `${e.id} · ${{ ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', arc: 'arc', courbe: 'courbe', chemin: 'contour', region: 'région', texte: 'texte' }[e.type] || e.type}` }))];
-  const choisis = new Set([...meublesChoisis().map((m) => m.id), ...(cad?.sel || [])]);
+    ...(ES.entites || []).filter((e) => e.calque === id).map((e) => ({ t: 'e', id: e.id, nom: `${e.id} · ${NOMS_TYPES[e.type] || e.type}` }))];
+  const choisis = new Set([...(onglet === '3d' ? meublesChoisis().map((m) => m.id) : []), ...(cad?.sel || [])]);
+  const selection = () => [...(onglet === '3d' ? meublesChoisis().map((m) => ({ t: 'm', id: m.id })) : []), ...(cad?.sel || []).map((id) => ({ t: 'e', id }))];
+  const enfants = (id) => K.filter((k) => (k.parent || null) === id);
+  const chaine = (k) => Calques.chaine(ES, k);
   const ligne = (k, prof) => {
-    const ob = objets(k.id), ouvert = calquesOuverts.has(k.id);
-    return `<div class="cq ${k.id === ES.calqueActif ? 'actif' : ''} ${k.visible === false ? 'cache' : ''}" data-c="${k.id}" style="padding-left:${4 + prof * 14}px" title="Clic : calque courant (les nouveaux objets y vont)">
-      <button class="oeil plier" data-p>${ob.length ? (ouvert ? '▾' : '▸') : ' '}</button>
+    const ob = objets(k.id), sous = enfants(k.id).length, ferme = calquesFermes.has(k.id), voirObj = calquesOuverts.has(k.id);
+    const cache = chaine(k).some((x) => x.visible === false), verrou = chaine(k).some((x) => x.verrou);
+    const herite = (cache && k.visible !== false) || (verrou && !k.verrou);
+    return `<div class="cq ${k.id === ES.calqueActif ? 'actif' : ''} ${cache ? 'cache' : ''}" draggable="true" data-c="${k.id}" style="padding-left:${4 + prof * 16}px" title="Clic : calque courant · glisser pour ranger (haut / bas / dedans) · clic droit : menu${herite ? ' · masqué ou verrouillé par son parent' : ''}">
+      <button class="oeil plier" data-p title="Déplier / replier">${sous ? (ferme ? '▸' : '▾') : ' '}</button>
       <input type="color" data-col value="${k.couleur}" title="Couleur du calque (traits et contours)">
       <input type="text" class="nom" data-nom value="${ech(k.nom)}" title="Double-clic pour renommer" readonly>
-      <small>${ob.length}</small>
-      <button class="oeil" data-v title="Afficher / masquer">${k.visible === false ? '◌' : '👁'}</button>
-      <button class="oeil" data-l title="Verrouiller">${k.verrou ? '🔒' : '🔓'}</button>
-      <button class="btn-mini" data-m title="Mettre la sélection dans ce calque">⇣</button>
-      <button class="btn-mini danger" data-x title="Supprimer le calque (ses objets vont dans un autre)">✕</button></div>`
-      + (ouvert ? ob.map((o) => `<div class="cq objet ${choisis.has(o.id) ? 'choisi' : ''}" draggable="true" data-obj="${o.t}:${o.id}" style="padding-left:${30 + prof * 14}px"><span class="nom-m">${ech(o.nom)}</span></div>`).join('') : '');
+      <button class="oeil compte" data-o title="Voir / cacher la liste des objets">${ob.length}${ob.length ? (voirObj ? '▴' : '▾') : ''}</button>
+      <button class="oeil" data-v title="Afficher / masquer (avec ses sous-calques)">${k.visible === false ? '◌' : '👁'}</button>
+      <button class="oeil" data-l title="Verrouiller (avec ses sous-calques)">${k.verrou ? '🔒' : '🔓'}</button>
+      <button class="btn-mini" data-m title="Mettre la sélection dans ce calque">⇣</button></div>`
+      + (voirObj ? ob.slice(0, 40).map((o) => `<div class="cq objet ${choisis.has(o.id) ? 'choisi' : ''}" draggable="true" data-obj="${o.t}:${o.id}" style="padding-left:${34 + prof * 16}px"><span class="nom-m">${ech(o.nom)}</span></div>`).join('')
+        + (ob.length > 40 ? `<div class="note" style="padding-left:${34 + prof * 16}px">… ${ob.length - 40} autres</div>` : '') : '');
   };
-  const arbre = (parent, prof) => K.filter((k) => (k.parent || null) === parent).map((k) => ligne(k, prof) + arbre(k.id, prof + 1)).join('');
-  c.innerHTML = `<div class="ligne-btn" style="margin:0 0 4px"><button class="btn-mini" data-nouveau>＋ Nouveau calque</button></div>${arbre(null, 0)}
-    <div class="note">Clic sur un calque = calque courant · ⇣ ou glisser un objet sur un calque pour l’y passer (${choisis.size} sélectionné(s)) · la couleur colore les traits et, en « Contours », les arêtes.</div>`;
-  const apres = () => { recalculer(true); majEsquisse3D(cad?.sel); };
-  c.querySelector('[data-nouveau]').onclick = () => {
-    const num = Math.max(0, ...K.map((k) => +String(k.id).slice(1) || 0)) + 1;
-    K.push({ id: 'C' + num, nom: `Calque ${num}`, couleur: COULEURS_CALQUES[num % COULEURS_CALQUES.length], visible: true, verrou: false, parent: null });
-    ES.calqueActif = 'C' + num; apres();
+  const arbre = (parent, prof) => enfants(parent).map((k) => ligne(k, prof) + (calquesFermes.has(k.id) ? '' : arbre(k.id, prof + 1))).join('');
+  c.innerHTML = `<div class="ligne-btn" style="margin:0 0 4px"><button class="btn-mini" data-nouveau>＋ Calque</button><button class="btn-mini" data-sous>＋ Sous-calque</button></div><div class="arbre-cq">${arbre(null, 0)}</div>
+    <div class="note">Glisse un calque sur le haut / bas d’un autre pour le ranger, au milieu pour en faire un sous-calque. Glisse un objet sur un calque, ou clic droit › Ajouter la sélection (${choisis.size}).</div>`;
+  const apres = (nom) => {
+    fermerMenuCalque();
+    if (cad) { cad.libelle = nom; }
+    histoire.nom = nom;
+    recalculer(true);
+    if (onglet === 'dessin') panneauDessin();
+  };
+  const nouveau = (parent) => {
+    const num = Math.max(0, ...K.map((k) => +String(k.id).slice(1) || 0)) + 1, id = 'C' + num;
+    K.push({ id, nom: parent ? `${K.find((k) => k.id === parent).nom} · ${num}` : `Calque ${num}`, couleur: COULEURS_CALQUES[num % COULEURS_CALQUES.length], visible: true, verrou: false, parent: parent || null });
+    if (parent) calquesFermes.delete(parent);
+    ES.calqueActif = id; apres('Nouveau calque');
   };
   const deplacerVers = (id, liste) => {
+    if (!liste.length) return aide('Sélectionne d’abord des objets ou des tracés, puis ajoute-les au calque.');
     for (const o of liste) { if (o.t === 'm') { const m = projet.modules.find((x) => x.id === o.id); if (m) m.calque = id; } else { const e = ES.entites.find((x) => x.id === o.id); if (e) e.calque = id; } }
-    calquesOuverts.add(id); apres();
+    apres(`Vers ${K.find((k) => k.id === id)?.nom}`);
   };
+  // range le calque src : avant / après la cible (même parent) ou dedans (sous-calque)
+  const ranger = (srcId, cible, zone) => {
+    const src = K.find((k) => k.id === srcId);
+    if (!src || src === cible) return;
+    if (chaine(cible).includes(src)) return aide('Un calque ne peut pas aller dans un de ses sous-calques.');
+    K.splice(K.indexOf(src), 1);
+    if (zone === 'dans') { src.parent = cible.id; calquesFermes.delete(cible.id); K.push(src); }
+    else { src.parent = cible.parent || null; K.splice(K.indexOf(cible) + (zone === 'ap' ? 1 : 0), 0, src); }
+    apres('Ranger le calque');
+  };
+  const supprimer = (k) => {
+    if (K.length < 2) return aide('Il faut garder au moins un calque.');
+    const dest = k.parent || K.find((x) => x.id !== k.id && x.parent !== k.id)?.id || K.find((x) => x.id !== k.id).id;
+    projet.modules.forEach((m) => { if (m.calque === k.id) m.calque = dest; });
+    ES.entites.forEach((x) => { if (x.calque === k.id) x.calque = dest; });
+    K.forEach((x) => { if (x.parent === k.id) x.parent = k.parent || null; });
+    ES.calques = K = K.filter((x) => x !== k);
+    if (ES.calqueActif === k.id) ES.calqueActif = dest;
+    apres(`Supprimer ${k.nom}`);
+  };
+  const renommer = (row) => { const n = row.querySelector('[data-nom]'); n.readOnly = false; n.focus(); n.select(); };
+  const choisirObjets = (k) => {
+    const ids = new Set(K.filter((x) => chaine(x).includes(k)).map((x) => x.id));
+    const ents = ES.entites.filter((e) => ids.has(e.calque) && Calques.visible(ES, e)).map((e) => e.id);
+    const mods = onglet === '3d' ? projet.modules.filter((m) => ids.has(m.calque)).map((m) => m.id) : [];
+    fermerMenuCalque();
+    if (mods.length && !ents.length) { if (cad) cad.sel = []; return choisir({ moduleId: mods[0], pieceId: null, multi: mods.length > 1 ? mods : undefined }); }
+    initCAD(); cad.sel = ents; esqSel = ents[0] || null;
+    if (onglet === 'dessin') { cad.dessiner(); panneauDessin(); } else { majEsquisse3D(cad.sel); afficherInspecteur(); }
+  };
+  const menu = (k, row, x, y) => {
+    fermerMenuCalque();
+    const n = selection().length, m = document.createElement('div');
+    m.className = 'menu-cq';
+    const items = [['actif', 'Calque courant'], ['ajout', `Ajouter la sélection à ce calque (${n})`, !n], ['choisir', 'Sélectionner ses objets'], ['-'],
+      ['sous', 'Nouveau sous-calque'], ['ren', 'Renommer'], ['coul', 'Couleur…'], ['vis', k.visible === false ? 'Afficher' : 'Masquer'], ['ver', k.verrou ? 'Déverrouiller' : 'Verrouiller'],
+      ['racine', 'Sortir du calque parent', !k.parent], ['-'], ['sup', 'Supprimer le calque']];
+    m.innerHTML = items.map(([a, l, off]) => (a === '-' ? '<hr>' : `<button data-a="${a}" ${off ? 'disabled' : ''} class="${a === 'sup' ? 'danger' : ''}">${l}</button>`)).join('');
+    document.body.appendChild(m);
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.min(x, innerWidth - r.width - 4) + 'px'; m.style.top = Math.min(y, innerHeight - r.height - 4) + 'px';
+    m.onmousedown = (ev) => ev.stopPropagation();
+    m.onclick = (ev) => {
+      const a = ev.target.closest('button')?.dataset.a; if (!a) return;
+      if (a === 'actif') { ES.calqueActif = k.id; apres('Calque courant'); }
+      else if (a === 'ajout') deplacerVers(k.id, selection());
+      else if (a === 'choisir') choisirObjets(k);
+      else if (a === 'sous') nouveau(k.id);
+      else if (a === 'ren') { fermerMenuCalque(); renommer(row); }
+      else if (a === 'coul') { fermerMenuCalque(); row.querySelector('[data-col]').click(); }
+      else if (a === 'vis') { k.visible = k.visible === false; if (k.visible === false && cad) cad.sel = cad.sel.filter((id) => Calques.visible(ES, ES.entites.find((x) => x.id === id) || {})); apres(k.visible === false ? `Masquer ${k.nom}` : `Afficher ${k.nom}`); }
+      else if (a === 'ver') { k.verrou = !k.verrou; apres(k.verrou ? `Verrouiller ${k.nom}` : `Déverrouiller ${k.nom}`); }
+      else if (a === 'racine') { const p = K.find((x) => x.id === k.parent); ranger(k.id, p, 'ap'); }
+      else if (a === 'sup') supprimer(k);
+    };
+    setTimeout(() => document.addEventListener('mousedown', fermerMenuCalque, { once: true }), 0);
+  };
+  c.querySelector('[data-nouveau]').onclick = () => nouveau(null);
+  c.querySelector('[data-sous]').onclick = () => nouveau(ES.calqueActif);
+  const zoneDe = (row, ev) => { const r = row.getBoundingClientRect(), f = (ev.clientY - r.top) / r.height; return f < 0.28 ? 'av' : f > 0.72 ? 'ap' : 'dans'; };
+  let glisse = null;
   c.querySelectorAll('[data-c]').forEach((row) => {
     const k = K.find((x) => x.id === row.dataset.c);
-    row.onclick = (ev) => { if (ev.target.closest('button, input[type=color]')) return; if (ES.calqueActif !== k.id) { ES.calqueActif = k.id; apres(); } };
-    row.querySelector('[data-p]').onclick = () => { calquesOuverts.has(k.id) ? calquesOuverts.delete(k.id) : calquesOuverts.add(k.id); afficherInspecteur(); };
+    row.onclick = (ev) => { if (ev.target.closest('button, input[type=color]') || !row.querySelector('[data-nom]').readOnly) return; if (ES.calqueActif !== k.id) { ES.calqueActif = k.id; apres('Calque courant'); } };
+    row.oncontextmenu = (ev) => { ev.preventDefault(); ev.stopPropagation(); menu(k, row, ev.clientX, ev.clientY); };
+    row.querySelector('[data-p]').onclick = () => { calquesFermes.has(k.id) ? calquesFermes.delete(k.id) : calquesFermes.add(k.id); apres(); };
+    row.querySelector('[data-o]').onclick = () => { calquesOuverts.has(k.id) ? calquesOuverts.delete(k.id) : calquesOuverts.add(k.id); onglet === 'dessin' ? panneauDessin() : afficherInspecteur(); };
     const nom = row.querySelector('[data-nom]');
-    nom.ondblclick = () => { nom.readOnly = false; nom.select(); };
-    nom.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') nom.blur(); };
-    nom.onchange = () => { k.nom = nom.value.trim() || k.nom; apres(); };
-    row.querySelector('[data-v]').onclick = () => { k.visible = k.visible === false; apres(); };
-    row.querySelector('[data-l]').onclick = () => { k.verrou = !k.verrou; apres(); };
-    row.querySelector('[data-col]').onchange = (ev) => { k.couleur = ev.target.value; apres(); };
-    row.querySelector('[data-m]').onclick = () => {
-      const l = [...meublesChoisis().map((m) => ({ t: 'm', id: m.id })), ...(cad?.sel || []).map((id) => ({ t: 'e', id }))];
-      if (!l.length) return aide('Sélectionne d’abord des objets ou des tracés, puis ⇣ sur le calque.');
-      deplacerVers(k.id, l);
+    nom.ondblclick = () => renommer(row);
+    nom.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') nom.blur(); if (ev.key === 'Escape') { nom.value = k.nom; nom.blur(); } };
+    nom.onblur = () => { nom.readOnly = true; const v = nom.value.trim(); if (v && v !== k.nom) { k.nom = v; apres('Renommer le calque'); } };
+    row.querySelector('[data-v]').onclick = () => { k.visible = k.visible === false; if (k.visible === false && cad) cad.sel = cad.sel.filter((id) => Calques.visible(ES, ES.entites.find((x) => x.id === id) || {})); apres(k.visible === false ? `Masquer ${k.nom}` : `Afficher ${k.nom}`); };
+    row.querySelector('[data-l]').onclick = () => { k.verrou = !k.verrou; apres(k.verrou ? `Verrouiller ${k.nom}` : `Déverrouiller ${k.nom}`); };
+    row.querySelector('[data-col]').onchange = (ev) => { k.couleur = ev.target.value; apres(`Couleur ${k.nom}`); };
+    row.querySelector('[data-m]').onclick = () => deplacerVers(k.id, selection());
+    row.ondragstart = (ev) => { glisse = 'cq:' + k.id; ev.dataTransfer.setData('text/plain', glisse); ev.dataTransfer.effectAllowed = 'move'; };
+    const nettoyer = () => row.classList.remove('survol', 'zone-av', 'zone-ap');
+    row.ondragover = (ev) => {
+      ev.preventDefault(); nettoyer();
+      const d = glisse || '';
+      if (d.startsWith('cq:')) row.classList.add({ av: 'zone-av', ap: 'zone-ap', dans: 'survol' }[zoneDe(row, ev)]); else row.classList.add('survol');
     };
-    row.querySelector('[data-x]').onclick = () => {
-      if (K.length < 2) return aide('Il faut garder au moins un calque.');
-      const dest = k.parent || K.find((x) => x.id !== k.id && x.parent !== k.id)?.id || K.find((x) => x.id !== k.id).id;
-      projet.modules.forEach((m) => { if (m.calque === k.id) m.calque = dest; });
-      ES.entites.forEach((x) => { if (x.calque === k.id) x.calque = dest; });
-      K.forEach((x) => { if (x.parent === k.id) x.parent = k.parent || null; });
-      ES.calques = K.filter((x) => x !== k);
-      if (ES.calqueActif === k.id) ES.calqueActif = dest;
-      apres();
+    row.ondragleave = nettoyer;
+    row.ondrop = (ev) => {
+      ev.preventDefault(); nettoyer();
+      const d = ev.dataTransfer.getData('text/plain') || glisse || ''; glisse = null;
+      const [t, id] = d.split(':'); if (!id) return;
+      if (t === 'cq') ranger(id, k, zoneDe(row, ev)); else deplacerVers(k.id, [{ t, id }]);
     };
-    row.ondragover = (ev) => { ev.preventDefault(); row.classList.add('survol'); };
-    row.ondragleave = () => row.classList.remove('survol');
-    row.ondrop = (ev) => { ev.preventDefault(); row.classList.remove('survol'); const [t, id] = (ev.dataTransfer.getData('text/plain') || '').split(':'); if (id) deplacerVers(k.id, [{ t, id }]); };
   });
   c.querySelectorAll('[data-obj]').forEach((d) => {
     const [t, id] = d.dataset.obj.split(':');
-    d.ondragstart = (ev) => ev.dataTransfer.setData('text/plain', d.dataset.obj);
+    d.ondragstart = (ev) => { glisse = d.dataset.obj; ev.dataTransfer.setData('text/plain', d.dataset.obj); ev.stopPropagation(); };
     d.onclick = (ev) => {
-      if (t === 'm') { esqSel = null; if (cad) cad.sel = []; choisir({ moduleId: id, pieceId: null }); }
-      else { initCAD(); cad.sel = ev.shiftKey ? [...new Set([...cad.sel, id])] : [id]; esqSel = id; sel = { moduleId: null, pieceId: null, ouverts: sel.ouverts, calques: sel.calques }; vue.selectionner(sel); majEsquisse3D(cad.sel); afficherInspecteur(); }
+      if (t === 'm') { if (onglet !== '3d') return; esqSel = null; if (cad) cad.sel = []; choisir({ moduleId: id, pieceId: null }); }
+      else {
+        initCAD(); cad.sel = ev.shiftKey ? [...new Set([...cad.sel, id])] : [id]; esqSel = id;
+        if (onglet === 'dessin') { cad.dessiner(); panneauDessin(); }
+        else { sel = { moduleId: null, pieceId: null, ouverts: sel.ouverts, calques: sel.calques }; vue.selectionner(sel); majEsquisse3D(cad.sel); afficherInspecteur(); }
+      }
     };
   });
   return c;
@@ -9078,50 +9167,11 @@ function editerMeuble(s, x, y) {
 function apresCalques(nom) { cad.libelle = nom; cad.valider(); majEsquisse3D(); if (onglet === '3d') afficherInspecteur(); else panneauDessin(); }
 function carteCalquesEsquisse() {
   initCAD();
-  const E = projet.esquisse, c = document.createElement('div');
-  Calques.preparer(E);
-  c.className = 'carte calques-esq';
-  const n = (id) => (E.entites || []).filter((x) => x.calque === id).length;
-  const ligne = (k, prof) => `<div class="cq ${k.id === E.calqueActif ? 'actif' : ''} ${k.visible === false ? 'cache' : ''}" data-c="${k.id}" style="padding-left:${4 + prof * 14}px">
-      <input type="radio" name="cq-actif" data-a ${k.id === E.calqueActif ? 'checked' : ''} title="Calque actif : les nouvelles formes y vont">
-      <button class="oeil" data-v title="Afficher / cacher">${k.visible === false ? '◌' : '●'}</button>
-      <button class="oeil" data-l title="${k.verrou ? 'Verrouillé : visible mais pas sélectionnable' : 'Verrouiller'}">${k.verrou ? '🔒' : '🔓'}</button>
-      <input type="color" data-col value="${k.couleur}" title="Couleur du calque">
-      <input type="text" class="nom" data-nom value="${ech(k.nom)}" title="Nom du calque (clique pour renommer)">
-      <small>${n(k.id)}</small>
-      <button class="btn-mini" data-m title="Mettre la sélection dans ce calque">⇣</button>
-      <button class="btn-mini" data-s title="Ajouter un sous-calque">＋</button>
-      <button class="btn-mini danger" data-x title="Supprimer le calque (ses formes vont dans le calque parent)">✕</button></div>`;
-  const arbre = (parent, prof) => E.calques.filter((k) => (k.parent || null) === parent).map((k) => ligne(k, prof) + arbre(k.id, prof + 1)).join('');
-  c.innerHTML = `<div class="carte-titre"><h2 style="margin:0">Calques d’esquisse</h2><button class="btn-mini" data-nouveau>＋ Calque</button></div>${arbre(null, 0)}
-    <div class="note">● actif · ⇣ y met la sélection (${cad.sel.length}) · ＋ sous-calque. Un calque caché cache ses sous-calques.</div>`;
-  const nouveau = (parent) => {
-    const num = Math.max(0, ...E.calques.map((k) => +String(k.id).slice(1) || 0)) + 1;
-    E.calques.push({ id: 'C' + num, nom: parent ? `${E.calques.find((k) => k.id === parent).nom} · ${num}` : `Calque ${num}`, couleur: COULEURS_CALQUES[num % COULEURS_CALQUES.length], visible: true, verrou: false, parent: parent || null });
-    E.calqueActif = 'C' + num;
-    apresCalques('Nouveau calque');
-  };
-  c.querySelector('[data-nouveau]').onclick = () => nouveau(null);
-  c.querySelectorAll('[data-c]').forEach((row) => {
-    const k = E.calques.find((x) => x.id === row.dataset.c);
-    row.querySelector('[data-a]').onchange = () => { E.calqueActif = k.id; sauver(); apresCalques('Calque actif'); };
-    row.querySelector('[data-v]').onclick = () => { k.visible = k.visible === false; if (k.visible === false) cad.sel = cad.sel.filter((id) => Calques.visible(E, E.entites.find((x) => x.id === id) || {})); apresCalques(k.visible === false ? `Cacher ${k.nom}` : `Afficher ${k.nom}`); };
-    row.querySelector('[data-l]').onclick = () => { k.verrou = !k.verrou; apresCalques(k.verrou ? `Verrouiller ${k.nom}` : `Déverrouiller ${k.nom}`); };
-    row.querySelector('[data-col]').onchange = (ev) => { k.couleur = ev.target.value; apresCalques(`Couleur ${k.nom}`); };
-    row.querySelector('[data-nom]').onchange = (ev) => { k.nom = ev.target.value.trim() || k.nom; apresCalques('Renommer le calque'); };
-    row.querySelector('[data-nom]').onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') ev.target.blur(); };
-    row.querySelector('[data-m]').onclick = () => { if (!cad.sel.length) return aide('Sélectionne d’abord des formes (clic, ou fenêtre), puis ⇣ sur le calque.'); cad.selectionnees().forEach((x) => (x.calque = k.id)); apresCalques(`Vers ${k.nom}`); };
-    row.querySelector('[data-s]').onclick = () => nouveau(k.id);
-    row.querySelector('[data-x]').onclick = () => {
-      if (E.calques.length < 2) return aide('Il faut garder au moins un calque.');
-      const dest = k.parent || E.calques.find((x) => x.id !== k.id && x.parent !== k.id)?.id || E.calques.find((x) => x.id !== k.id).id;
-      E.entites.forEach((x) => { if (x.calque === k.id) x.calque = dest; });
-      E.calques.forEach((x) => { if (x.parent === k.id) x.parent = k.parent || null; });
-      E.calques = E.calques.filter((x) => x !== k);
-      if (E.calqueActif === k.id) E.calqueActif = dest;
-      apresCalques(`Supprimer ${k.nom}`);
-    };
-  });
+  Calques.preparer(projet.esquisse);
+  const c = document.createElement('div');
+  c.className = 'carte';
+  c.innerHTML = '<h2>Calques</h2>';
+  c.appendChild(listeCalques());
   return c;
 }
 

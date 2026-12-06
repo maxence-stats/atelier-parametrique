@@ -349,3 +349,12 @@ table.edit td { vertical-align: middle; }
 .calques-rhino .cq.survol { outline: 2px dashed #b5652d; }
 .calques-rhino .plier { width: 14px; }
 .calques-rhino .nom-m { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calques-rhino .cq.zone-av { box-shadow: inset 0 2px 0 #b5652d; }
+.calques-rhino .cq.zone-ap { box-shadow: inset 0 -2px 0 #b5652d; }
+.calques-rhino .cq .compte { width: auto; min-width: 22px; font-family: var(--mono); font-size: 10.5px; color: var(--texte-2); }
+.menu-cq { position: fixed; z-index: 1000; background: #fff; border: 1px solid var(--ligne); border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.18); padding: 4px; display: flex; flex-direction: column; min-width: 210px; }
+.menu-cq button { border: 0; background: none; text-align: left; padding: 5px 10px; font-size: 12.5px; border-radius: 4px; cursor: pointer; color: var(--texte); }
+.menu-cq button:hover:not(:disabled) { background: #fbf1e7; }
+.menu-cq button:disabled { opacity: .4; cursor: default; }
+.menu-cq button.danger { color: #b03a2e; }
+.menu-cq hr { border: 0; border-top: 1px solid var(--ligne); margin: 3px 0; }
