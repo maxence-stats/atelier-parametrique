@@ -938,8 +938,8 @@ function listeCalques() {
   const E = etatMeubles(), ES = projet.esquisse, c = document.createElement('div');
   let K = ES.calques;
   c.className = 'calques-esq calques-rhino';
-  const objets = (id) => [...projet.modules.filter((m) => m.calque === id).map((m) => ({ t: 'm', id: m.id, nom: `${m.id} · ${nomTypo(m)}` })),
-    ...(ES.entites || []).filter((e) => e.calque === id && !e.meta?.profil).map((e) => ({ t: 'e', id: e.id, nom: `${e.id} · ${NOMS_TYPES[e.type] || e.type}` }))];
+  const objets = (id) => [...projet.modules.filter((m) => m.calque === id).map((m) => ({ t: 'm', id: m.id, x: m, nom: `${m.id} · ${nomTypo(m)}` })),
+    ...(ES.entites || []).filter((e) => e.calque === id && !e.meta?.profil).map((e) => ({ t: 'e', id: e.id, x: e, nom: `${e.id} · ${NOMS_TYPES[e.type] || e.type}` }))];
   const choisis = new Set([...(onglet === '3d' ? meublesChoisis().map((m) => m.id) : []), ...(cad?.sel || [])]);
   const selection = () => [...(onglet === '3d' ? meublesChoisis().map((m) => ({ t: 'm', id: m.id })) : []), ...(cad?.sel || []).map((id) => ({ t: 'e', id }))];
   const enfants = (id) => K.filter((k) => (k.parent || null) === id);
@@ -956,7 +956,8 @@ function listeCalques() {
       <button class="oeil" data-v title="Afficher / masquer (avec ses sous-calques)">${k.visible === false ? '<span style="opacity:.45">⊘</span>' : '👁'}</button>
       <button class="oeil" data-l title="Verrouiller (avec ses sous-calques)">${k.verrou ? '🔒' : '🔓'}</button>
       <button class="btn-mini" data-m title="Mettre la sélection dans ce calque">⇣</button></div>`
-      + (voirObj ? ob.slice(0, 40).map((o) => `<div class="cq objet ${choisis.has(o.id) ? 'choisi' : ''}" draggable="true" data-obj="${o.t}:${o.id}" style="padding-left:${34 + prof * 16}px"><span class="nom-m">${ech(o.nom)}</span></div>`).join('')
+      + (voirObj ? ob.slice(0, 40).map((o) => `<div class="cq objet ${choisis.has(o.id) ? 'choisi' : ''} ${o.x.masque || cache ? 'cache' : ''}" draggable="true" data-obj="${o.t}:${o.id}" style="padding-left:${34 + prof * 16}px"><span class="nom-m">${ech(o.nom)}</span>`
+        + `<button class="oeil" data-ov title="Afficher / masquer cet objet">${o.x.masque ? '<span style="opacity:.45">⊘</span>' : '👁'}</button><button class="oeil" data-ol title="Verrouiller cet objet">${o.x.bloque ? '🔒' : '🔓'}</button></div>`).join('')
         + (ob.length > 40 ? `<div class="note" style="padding-left:${34 + prof * 16}px">… ${ob.length - 40} autres</div>` : '') : '');
   };
   const arbre = (parent, prof) => enfants(parent).map((k) => ligne(k, prof) + (calquesFermes.has(k.id) ? '' : arbre(k.id, prof + 1))).join('');
@@ -1072,8 +1073,11 @@ function listeCalques() {
   });
   c.querySelectorAll('[data-obj]').forEach((d) => {
     const [t, id] = d.dataset.obj.split(':');
+    const x = t === 'm' ? projet.modules.find((m) => m.id === id) : ES.entites.find((e) => e.id === id);
+    d.querySelector('[data-ov]').onclick = (ev) => { ev.stopPropagation(); if (!x) return; x.masque = !x.masque; if (x.masque) { if (cad) cad.sel = cad.sel.filter((i) => i !== id); if (t === 'm' && (sel.moduleId === id || sel.multi?.includes(id))) sel = { moduleId: null, pieceId: null, ouverts: sel.ouverts, calques: sel.calques }; } apres(x.masque ? `Masquer ${id}` : `Afficher ${id}`); };
+    d.querySelector('[data-ol]').onclick = (ev) => { ev.stopPropagation(); if (!x) return; x.bloque = !x.bloque; apres(x.bloque ? `Verrouiller ${id}` : `Déverrouiller ${id}`); };
     d.ondragstart = (ev) => { glisse = d.dataset.obj; ev.dataTransfer.setData('text/plain', d.dataset.obj); ev.stopPropagation(); };
-    d.onclick = (ev) => {
+    d.onclick = (ev) => { if (ev.target.closest("button")) return;
       if (t === 'm') { if (onglet !== '3d') return; esqSel = null; if (cad) cad.sel = []; choisir({ moduleId: id, pieceId: null }); }
       else {
         initCAD(); cad.sel = ev.shiftKey ? [...new Set([...cad.sel, id])] : [id]; esqSel = id;

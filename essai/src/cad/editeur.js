@@ -103,8 +103,9 @@ export const Calques = {
   de(etat, e) { if (!etat.calques?.length) return null; return etat.calques.find((c) => c.id === e.calque) || etat.calques[0]; },
   // un calque caché cache aussi ses sous-calques
   chaine(etat, c) { const l = []; for (let x = c, n = 0; x && n < 20; x = etat.calques.find((y) => y.id === x.parent), n++) l.push(x); return l; },
-  visible(etat, e) { const c = Calques.de(etat, e); return !c || Calques.chaine(etat, c).every((x) => x.visible !== false); },
-  verrouille(etat, e) { const c = Calques.de(etat, e); return !!c && Calques.chaine(etat, c).some((x) => x.verrou); },
+  // un objet peut aussi être masqué (e.masque) ou verrouillé (e.bloque) seul, depuis sa ligne dans l'arbre des calques
+  visible(etat, e) { if (e?.masque) return false; const c = Calques.de(etat, e); return !c || Calques.chaine(etat, c).every((x) => x.visible !== false); },
+  verrouille(etat, e) { if (e?.bloque) return true; const c = Calques.de(etat, e); return !!c && Calques.chaine(etat, c).some((x) => x.verrou); },
   couleur(etat, e) { return Calques.de(etat, e)?.couleur || COULEURS_CALQUES[0]; },
   fond(coul) { const n = parseInt(coul.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},.16)`; },
 };
