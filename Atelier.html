@@ -1459,10 +1459,12 @@ function zonesFermees(entites) {
     if (cyc.length > 2) faces.push({ pts: cyc, aire: aire(cyc) });
   }
   const pleines = faces.filter((f) => f.aire > 1e-6), bords = faces.filter((f) => f.aire < -1e-6);
-  const dans = (c, f) => dedans(c[0], f.pts) || dedans(c[Math.floor(c.length / 2)], f.pts);
+  // c strictement dans la face f : un de ses points hors du bord de f est à l'intérieur (un contour n'est pas « dans » sa propre face)
+  for (const f of faces) f.cles = new Set(f.pts.map((p) => p[0] + ',' + p[1]));
+  const dans = (c, f) => { const q = c.pts.find((p) => !f.cles.has(p[0] + ',' + p[1])); return !!q && dedans(q, f.pts); };
   return pleines.map((f) => {
-    const autres = pleines.filter((g) => g !== f && g.aire < f.aire && dans(g.pts, f));
-    const trous = bords.filter((h) => -h.aire < f.aire && dans(h.pts, f) && !autres.some((g) => dans(h.pts, g)) && !h.pts.every((p) => f.pts.includes(p)));
+    const autres = pleines.filter((g) => g !== f && g.aire < f.aire && dans(g, f));
+    const trous = bords.filter((h) => -h.aire < f.aire && dans(h, f) && !autres.some((g) => dans(h, g)));
     return { contours: [f.pts, ...trous.map((h) => h.pts)], aire: f.aire + trous.reduce((s, h) => s + h.aire, 0) };
   });
 }
