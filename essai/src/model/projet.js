@@ -91,7 +91,21 @@ function formerPiece(pan, s) {
     const n = coins.length, c0 = coins[0][1];
     us.push(`${c0.t === 'chanfrein' ? 'Chanfrein' : 'Congé R'} ${fmt1(c0.v)} sur ${n === f.contours[0].length ? 'tous les angles' : n + ' angle' + (n > 1 ? 's' : '')} (découpe CN)`);
   }
+  // découpes dessinées sur une face (esquisse sur face → Couper) : à travers = trou, sinon poche sur une profondeur
+  const decs = s.decoupes || [], trav = decs.filter((d) => !(d.prof > 0 && d.prof < f.ep)), poch = decs.filter((d) => d.prof > 0 && d.prof < f.ep);
+  const C = globalThis.ClipperLib;
+  if (trav.length && C) {
+    const K = 1000, vC = (l) => l.map((c) => c.map(([x, y]) => ({ X: Math.round(x * K), Y: Math.round(y * K) })));
+    const c = new C.Clipper(), sol = new C.Paths();
+    c.AddPaths(vC(contours), C.PolyType.ptSubject, true);
+    for (const d of trav) c.AddPaths(vC(d.contours), C.PolyType.ptClip, true);
+    c.Execute(C.ClipType.ctDifference, sol, C.PolyFillType.pftEvenOdd, C.PolyFillType.pftNonZero);
+    if (sol.length) contours = contoursPourExtrusion([{ type: 'region', contours: sol.map((q) => q.map((w) => [w.X / K, w.Y / K])) }]);
+  }
+  for (const d of trav) us.push(`Découpe à travers (forme ${d.id}) : CN`);
+  for (const d of poch) us.push(`Poche profondeur ${fmt1(d.prof)} mm (forme ${d.id}), face ${{ face: { haut: 'avant', bas: 'arrière' }, plat: { haut: 'dessus', bas: 'dessous' }, cote: { haut: 'droite', bas: 'gauche' } }[f.orientation || 'plat']?.[d.cote] || d.cote} : CN`);
   const forme = { ...(pan.forme || {}), contours, L: f.L, H: f.H, orientation: f.orientation, profondeur: f.ep };
+  if (poch.length) forme.poches = [...(forme.poches || []), ...poch.map((d) => ({ id: d.id, prof: d.prof, cote: d.cote, contours: d.contours }))];
   if (s.aretes?.v > 0) {
     const cote = s.aretes.cote || 'deux', v = Math.min(s.aretes.v, cote === 'deux' ? f.ep / 2 - 0.1 : f.ep - 0.1);
     if (s.aretes.t === 'chanfrein') { forme.chanfreinA = v; delete forme.arrondi; } else { forme.arrondi = v; delete forme.chanfreinA; }
@@ -118,7 +132,7 @@ function appliquerSurcharges(pan, s) {
     p.fil = true;
   }
   p.surcharge = true;
-  return (s.coins && Object.keys(s.coins).length) || s.aretes?.v > 0 ? formerPiece(p, s) : p;
+  return (s.coins && Object.keys(s.coins).length) || s.aretes?.v > 0 || s.decoupes?.length ? formerPiece(p, s) : p;
 }
 
 export function genererModule(m) {
@@ -243,9 +257,14 @@ export function suivreTraces(projet) {
       // poches (Couper sur une profondeur) : contour de l'esquisse dans le repère du panneau
       m.params.poches = (m.params.coupes || []).map((c) => { const s = (projet.esquisse?.entites || []).find((x) => x.id === c.id); return s && { id: c.id, prof: c.prof, cote: c.cote, contours: contoursPourExtrusion([s]).map((q) => q.map(([x, y]) => [x - b.x0, y - b.y0])) }; }).filter(Boolean);
       // vu de dessus : le centre va en x et z ; vu de face : en x et en hauteur (bas de la forme)
-      d = m.params.orientation === 'face' ? [(b.x0 + b.x1) / 2, b.y0] : [(b.x0 + b.x1) / 2, -(b.y0 + b.y1) / 2];
+      // de côté (plan YZ, u = -z) : le centre va en z, le bas de la forme en hauteur
+      d = m.params.orientation === 'face' ? [(b.x0 + b.x1) / 2, b.y0] : m.params.orientation === 'cote' ? [-(b.x0 + b.x1) / 2, b.y0] : [(b.x0 + b.x1) / 2, -(b.y0 + b.y1) / 2];
     } else { m.params.largeur = Math.round(e.w); m.params.profondeur = Math.round(e.h); d = [e.x + e.w / 2, -(e.y + e.h / 2)]; }
-    const face = m.typo === 'libre' && m.params.orientation === 'face';
+    const face = m.typo === 'libre' && m.params.orientation === 'face', cote = m.typo === 'libre' && m.params.orientation === 'cote';
+    if (cote) {
+      if (!m.decal) { m.position[2] = d[0]; m.position[1] = d[1]; } else { m.position[2] += d[0] - m.decal[0]; m.position[1] += d[1] - m.decal[1]; }
+      m.decal = d; continue;
+    }
     if (!m.decal) { m.position[0] = d[0]; m.position[face ? 1 : 2] = d[1]; }
     else if (face) { m.position[0] += d[0] - m.decal[0]; m.position[1] += d[1] - m.decal[1]; }
     else {

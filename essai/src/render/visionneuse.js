@@ -372,6 +372,7 @@ export class Visionneuse {
       if ((this.outilSol || this.outilPoint) && e.button === 0) return;
       if (this.outilZone && e.button === 0 && this.zoneSous(e, vue)) return;
       if (this.outilArete && e.button === 0) return;
+      if (this.outilFace && e.button === 0) return;
       if (e.button === 0 && this.debutGlisserEsquisse(e, vue)) return;
       if (this.outilPousser && e.button === 0) this.debutPousser(e, vue);
       else if (e.button === 0 && (vue.type !== 'perspective' || this.navigation === 'rhino')) this.debutFenetre(e, vue);
@@ -382,11 +383,12 @@ export class Visionneuse {
       if (!down || this.enDeplacement || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
       if (this.outilSol && e.button === 0) return this.outilSol.clic(this.pointSol(e, vue), e, vue);
       if (this.outilPoint && e.button === 0) return this.outilPoint.clic(this.pointMesure(e, vue), e, vue);
+      if (this.outilFace && e.button === 0) return this.outilFace.clic(this.faceSous(e, vue), e, vue);
       if (this.outilArete && e.button === 0) return this.outilArete.clic(this.areteSous(e, vue, this.outilArete.esquisses), e, vue);
       if (this.outilZone && e.button === 0 && this.zoneSous(e, vue)) { this.apercuZone(null); const oz = this.outilZone; this.choisirZone(e, vue).then((z) => { this.apercuZone(null); if (z && this.outilZone === oz) oz.clic(z, e, vue); }); return; }
       this.clic(e, vue);
     });
-    div.addEventListener('pointermove', (e) => { if (this.poussee) this.bougerPousser(e); else if (this.outilSol) this.outilSol.survol?.(this.pointSol(e, vue), e, vue); else if (this.outilPoint) this.outilPoint.survol?.(this.pointMesure(e, vue), e, vue); else if (this.outilArete && !this.enDeplacement) { const a = this.areteSous(e, vue, this.outilArete.esquisses); this.outilArete.survol?.(a, e, vue); vue.div.style.cursor = a ? 'pointer' : ''; } else if (this.outilZone && !this.enDeplacement && !document.querySelector('.menu-choix')) { const z = this.zoneSous(e, vue); this.apercuZone(z); vue.div.style.cursor = z ? 'pointer' : ''; } });
+    div.addEventListener('pointermove', (e) => { if (this.poussee) this.bougerPousser(e); else if (this.outilSol) this.outilSol.survol?.(this.pointSol(e, vue), e, vue); else if (this.outilPoint) this.outilPoint.survol?.(this.pointMesure(e, vue), e, vue); else if (this.outilFace && !this.enDeplacement) { const f = this.faceSous(e, vue); this.outilFace.survol?.(f, e, vue); vue.div.style.cursor = f ? 'pointer' : ''; } else if (this.outilArete && !this.enDeplacement) { const a = this.areteSous(e, vue, this.outilArete.esquisses); this.outilArete.survol?.(a, e, vue); vue.div.style.cursor = a ? 'pointer' : ''; } else if (this.outilZone && !this.enDeplacement && !document.querySelector('.menu-choix')) { const z = this.zoneSous(e, vue); this.apercuZone(z); vue.div.style.cursor = z ? 'pointer' : ''; } });
     div.addEventListener('pointerleave', () => { if (this.outilZone) this.apercuZone(null); });
     this.setTypeVue(vue, type);
     return vue;
@@ -992,6 +994,44 @@ export class Visionneuse {
       if (z && (!mieux || z.aire < mieux.zone.aire)) mieux = { plan: g.plan, zone: z };
     }
     return mieux;
+  }
+  // Face d'une pièce sous la souris → plan d'esquisse (axe dominant de la normale, à la cote de la face) + ses bords
+  faceSous(e, vue) {
+    const hit = this.viser(e, vue);
+    if (!hit?.face) return null;
+    const mesh = hit.object;
+    this.meuble.updateMatrixWorld(true);
+    const inv = this.meuble.matrixWorld.clone().invert();
+    const n = hit.face.normal.clone().transformDirection(mesh.matrixWorld).transformDirection(inv).normalize();
+    const p = this.meuble.worldToLocal(hit.point.clone()).toArray();
+    const k = [0, 1, 2].reduce((a, b) => (Math.abs(n.getComponent(b)) > Math.abs(n.getComponent(a)) ? b : a), 0);
+    const type = ['cote', 'sol', 'face'][k], sens = n.getComponent(k) >= 0 ? 1 : -1;
+    // cote de la face : on prend les sommets de la pièce sur ce plan (plus juste que le point touché)
+    const a = mesh.children.find((c) => c.userData.arete), pos = a?.geometry.attributes.position, v = new THREE.Vector3();
+    const M = inv.clone().multiply(mesh.matrixWorld);
+    let decal = Math.round(p[k] * 10) / 10;
+    const pts = [];
+    if (pos) for (let i = 0; i < pos.count; i++) pts.push(v.fromBufferAttribute(pos, i).applyMatrix4(M).toArray());
+    const proches = pts.map((q) => q[k]).filter((x) => Math.abs(x - p[k]) < 0.6);
+    if (proches.length) decal = Math.round((proches.reduce((s2, x) => s2 + x, 0) / proches.length) * 10) / 10;
+    const plan = { type, decal, sens, piece: mesh.userData.moduleId + '/' + mesh.userData.pieceId };
+    const P3 = G2.plan3d(plan), segments = [];
+    for (let i = 0; i + 1 < pts.length; i += 2) if (Math.abs(pts[i][k] - decal) < 0.3 && Math.abs(pts[i + 1][k] - decal) < 0.3) segments.push({ a: pts[i], b: pts[i + 1], a2: P3.de3d(pts[i]), b2: P3.de3d(pts[i + 1]) });
+    return { plan, normale: n.toArray(), moduleId: mesh.userData.moduleId, pieceId: mesh.userData.pieceId, segments };
+  }
+  // Contours d'une esquisse dans le repère d'une pièce (mm, centré, sans éclaté) : pour la couper avec ce dessin
+  contoursDansPiece(cle, ent) {
+    const mesh = this.mesh?.[cle];
+    if (!mesh) return null;
+    const P = G2.plan3d(ent.plan || { type: 'sol', decal: 0 }), sv = mesh.position.clone();
+    if (mesh.userData.base) mesh.position.copy(mesh.userData.base);
+    this.meuble.updateMatrixWorld(true); mesh.updateMatrixWorld(true);
+    const M = mesh.matrixWorld.clone().invert().multiply(this.meuble.matrixWorld);
+    const loc = (q) => new THREE.Vector3(...q).applyMatrix4(M).toArray();
+    const contours = G2.contoursPourExtrusion([ent]).map((c) => c.map((q) => loc(P.en3d(q))));
+    const origine = loc(P.en3d(contours.length ? G2.contoursPourExtrusion([ent])[0][0] : [0, 0]));
+    mesh.position.copy(sv); mesh.updateMatrixWorld(true);
+    return { contours, origine };
   }
   surbrillanceEsquisse(id) {
     for (const o of this.surbEsq || []) { o.parent?.remove(o); }

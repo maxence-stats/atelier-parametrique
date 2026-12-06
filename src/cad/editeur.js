@@ -148,10 +148,11 @@ export class EditeurCAD {
   // ---------- utilitaires
   get mmParPx() { return this.vue.w / Math.max(1, this.svg.clientWidth); }
   nouvelId() { return 'E' + ++this.etat.compteur; }
-  ajouter(e) { const n = { ...e, id: this.nouvelId() }; if (!n.calque || !this.etat.calques.some((c) => c.id === n.calque)) n.calque = this.etat.calqueActif; this.etat.entites.push(n); return n; }
+  ajouter(e) { const n = { ...e, id: this.nouvelId() }; if (this.planActif && !n.plan) n.plan = { ...this.planActif }; if (!n.calque || !this.etat.calques.some((c) => c.id === n.calque)) n.calque = this.etat.calqueActif; this.etat.entites.push(n); return n; }
   // calques : ce qui est caché n'est ni dessiné ni accroché ; ce qui est verrouillé est dessiné mais ne se sélectionne pas
   // une surface choisie entre des traits (meta.profil) ne se dessine pas : c'est l'esquisse d'origine qu'on voit
-  affichees() { return this.etat.entites.filter((e) => Calques.visible(this.etat, e) && (!e.meta?.profil || this.sel.includes(e.id))); }
+  // esquisse sur une face (planActif) : on ne voit et ne touche que les tracés de ce plan, plus les bords de la face (reference)
+  affichees() { const k = this.planActif && G.clePlan(this.planActif); return this.etat.entites.filter((e) => Calques.visible(this.etat, e) && (!e.meta?.profil || this.sel.includes(e.id)) && (!k || G.clePlan(e.plan) === k)); }
   cliquables() { return this.affichees().filter((e) => !Calques.verrouille(this.etat, e)); }
   entite(id) { return this.etat.entites.find((e) => e.id === id); }
   versEcran([x, y]) { const pt = this.svg.createSVGPoint(); pt.x = x; pt.y = -y; const q = pt.matrixTransform(this.svg.getScreenCTM()); return [q.x, q.y]; }
@@ -258,7 +259,7 @@ export class EditeurCAD {
     const surAxe = (q) => { const u = [Math.cos(dir), Math.sin(dir)], l = (q[0] - base[0]) * u[0] + (q[1] - base[1]) * u[1]; return [base[0] + l * u[0], base[1] + l * u[1]]; };
     if (dir !== null) p = surAxe(brut);
     if (o.angulaire && dir !== null) return { pt: p, type: null };
-    const proches = this.affichees().filter((e) => {
+    const proches = [...this.affichees(), ...(this.reference || [])].filter((e) => {
       if (ignorer && ignorer.includes(e.id)) return false;
       const b = G.boite(e);
       return brut[0] > b.x0 - tol && brut[0] < b.x1 + tol && brut[1] > b.y0 - tol && brut[1] < b.y1 + tol;
@@ -962,7 +963,7 @@ export class EditeurCAD {
   // Surfaces fermées entre des traits (profils, comme Fusion) : on survole (orange), on clique les surfaces voulues, Entrée.
   // Chaque surface devient une région (avec ses trous), sélectionnée, sur le plan des traits qui la bordent.
   async choisirSurfaces() {
-    const vis = this.affichees().filter((e) => e.type !== 'texte');
+    const vis = [...this.affichees(), ...(this.reference || [])].filter((e) => e.type !== 'texte');
     const plans = new Map();
     for (const e of vis) { const pl = e.plan || { type: 'sol', decal: 0 }, k = (pl.type || 'sol') + ':' + (pl.decal || 0); (plans.get(k) || plans.set(k, { plan: pl, ents: [] }).get(k)).ents.push(e); }
     const groupes = [...plans.values()].map((g) => ({ ...g, zones: G.zonesFermees(g.ents) }));
@@ -1372,7 +1373,9 @@ export class EditeurCAD {
       <pattern id="cad-G" width="${pas * 10}" height="${pas * 10}" patternUnits="userSpaceOnUse"><rect width="${pas * 10}" height="${pas * 10}" fill="url(#cad-g)"/><path d="M ${pas * 10} 0 L 0 0 0 ${pas * 10}" fill="none" stroke="#d2cdc4" stroke-width="${k}"/></pattern></defs>
       <rect x="${this.vue.x - this.vue.w}" y="${this.vue.y - this.vue.h * 2}" width="${this.vue.w * 3}" height="${this.vue.h * 5}" fill="url(#cad-G)"/>
       <line x1="${this.vue.x - this.vue.w}" y1="0" x2="${this.vue.x + 2 * this.vue.w}" y2="0" stroke="#c0392b" stroke-width="${k}" opacity=".45"/><line x1="0" y1="${this.vue.y - 2 * this.vue.h}" x2="0" y2="${this.vue.y + 3 * this.vue.h}" stroke="#3c8c4a" stroke-width="${k}" opacity=".45"/>`;
-    s += this.fond?.(k) || ''; // meubles construits sur les courbes
+    if (!this.planActif) s += this.fond?.(k) || ''; // meubles construits sur les courbes
+    // bords de la face où l'on dessine (repères, accrochables)
+    for (const r of this.reference || []) s += `<path d="${this.chemin(r)}" fill="none" stroke="#8a8378" stroke-width="${2.5 * k}" opacity=".75"/>`;
     for (const c of this.etat.contraintes || []) {
       const e = this.entite(c.cible), r = this.entite(c.ref);
       if (!e || !r) continue;

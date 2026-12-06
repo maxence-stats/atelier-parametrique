@@ -130,22 +130,44 @@ function joindreAuto(e) {
 function ciblesCoupe(formes) {
   const ids = new Set(formes.map((x) => x.id)), E = projet.esquisse.entites;
   const chevauche = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
-  return projet.modules.filter((m) => {
+  const libres = projet.modules.filter((m) => {
     if (m.typo !== 'libre' || !m.source || ids.has(m.source)) return false;
     const s = E.find((x) => x.id === m.source); if (!s) return false;
     return formes.some((f) => (f.plan?.type || 'sol') === (s.plan?.type || 'sol') && chevauche(boiteCAD(s), boiteCAD(f)));
   });
+  // esquisse dessinée sur la face d'une pièce (caisson, table…) : cette pièce peut être coupée
+  const pieces = [...new Set(formes.map((f) => f.plan?.piece).filter(Boolean))].map((cle) => {
+    const [mid, pid] = cle.split('/'), mo = projet.modules.find((m) => m.id === mid), pan = panDe(cle);
+    if (!mo || !pan || (mo.typo === 'libre' && libres.includes(mo))) return null;
+    return mo.typo === 'libre' && mo.source ? mo : { id: cle, piece: true, params: { nom: `${pan.nom || pid}`, ep: pan.ep } };
+  }).filter((x) => x && !libres.includes(x));
+  return [...pieces, ...libres];
+}
+function panDe(cle) {
+  const [mid, pid] = cle.split('/');
+  return plat?.modules.find((x) => x.module.id === mid)?.gen.panneaux.find((p) => p.id === pid) || null;
+}
+// Couper une pièce quelconque avec une esquisse dessinée sur sa face : le contour passe dans le repère de la pièce
+function couperPiece(cle, f, prof) {
+  const [mid, pid] = cle.split('/'), mo = projet.modules.find((m) => m.id === mid), pan = panDe(cle);
+  const r = vue.contoursDansPiece(cle, f);
+  if (!mo || !pan || !r) return false;
+  const F = plan2dPiece(pan), axe = { face: 2, plat: 1, cote: 0 }[F.orientation || 'plat'];
+  const contours = r.contours.map((c) => c.map((q) => versContour(F, q).map((v) => Math.round(v * 100) / 100)));
+  const s = (mo.surcharges ||= {})[pid] ||= {};
+  s.decoupes = [...(s.decoupes || []).filter((d) => d.id !== f.id), { id: f.id, contours, prof: prof > 0 && prof < F.ep ? prof : 0, cote: r.origine[axe] >= 0 ? 'haut' : 'bas' }];
+  return true;
 }
 // réglages de la coupe (profondeur, pièces) dans une carte ; renvoie la fonction qui lit les choix
 function champsCoupe(d, formes) {
   const cs = ciblesCoupe(formes), dec = formes[0]?.plan?.decal || 0;
   // par défaut : la pièce la plus proche du plan de l'esquisse
-  const dist = (m) => Math.abs((m.params.orientation === 'face' ? m.position[2] : m.position[1] + m.params.ep / 2) - dec);
+  const dist = (m) => (m.piece ? -1 : Math.abs((m.params.orientation === 'face' ? m.position[2] : m.params.orientation === 'cote' ? m.position[0] : m.position[1] + m.params.ep / 2) - dec));
   const proche = cs.slice().sort((a, b) => dist(a) - dist(b))[0];
   const z = document.createElement('div');
   z.className = 'champs-coupe';
   z.innerHTML = `<div class="champ"><label>Profondeur</label><div class="unite"><input type="text" inputmode="decimal" id="cp-prof" placeholder="à travers"><span>mm</span></div></div>
-    <div class="champ"><label>Pièces à couper</label><div>${cs.map((m) => `<label class="champ-case" style="margin:2px 0"><input type="checkbox" data-cible="${m.id}" ${m === proche ? 'checked' : ''}> ${m.id} · ${ech(m.params.nom || nomTypo(m))} (${String(m.params.ep).replace('.', ',')} mm)</label>`).join('') || '<div class="note">Aucune pièce extrudée sous cette forme.</div>'}</div></div>`;
+    <div class="champ"><label>Pièces à couper</label><div>${cs.map((m) => `<label class="champ-case" style="margin:2px 0"><input type="checkbox" data-cible="${m.id}" ${m === proche ? 'checked' : ''}> ${m.piece ? m.id.replace('/', ' · ') : `${m.id} · ${ech(m.params.nom || nomTypo(m))}`} (${String(m.params.ep).replace('.', ',')} mm)</label>`).join('') || '<div class="note">Aucune pièce extrudée sous cette forme.</div>'}</div></div>`;
   z.querySelector('#cp-prof').onkeydown = (ev) => ev.stopPropagation();
   d.appendChild(z);
   return () => ({ prof: nombreFr(z.querySelector('#cp-prof').value), cibles: [...z.querySelectorAll('[data-cible]:checked')].map((x) => x.dataset.cible) });
@@ -153,11 +175,12 @@ function champsCoupe(d, formes) {
 function couperAvec(ents, o = {}) {
   const formes = ents.filter((x) => contoursFermesCAD(x).length);
   if (!formes.length) return aide('Couper : il faut des formes fermées (ronds, rectangles…).');
-  const cibles = (o.cibles ? projet.modules.filter((m) => o.cibles.includes(m.id)) : ciblesCoupe(formes));
+  const toutes = ciblesCoupe(formes), cibles = o.cibles ? toutes.filter((m) => o.cibles.includes(m.id)) : toutes;
   if (!cibles.length) return aide('Couper : coche au moins une pièce à couper (ou extrude d’abord la plaque).');
   const E = projet.esquisse.entites, prof = o.prof > 0 ? o.prof : 0;
   for (const m of cibles) {
-    const s = E.find((x) => x.id === m.source), centre = m.params.orientation === 'face' ? m.position[2] : m.position[1] + m.params.ep / 2;
+    if (m.piece) { for (const f of formes) couperPiece(m.id, f, prof); continue; }
+    const s = E.find((x) => x.id === m.source), centre = m.params.orientation === 'face' ? m.position[2] : m.params.orientation === 'cote' ? m.position[0] : m.position[1] + m.params.ep / 2;
     for (const f of formes) {
       if (!prof || prof >= m.params.ep) { m.params.trous = [...new Set([...(m.params.trous || []), f.id])]; continue; }
       const cote = (f.plan?.decal || 0) >= centre ? 'haut' : 'bas';
@@ -415,7 +438,7 @@ function purgerProfils() {
 function finirOutil3d(msg) {
   outil3d = null;
   if (purgerProfils()) majEsquisse3D();
-  vue.outilSol = null; vue.apercuSol(null); vue.outilPoint = null; vue.apercuMesure(null); vue.outilZone = null; vue.apercuZone(null); vue.outilArete = null; vue.apercuAretes([]); vue.marqueurAccroche(null);
+  vue.outilSol = null; vue.apercuSol(null); vue.outilPoint = null; vue.apercuMesure(null); vue.outilZone = null; vue.apercuZone(null); vue.outilArete = null; vue.outilFace = null; vue.apercuAretes([]); vue.marqueurAccroche(null);
   $('#outil3d').hidden = true;
   document.querySelectorAll('#barre3d [data-o3]').forEach((b) => b.classList.remove('actif'));
   if (msg) $('#aide').textContent = msg;
@@ -429,28 +452,23 @@ function panneauOutil3d(nom, etape, corps = '') {
 }
 // panneau 2D lié à une esquisse : point cliqué en 3D → coordonnées du Dessin
 function versDessin(m, pt) {
+  if (m.params.orientation === 'cote') { const dz = m.position[2] - (m.decal?.[0] ?? m.position[2]), dy = m.position[1] - (m.decal?.[1] ?? m.position[1]); return [-(pt[2] - dz), pt[1] - dy]; }
   const dx = m.position[0] - (m.decal?.[0] ?? m.position[0]), face = m.params.orientation === 'face';
   return face ? [pt[0] - dx, pt[1] - (m.position[1] - (m.decal?.[1] ?? m.position[1]))] : [pt[0] - dx, -(pt[2] - (m.position[2] - (m.decal?.[1] ?? m.position[2])))];
 }
 const OUTILS3D = {
-  extruder: {
-    nom: 'Extruder', icone: () => ICONES.extruder, aide: 'Esquisse fermée → panneau 3D',
-    // déjà sélectionné (une esquisse fermée, ou plusieurs → fusionnées) : on passe directement aux réglages
-    debut() {
-      const pre = esquissesFermeesChoisies();
-      if (pre.length) return void unirEnSurface(pre).then((r) => r && this.esquisse(r.id));
-      this.pris = [];
-      this.etape1();
-      activerZones((id, e) => this.zone(id, e));
-    },
+  // Esquisse sur une face (comme Fusion) : clic sur une face → le Dessin s'ouvre face à elle, avec ses bords comme repères
+  // Extruder ENTRE les formes : surfaces entre des traits (orange au survol), Maj+clic pour en prendre plusieurs → fusionnées
+  extruderEntre: {
+    nom: 'Extruder entre', icone: () => ICONES.extruder, aide: 'Surfaces entre les formes → panneau',
+    debut() { this.pris = []; this.etape1(); activerZones((id, e) => this.zone(id, e)); },
     etape1() {
       const n = this.pris.length;
-      const p = panneauOutil3d('Extruder', `1. <b>Clique une surface fermée</b> (orange au survol) ou une esquisse fermée. <b>Maj+clic</b> pour en prendre plusieurs : elles sont fusionnées en une seule surface.${n ? `<br><b>${n} surface${n > 1 ? 's' : ''} choisie${n > 1 ? 's' : ''}</b> · Entrée ou le bouton pour extruder` : ''}`,
+      const p = panneauOutil3d('Extruder entre les formes', `1. <b>Clique une surface entre les traits</b> (elle s’allume en orange). <b>Maj+clic</b> pour en prendre plusieurs : elles sont fusionnées en une seule.${n ? `<br><b>${n} surface${n > 1 ? 's' : ''} choisie${n > 1 ? 's' : ''}</b> · Entrée ou le bouton` : ''}`,
         n ? `<div class="ligne-btn"><button class="btn btn-plein" id="o3-unir">Extruder ${n > 1 ? `ces ${n} surfaces (fusionnées)` : 'cette surface'}</button></div>` : '');
       p.querySelector('#o3-unir')?.addEventListener('click', () => this.entree());
     },
     zone(id, e) {
-      if (!e?.shiftKey && !this.pris.length) return this.esquisse(id);
       const i = this.pris.indexOf(id);
       if (i >= 0) this.pris.splice(i, 1); else this.pris.push(id);
       if (cad) cad.sel = [...this.pris];
@@ -462,7 +480,29 @@ const OUTILS3D = {
       if (!this.pris?.length) return;
       const ents = this.pris.map((id) => projet.esquisse.entites.find((x) => x.id === id)).filter(Boolean);
       this.pris = [];
-      unirEnSurface(ents).then((r) => r && this.esquisse(r.id));
+      unirEnSurface(ents).then((r) => { if (!r) return; outil3d = OUTILS3D.extruder; OUTILS3D.extruder.esquisse(r.id); });
+    },
+  },
+  esquisseFace: {
+    nom: 'Esquisse sur une face', icone: () => ICONES.ligne, aide: 'Dessiner sur la face d’une pièce, puis extruder ou couper',
+    debut() {
+      panneauOutil3d('Esquisse sur une face', '1. <b>Clique la face</b> d’une pièce (dessus, côté, chant, avant…) : ses bords s’allument en bleu, puis le Dessin s’ouvre face à elle.');
+      vue.outilFace = {
+        survol: (f) => vue.apercuAretes(f ? f.segments.map((x) => ({ a: x.a, b: x.b, couleur: 0x1e88ff })) : []),
+        clic: (f) => { if (!f) return; finirOutil3d(); ouvrirEsquisseFace(f); },
+      };
+    },
+  },
+  extruder: {
+    nom: 'Extruder', icone: () => ICONES.extruder, aide: 'Esquisse fermée → panneau 3D',
+    // Extruder la FORME entière : l'esquisse déjà sélectionnée (plusieurs fermées → fusionnées), sinon on clique son trait ou dedans.
+    // Pas de surfaces entre les traits ici (c'est « Extruder entre »).
+    debut() {
+      const E = projet.esquisse.entites, pre = (cad?.sel || []).map((id) => E.find((x) => x.id === id)).filter((e) => e && !e.meta?.profil && e.type !== 'texte');
+      const fermees = pre.filter((e) => contoursFermesCAD(e).length);
+      if (fermees.length > 1) return void unirEnSurface(fermees).then((r) => r && this.esquisse(r.id));
+      if (pre.length) return this.esquisse((fermees[0] || pre[0]).id);
+      panneauOutil3d('Extruder la forme', '1. <b>Clique la forme</b> à extruder : son trait, ou dedans. Elle est prise entière. Si plusieurs traits se touchent, choisis dans la liste. <br>Pour les surfaces entre les formes : bouton <b>Extruder entre</b>.');
     },
     esquisse(id) {
       vue.outilZone = null; vue.apercuZone(null);
@@ -803,10 +843,10 @@ function angle3d(o, nom, lab, cle, defaut) {
 function initBarre3d() {
   const b = (id, label, icone, titre) => `<button data-o3="${id}" title="${titre}">${icone}${label}</button>`;
   $('#barre3d').innerHTML = `
-    <div class="groupe3d"><div class="icones">${b('extruder', 'Extruder', ICONES.extruder, 'Esquisse fermée du Dessin → panneau')}${b('percer', 'Percer', ICONE_PERCER, 'Enlever la forme d’une esquisse dans un panneau')}<button data-o3b="ajouter" title="Ajouter un meuble ou une brique">＋ Meuble</button></div><span class="titre">Créer</span></div>
+    <div class="groupe3d"><div class="icones">${b('extruder', 'Extruder forme', ICONES.extruder, 'Extruder la forme entière : la courbe fermée sélectionnée, ou clique son trait (EX)')}${b('extruderEntre', 'Extruder entre', ICONES.extruder, 'Extruder les surfaces entre les formes, Maj+clic pour en fusionner plusieurs (EE)')}${b('percer', 'Percer', ICONE_PERCER, 'Enlever la forme d’une esquisse dans un panneau')}<button data-o3b="ajouter" title="Ajouter un meuble ou une brique">＋ Meuble</button></div><span class="titre">Créer</span></div>
     <div class="groupe3d"><div class="icones">${b('conge', 'Congé', ICONES.conge, 'Arrondir un angle, tous les angles ou le chant de n’importe quelle pièce')}${b('chanfrein', 'Chanfrein', ICONES.chanfrein, 'Couper un angle, tous les angles ou le chant de n’importe quelle pièce')}<button data-o3b="pousser" title="Tirer une face pour changer une cote">${ICONES.echelle}Pousser/tirer</button></div><span class="titre">Modifier</span></div>
     <div class="groupe3d"><div class="icones"><button data-o3b="deplacer" title="Déplacer le meuble sélectionné (G)">${ICONES.deplacer}Déplacer</button><button data-o3b="tourner" title="Tourner le meuble sélectionné (T)">${ICONES.rotation}Tourner</button><button data-o3b="aligner" title="Aligner sur un autre meuble">${ICONES.aligner}Aligner</button></div><span class="titre">Placer</span></div>
-    <div class="groupe3d"><div class="icones">${b('rectangle', 'Rectangle', ICONES.rectangle, 'Tracer un rectangle au sol, vu de dessus, directement dans la 3D')}${b('texte', 'Texte', ICONES.texte, 'Poser un texte au sol (nom de zone, repère)')}${b('mesure', 'Mesurer', ICONES.echelle1d, 'Distance entre deux points, pour vérifier une cote')}<button data-o3b="dessin" title="Ouvrir le Dessin pour tracer une esquisse">${ICONES.ligne}Dessin</button><button data-o3b="projeter" title="Projeter au sol les esquisses sélectionnées (PR + Entrée)">⤓ Projeter</button><button data-o3b="esq" id="btn-esq" title="Montrer / cacher toutes les esquisses (tracés) · raccourci : H">${ICONES.points}<span>Masquer</span></button></div><span class="titre">Esquisse</span></div>
+    <div class="groupe3d"><div class="icones">${b('rectangle', 'Rectangle', ICONES.rectangle, 'Tracer un rectangle au sol, vu de dessus, directement dans la 3D')}${b('texte', 'Texte', ICONES.texte, 'Poser un texte au sol (nom de zone, repère)')}${b('mesure', 'Mesurer', ICONES.echelle1d, 'Distance entre deux points, pour vérifier une cote')}<button data-o3b="dessin" title="Ouvrir le Dessin pour tracer une esquisse">${ICONES.ligne}Dessin</button>${b('esquisseFace', 'Sur une face', ICONES.ligne, 'Esquisse sur la face d’une pièce (comme Fusion) : clic sur la face, dessin face à elle, puis Extruder ou Couper (SF + Entrée)')}<button data-o3b="projeter" title="Projeter au sol les esquisses sélectionnées (PR + Entrée)">⤓ Projeter</button><button data-o3b="esq" id="btn-esq" title="Montrer / cacher toutes les esquisses (tracés) · raccourci : H">${ICONES.points}<span>Masquer</span></button></div><span class="titre">Esquisse</span></div>
     <div class="groupe3d"><div class="icones"><button data-o3b="zs" title="Zoom sur la sélection (Z puis S)">${ICONES.zoom || ''}Zoom sélection</button><button data-o3b="tout" title="Tout voir">⤢ Tout</button></div><span class="titre">Vue</span></div>`;
   document.querySelectorAll('#barre3d [data-o3]').forEach((x) => (x.onclick = () => lancerOutil3d(x.dataset.o3)));
   const actions = {
@@ -835,22 +875,22 @@ function carteExtrusion(e) {
   const d = document.createElement('div');
   d.className = 'carte extrusion';
   d.innerHTML = `<div class="carte-titre"><b>Esquisse ${e.id}</b><span class="note">${{ ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'rond', arc: 'arc', courbe: 'courbe', chemin: 'courbe jointe', region: 'contour' }[e.type] || e.type}</span></div>
-    <div class="champ"><label>Plan de l’esquisse</label><select id="xt-plan"><option value="sol">Au sol (vue de dessus)</option><option value="face" ${pl.type === 'face' ? 'selected' : ''}>De face (vertical)</option></select></div>
-    <div class="champ"><label id="xt-dl">${pl.type === 'face' ? 'Profondeur du plan' : 'Hauteur du plan'}</label><div class="unite"><input type="number" id="xt-dec" value="${pl.decal || 0}"><span>mm</span></div></div>
+    <div class="champ"><label>Plan de l’esquisse</label><select id="xt-plan"><option value="sol">Horizontal (vu de dessus)</option><option value="face" ${pl.type === 'face' ? 'selected' : ''}>Vertical, de face</option><option value="cote" ${pl.type === 'cote' ? 'selected' : ''}>Vertical, de côté</option></select></div>
+    <div class="champ"><label id="xt-dl">${{ face: 'Profondeur du plan', cote: 'Position X du plan' }[pl.type] || 'Hauteur du plan'}</label><div class="unite"><input type="number" id="xt-dec" value="${pl.decal || 0}"><span>mm</span></div></div>
     ${ferme ? (deja ? `<div class="note">Déjà extrudée : ${deja.id} (${nomTypo(deja)}), elle suit l’esquisse.</div>
     <div class="champ"><label>Épaisseur de ${deja.id}</label><div class="unite"><input type="text" inputmode="decimal" id="xt-ep-deja" value="${String(deja.params.ep).replace('.', ',')}"><span>mm</span></div></div>
     <div class="ligne-btn"><button class="btn-mini" id="xt-voir">Sélectionner ${deja.id}</button></div><div class="note" style="margin-top:6px">Ou une autre extrusion de la même esquisse :</div>` : '') + `
     <div class="champ"><label>Opération</label><div class="segment" id="xt-op"><button data-op="ajouter" class="actif">＋ Nouveau volume</button><button data-op="couper">⊖ Couper</button></div></div>
     <div class="champ"><label>Épaisseur</label><div class="unite"><input type="text" inputmode="decimal" id="xt-ep" value="${String(reglagesCAD.derniereExtrusion ?? 19).replace('.', ',')}"><span>mm</span></div></div>
-    <div class="champ"><label>Sens</label><div class="segment" id="xt-sens"><button data-v="1" class="actif">${pl.type === 'face' ? '▲ Vers l’avant' : '▲ Vers le haut'}</button><button data-v="-1">${pl.type === 'face' ? '▼ Vers l’arrière' : '▼ Vers le bas'}</button></div></div>
+    <div class="champ"><label>Sens</label><div class="segment" id="xt-sens"><button data-v="1" class="${(pl.sens || 1) > 0 ? 'actif' : ''}">${{ face: '▲ Vers l’avant', cote: '▶ Vers la droite' }[pl.type] || '▲ Vers le haut'}</button><button data-v="-1" class="${(pl.sens || 1) < 0 ? 'actif' : ''}">${{ face: '▼ Vers l’arrière', cote: '◀ Vers la gauche' }[pl.type] || '▼ Vers le bas'}</button></div></div>
     <div class="champ"><label>Matériau</label><select id="xt-mat">${matsChoisissables().map(([k, v]) => `<option value="${k}">${v.nom}</option>`).join('')}</select></div>
     <button class="btn btn-plein" id="xt-go">${deja ? 'Extruder encore' : 'Extruder'}</button>` : `<div class="note">Courbe ouverte. Si elle se referme avec d’autres courbes (droites + arcs…), « Joindre » les assemble en un contour à extruder.</div><div class="ligne-btn"><button class="btn-mini" id="xt-joindre">Joindre</button></div>`}`;
-  let sens = 1;
-  const majPlan = () => { e.plan = { type: d.querySelector('#xt-plan').value, decal: parseFloat(d.querySelector('#xt-dec').value) || 0 }; sauver(); majEsquisse3D([e.id]); afficherInspecteur(); };
+  let sens = pl.sens || 1;
+  const majPlan = () => { const t = d.querySelector('#xt-plan').value; e.plan = { ...(t === pl.type ? pl : {}), type: t, decal: parseFloat(d.querySelector('#xt-dec').value) || 0 }; if (t !== pl.type) delete e.plan.piece; sauver(); majEsquisse3D([e.id]); afficherInspecteur(); };
   d.querySelector('#xt-plan').onchange = majPlan;
   d.querySelector('#xt-dec').onchange = majPlan;
   d.querySelectorAll('#xt-sens button').forEach((b) => (b.onclick = () => { sens = +b.dataset.v; d.querySelectorAll('#xt-sens button').forEach((x) => x.classList.toggle('actif', x === b)); }));
-  if (d.querySelector('#xt-mat')) d.querySelector('#xt-mat').value = pl.type === 'face' ? 'agglo-blanc' : 'agglo-chene';
+  if (d.querySelector('#xt-mat')) d.querySelector('#xt-mat').value = pl.type === 'face' || pl.type === 'cote' ? 'agglo-blanc' : 'agglo-chene';
   if (d.querySelector('#xt-voir')) d.querySelector('#xt-voir').onclick = () => { esqSel = null; choisir({ moduleId: deja.id, pieceId: null }); };
   d.querySelector('#xt-joindre')?.addEventListener('click', () => { const j = joindreAuto(e); if (!j) return aide('Ces courbes ne forment pas un contour fermé : vérifie que les bouts se touchent.'); esqSel = j.id; if (cad) cad.sel = [j.id]; majEsquisse3D([j.id]); afficherInspecteur(); aide(`Contour fermé ${j.id} : règle l’épaisseur puis Extruder.`); });
   const epDeja = d.querySelector('#xt-ep-deja');
@@ -878,7 +918,7 @@ function carteExtrusion(e) {
     const ep = nombreFr(d.querySelector('#xt-ep').value);
     if (!(ep > 0)) { d.querySelector('#xt-ep').focus(); return aide('Épaisseur : tape un nombre de mm plus grand que 0 (ex. 1,5 ou 19).'); }
     reglagesCAD.derniereExtrusion = ep; sauverReglagesCAD();
-    const m = creerMeubleSurCourbe(e, 'libre', { ep, orientation: (e.plan?.type || 'sol') === 'face' ? 'face' : 'plat', decal: e.plan?.decal || 0, sens, materiau: d.querySelector('#xt-mat').value });
+    const m = creerMeubleSurCourbe(e, 'libre', { ep, orientation: { face: 'face', cote: 'cote' }[e.plan?.type] || 'plat', decal: e.plan?.decal || 0, sens, materiau: d.querySelector('#xt-mat').value });
     esqSel = null;
     choisir({ moduleId: m.id, pieceId: null });
   };
@@ -1568,7 +1608,7 @@ function presse3D(k) {
 }
 // Ligne de commande de la 3D, comme le Dessin et Rhino : AL + Entrée, ME, EX, DE, TO, ZS…
 let commande3d = '';
-const COMMANDES3D = { al: 'aligner', aligner: 'aligner', me: 'mesure', mes: 'mesure', mesurer: 'mesure', di: 'mesure', ex: 'extruder', pe: 'percer', re: 'rectangle', rec: 'rectangle', tx: 'texte', de: 'deplacer', g: 'deplacer', to: 'tourner', ro: 'tourner', t: 'tourner', zs: 'zs', ze: 'tout', h: 'esq', co: 'copier', copy: 'copier', copier: 'copier', cg: 'conge', fi: 'conge', ch: 'chanfrein', pr: 'projeter', proj: 'projeter', project: 'projeter' };
+const COMMANDES3D = { ee: 'extruderEntre', exe: 'extruderEntre', sf: 'esquisseFace', esqface: 'esquisseFace', sk: 'esquisseFace', al: 'aligner', aligner: 'aligner', me: 'mesure', mes: 'mesure', mesurer: 'mesure', di: 'mesure', ex: 'extruder', pe: 'percer', re: 'rectangle', rec: 'rectangle', tx: 'texte', de: 'deplacer', g: 'deplacer', to: 'tourner', ro: 'tourner', t: 'tourner', zs: 'zs', ze: 'tout', h: 'esq', co: 'copier', copy: 'copier', copier: 'copier', cg: 'conge', fi: 'conge', ch: 'chanfrein', pr: 'projeter', proj: 'projeter', project: 'projeter' };
 function executerCommande3d(c) {
   const n = COMMANDES3D[c.toLowerCase()];
   if (!n) return aide(`Commande inconnue : ${c.toUpperCase()} (AL aligner · ME mesurer · EX extruder · DE déplacer · TO tourner · ZS zoom · H esquisses)`);
@@ -2611,10 +2651,10 @@ function creerMeubleSurCourbe(e, typo, o = {}) {
   let m;
   if (typo === 'libre') {
     projet.compteur++;
-    const face = o.orientation === 'face';
-    // plan de l'esquisse et sens : à plat, le panneau monte (ou descend) depuis sa hauteur ; de face, il avance (ou recule) depuis sa profondeur
+    const face = o.orientation === 'face' || o.orientation === 'cote', cote = o.orientation === 'cote';
+    // plan de l'esquisse et sens : à plat, le panneau monte (ou descend) depuis sa hauteur ; de face, il avance (ou recule) depuis sa profondeur ; de côté, vers la droite ou la gauche
     const ep = o.ep ?? 25, dec = o.decal ?? e.plan?.decal ?? 0, sens = o.sens ?? 1;
-    m = { id: 'M' + projet.compteur, typo, surcharges: {}, position: [0, face ? 0 : dec + (sens > 0 ? 0 : -ep), face ? dec + (sens * ep) / 2 : 0], params: { ...TYPOLOGIES.libre.defauts, nom: face ? 'Panneau dessiné' : 'Plateau', orientation: face ? 'face' : 'plat', ep, materiau: o.materiau || (face ? 'agglo-blanc' : 'agglo-chene') } };
+    m = { id: 'M' + projet.compteur, typo, surcharges: {}, position: cote ? [dec + (sens * ep) / 2, 0, 0] : [0, face ? 0 : dec + (sens > 0 ? 0 : -ep), face ? dec + (sens * ep) / 2 : 0], params: { ...TYPOLOGIES.libre.defauts, nom: face ? 'Panneau dessiné' : 'Plateau', orientation: cote ? 'cote' : face ? 'face' : 'plat', ep, materiau: o.materiau || (face ? 'agglo-blanc' : 'agglo-chene') } };
     projet.modules.push(m);
   } else m = ajouterModule(projet, typo);
   m.source = e.id;
@@ -3232,7 +3272,53 @@ function afficherMateriaux() {
   }));
 }
 
+// ---------- Esquisse sur une face : le Dessin ne montre que ce plan, avec les bords de la face
+let esquisseFace = null;
+const NOMS_FACES = { sol: ['dessus', 'dessous'], face: ['avant', 'arrière'], cote: ['côté droit', 'côté gauche'] };
+function ouvrirEsquisseFace(f) {
+  initCAD();
+  const pl = f.plan;
+  cad.planActif = { ...pl };
+  cad.reference = f.segments.map((x, i) => ({ id: 'R' + i, type: 'ligne', a: x.a2, b: x.b2, plan: { ...pl } }));
+  cad.sel = [];
+  const pan = panDe(pl.piece);
+  esquisseFace = { plan: pl, nom: `face ${NOMS_FACES[pl.type][pl.sens > 0 ? 0 : 1]} de ${f.moduleId} · ${pan?.nom || f.pieceId}` };
+  changerOnglet('dessin');
+  const pts = f.segments.flatMap((x) => [x.a2, x.b2]);
+  cadrerFace(pts);
+  setTimeout(() => cadrerFace(pts), 60);
+  bandeauFace(); cad.dessiner();
+  cad.message(`Esquisse sur la ${esquisseFace.nom} : dessine (rectangle, cercle, polyligne…), les bords de la face s’accrochent. Puis ✓ Terminer.`);
+}
+function cadrerFace(pts) {
+  if (pts.length && cad.svg.clientWidth) {
+    const x0 = Math.min(...pts.map((q) => q[0])), x1 = Math.max(...pts.map((q) => q[0])), y0 = Math.min(...pts.map((q) => q[1])), y1 = Math.max(...pts.map((q) => q[1]));
+    const r = cad.svg.getBoundingClientRect(), ratio = r.width / (r.height || 1), w = Math.max(x1 - x0, (y1 - y0) * ratio, 20) * 1.25;
+    cad.vue.w = w; cad.vue.x = (x0 + x1) / 2 - w / 2; cad.vue.y = -(y0 + y1) / 2 - (w / ratio) / 2;
+    cad.dessiner();
+  }
+}
+function bandeauFace() {
+  let b = $('#bandeau-face');
+  if (!esquisseFace) { b?.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'bandeau-face'; b.className = 'bandeau-face'; $('#cad-barre').after(b); }
+  b.innerHTML = `<span>✎ Esquisse sur la <b>${ech(esquisseFace.nom)}</b> · seuls ce plan et les bords de la face sont affichés</span><button class="btn btn-plein" id="bf-fin">✓ Terminer l’esquisse</button>`;
+  b.querySelector('#bf-fin').onclick = () => terminerEsquisseFace();
+}
+function terminerEsquisseFace(versOnglet = '3d') {
+  if (!esquisseFace) return;
+  const k = clePlanCAD(esquisseFace.plan);
+  esquisseFace = null;
+  const ids = projet.esquisse.entites.filter((e) => clePlanCAD(e.plan) === k && !e.meta?.profil).map((e) => e.id);
+  cad.planActif = null; cad.reference = null;
+  bandeauFace();
+  cad.sel = ids;
+  if (versOnglet) changerOnglet(versOnglet);
+  majEsquisse3D(ids); afficherInspecteur();
+  aide(ids.length ? `Esquisse sur la face terminée (${ids.join(', ')}). Extruder : un nouveau volume, ou Couper la pièce (à travers ou sur une profondeur).` : 'Esquisse sur la face terminée (rien de dessiné).');
+}
 function changerOnglet(o) {
+  if (esquisseFace && o !== 'dessin') terminerEsquisseFace(null);
   onglet = o;
   document.querySelectorAll('.onglet').forEach((b) => b.classList.toggle('actif', b.dataset.onglet === o));
   $('#vue-3d').hidden = o !== '3d';
@@ -3285,7 +3371,7 @@ recalculer(true);
 // le dernier fichier enregistré ou ouvert est retenu : Ctrl+S réécrit dedans (Chrome redemande l'accès une fois)
 if (FS) fichierRetenu().then((h) => { if (h && !fichierProjet) { fichierProjet = h; photoEnregistree = histoire.etapes[histoire.pos]?.etat; majTitre(); } });
 chargerModeles();
-chargerClipper().then(() => { if (projet.modules.some((m) => m.params.trous?.length)) recalculer(false); }).catch(() => {});
+chargerClipper().then(() => { if (projet.modules.some((m) => m.params.trous?.length || Object.values(m.surcharges || {}).some((x) => x?.decoupes?.length))) recalculer(false); }).catch(() => {});
 
 // Réglages de démarrage par l'adresse, pratiques pour les captures :
 // ?demo=cuisine · ?piece=M3/cote-droite · ?eclate=0.6 · ?onglet=plans|fiche · ?portee=M2 · ?format=A4&orient=portrait · ?mode=filaire · ?hd=1
