@@ -6801,6 +6801,20 @@ class EditeurCAD {
     if (ev.key === 'F8') { this.reglages.ortho = !this.reglages.ortho; this.onChange?.('reglages'); this.dessiner(); ev.preventDefault(); return; }
     if (ev.key === 'F10' || ev.key === 'F11') { this.pointsActifs = ev.key === 'F10'; this.dessiner(); ev.preventDefault(); return; }
     if ((ev.key === 'a' || ev.key === 'A') && ev.ctrlKey) { this.lancer('toutsel'); ev.preventDefault(); return; }
+    // Ctrl+C / Ctrl+V / Ctrl+D : copier, coller, dupliquer (la copie arrive à côté, à droite, et reste sélectionnée)
+    if (ev.ctrlKey && !this.attente && 'cvd'.includes(ev.key.toLowerCase())) {
+      const k = ev.key.toLowerCase();
+      if (k === 'c') { if (this.sel.length) { this.pressePapier = JSON.parse(JSON.stringify(this.selectionnees())); this.message(`${this.sel.length} objet(s) copié(s) · Ctrl+V pour coller`); } ev.preventDefault(); return; }
+      const src = k === 'd' ? this.selectionnees() : this.pressePapier || [];
+      if (!src.length) { ev.preventDefault(); return; }
+      const bs = src.map(G.boite), dx = Math.max(...bs.map((b) => b.x1)) - Math.min(...bs.map((b) => b.x0)) + 50;
+      if (k === 'v') this.pressePapier = src.map((e) => G.transformer(e, ([x, y]) => [x + dx, y], { conserveRect: true }));
+      this.memoriser();
+      this.sel = src.map((e) => this.ajouter({ ...G.transformer(e, ([x, y]) => [x + dx, y], { conserveRect: true }), calque: e.calque, ...(e.plan ? { plan: { ...e.plan } } : {}) }).id);
+      this.libelle = k === 'd' ? 'Dupliquer' : 'Coller';
+      this.valider();
+      ev.preventDefault(); return;
+    }
     if ((ev.key === 'y' || ev.key === 'Y') && ev.ctrlKey) { this.refaire(); ev.preventDefault(); return; }
     if ((ev.key === 'z' || ev.key === 'Z') && ev.ctrlKey) { this.annuler(); ev.preventDefault(); return; }
     if ((ev.key === 'Delete' || ev.key === 'Backspace') && this.sel.length && !this.attente) { this.lancer('supprimer'); ev.preventDefault(); return; }
@@ -7424,6 +7438,60 @@ const OUTILS3D = {
       recalculer(true);
       const f = (t) => String(t).replace('.', ',');
       finirOutil3d(`${ids.join(', ')} aligné (${{ R: 'à droite', L: 'à gauche', T: 'en haut', B: 'en bas', C: 'au centre' }[m]}) : X ${f(r[0])} · haut. ${f(r[1])} · Z ${f(r[2])} mm. Ctrl+Z pour revenir.`);
+    },
+  },
+  // Copier (CO), comme Rhino : point de base, puis chaque clic pose une copie ; ou une distance tapée sur un axe. Échap pour finir.
+  copier: {
+    nom: 'Copier', icone: () => ICONES.deplacer, aide: 'Copier la sélection, plusieurs fois', esquisses: true,
+    debut() {
+      this.base = null; this.axe = 0;
+      this.src = selection3D();
+      if (!this.src.mods.length && !this.src.ents.length) return panneauOutil3d('Copier', '1. <b>Sélectionne ce qu’il faut copier</b> (clic, Maj+clic, fenêtre), puis relance CO.');
+      panneauOutil3d('Copier', `1. <b>Clique le point de base</b> (s’accroche aux coins et aux points) · ${this.src.mods.length + this.src.ents.length} objet(s)`);
+      vue.outilPoint = { clic: (q, e, v) => this.clic(q, v), survol: (q, e, v) => this.survol(q, v) };
+    },
+    // vue de dessus / face / côté : la profondeur cachée ne compte pas (comme le plan de construction de Rhino)
+    ecart(q, v) {
+      let d = q.p.map((t, i) => t - this.base[i]);
+      if (v && v.type !== 'perspective') { const n = v.camera.getWorldDirection(v.camera.position.clone()); const c = d[0] * n.x + d[1] * n.y + d[2] * n.z; d = [d[0] - c * n.x, d[1] - c * n.y, d[2] - c * n.z]; }
+      return d.map((t) => Math.round(t * 10) / 10);
+    },
+    panneau(n = 0) {
+      const p = panneauOutil3d('Copier', `2. <b>Clique où poser chaque copie</b>, ou tape une distance puis Entrée · ${n} copie(s) · Échap pour finir`,
+        `<div class="ligne-btn"><div class="segment" id="cp-axe">${['X', 'Y (haut.)', 'Z'].map((l, i) => `<button data-ax="${i}" class="${this.axe === i ? 'actif' : ''}">${l}</button>`).join('')}</div><input type="number" id="cp-dist" placeholder="distance mm" style="width:110px"></div>`);
+      p.querySelectorAll('[data-ax]').forEach((b) => (b.onclick = () => { this.axe = +b.dataset.ax; this.panneau(this.n); }));
+      const inp = p.querySelector('#cp-dist');
+      inp.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') return finirOutil3d(`${this.n} copie(s) posée(s).`);
+        if (e.key !== 'Enter') return;
+        const v = parseFloat(inp.value.replace(',', '.'));
+        if (!Number.isFinite(v)) return;
+        const d = [0, 0, 0]; d[this.axe] = v;
+        this.poser(d); inp.value = ''; inp.focus();
+      };
+      setTimeout(() => inp.focus(), 0);
+    },
+    survol(q, v) {
+      if (!q || !this.base) return;
+      const d = this.ecart(q, v);
+      this.axe = [0, 1, 2].reduce((a, b) => (Math.abs(d[b]) > Math.abs(d[a]) ? b : a), 0);
+      document.querySelectorAll('#cp-axe [data-ax]').forEach((b) => b.classList.toggle('actif', +b.dataset.ax === this.axe));
+      vue.apercuMesure(this.base, this.base.map((t, i) => t + d[i]));
+    },
+    clic(q, v) {
+      if (!q) return aide('Copier : clique sur une pièce, une esquisse ou le sol.');
+      if (!this.base) { this.base = q.p; this.n = 0; return this.panneau(0); }
+      this.poser(this.ecart(q, v));
+    },
+    poser(d) {
+      histoire.nom = 'Copier';
+      const r = copierObjets3D(this.src.mods, this.src.ents, d);
+      this.n = (this.n || 0) + 1;
+      recalculer(true);
+      aide(`Copie ${this.n} posée (X ${d[0]} · haut. ${d[1]} · Z ${d[2]} mm). Clique pour une autre, Échap pour finir.`);
+      this.dernier = r;
+      this.panneau(this.n);
     },
   },
   // Mesure : distance entre deux points (accrochés aux coins des pièces et aux points des esquisses), dans n'importe quelle vue
@@ -8290,9 +8358,57 @@ function projeterAuSol() {
   recalculer(true); majEsquisse3D(cad.sel);
   aide(`${n} esquisse(s) projetée(s) au sol (hauteur 0). Ctrl+Z pour revenir.`);
 }
+// ---------- Copier / coller / dupliquer en 3D : meubles, pièces, extrusions et esquisses sélectionnés.
+// La copie garde tout (calque, matériaux, usinages, forme) ; une extrusion reste liée à son esquisse (comme un composant).
+function copierObjets3D(mods, ents, d) {
+  initCAD();
+  const nm = mods.map((src) => {
+    const m = JSON.parse(JSON.stringify(src));
+    m.id = 'M' + ++projet.compteur;
+    m.position = m.position.map((v, i) => Math.round((v + d[i]) * 10) / 10);
+    projet.modules.push(m);
+    return m.id;
+  });
+  const ne = ents.map((o) => {
+    const pl = o.plan || { type: 'sol', decal: 0 }, face = pl.type === 'face';
+    const t = transformerCAD(o, ([x, y]) => [x + d[0], y + (face ? d[1] : -d[2])], { conserveRect: true });
+    delete t.id;
+    return cad.ajouter({ ...t, calque: o.calque, plan: { ...pl, decal: (pl.decal || 0) + (face ? d[2] : d[1]) } }).id;
+  });
+  if (ne.length) { cad.libelle = 'Copier'; cad.valider(); }
+  return { nm, ne };
+}
+let presse3DContenu = null;
+function selection3D() {
+  const mods = idsSel().map((id) => projet.modules.find((m) => m.id === id)).filter(Boolean);
+  const ents = (cad?.sel || []).map((id) => projet.esquisse.entites.find((e) => e.id === id)).filter((e) => e && !e.meta?.profil);
+  return { mods, ents };
+}
+function choisirCopies({ nm, ne }) {
+  if (nm.length) { if (cad) cad.sel = ne; choisirPlusieurs(nm); majEsquisse3D(ne); }
+  else { sel = { moduleId: null, pieceId: null, ouverts: sel.ouverts, calques: sel.calques }; cad.sel = ne; esqSel = ne[0] || null; recalculer(true); vue.selectionner(sel); majEsquisse3D(ne); }
+}
+function presse3D(k) {
+  if (k === 'c') {
+    const s = selection3D();
+    if (!s.mods.length && !s.ents.length) return aide('Ctrl+C : sélectionne d’abord des objets ou des esquisses.');
+    presse3DContenu = JSON.parse(JSON.stringify(s));
+    return aide(`${s.mods.length + s.ents.length} objet(s) copié(s) · Ctrl+V pour coller à côté.`);
+  }
+  const s = k === 'd' ? selection3D() : presse3DContenu;
+  if (!s || (!s.mods.length && !s.ents.length)) return aide(k === 'd' ? 'Ctrl+D : sélectionne d’abord ce qu’il faut dupliquer.' : 'Ctrl+V : rien à coller (Ctrl+C d’abord).');
+  // à droite de l'original, écartées de sa largeur + 50 mm
+  const xs = [...s.mods.map((m) => vue.boiteModules([m.id])).filter(Boolean).flatMap((b) => [b.min[0], b.max[0]]), ...s.ents.flatMap((e) => { const b = boiteCAD(e); return [b.x0, b.x1]; })];
+  const dx = Math.round(Math.max(...xs) - Math.min(...xs) + 50);
+  if (k === 'v') presse3DContenu = { mods: s.mods.map((m) => ({ ...JSON.parse(JSON.stringify(m)), position: [m.position[0] + dx, m.position[1], m.position[2]] })), ents: s.ents.map((e) => transformerCAD(e, ([x, y]) => [x + dx, y], { conserveRect: true })) };
+  histoire.nom = k === 'd' ? 'Dupliquer' : 'Coller';
+  const r = copierObjets3D(s.mods, s.ents, [dx, 0, 0]);
+  choisirCopies(r);
+  aide(`${r.nm.length + r.ne.length} copie(s) ${k === 'd' ? 'dupliquée(s)' : 'collée(s)'} à ${dx} mm à droite · G pour la déplacer · Ctrl+Z pour revenir.`);
+}
 // Ligne de commande de la 3D, comme le Dessin et Rhino : AL + Entrée, ME, EX, DE, TO, ZS…
 let commande3d = '';
-const COMMANDES3D = { al: 'aligner', aligner: 'aligner', me: 'mesure', mes: 'mesure', mesurer: 'mesure', di: 'mesure', ex: 'extruder', pe: 'percer', re: 'rectangle', rec: 'rectangle', tx: 'texte', de: 'deplacer', g: 'deplacer', to: 'tourner', ro: 'tourner', t: 'tourner', zs: 'zs', ze: 'tout', h: 'esq', co: 'conge', ch: 'chanfrein', pr: 'projeter', proj: 'projeter', project: 'projeter' };
+const COMMANDES3D = { al: 'aligner', aligner: 'aligner', me: 'mesure', mes: 'mesure', mesurer: 'mesure', di: 'mesure', ex: 'extruder', pe: 'percer', re: 'rectangle', rec: 'rectangle', tx: 'texte', de: 'deplacer', g: 'deplacer', to: 'tourner', ro: 'tourner', t: 'tourner', zs: 'zs', ze: 'tout', h: 'esq', co: 'copier', copy: 'copier', copier: 'copier', cg: 'conge', fi: 'conge', ch: 'chanfrein', pr: 'projeter', proj: 'projeter', project: 'projeter' };
 function executerCommande3d(c) {
   const n = COMMANDES3D[c.toLowerCase()];
   if (!n) return aide(`Commande inconnue : ${c.toUpperCase()} (AL aligner · ME mesurer · EX extruder · DE déplacer · TO tourner · ZS zoom · H esquisses)`);
@@ -8739,7 +8855,7 @@ document.addEventListener('keydown', (e) => {
     else if (onglet !== 'dessin') { esqSel = null; if (cad) cad.sel = []; choisir({ moduleId: null, pieceId: null }); }
   }
   if ((e.key === 'Delete' || e.key === 'Backspace') && onglet === '3d' && !sel.moduleId && cad?.sel.length) { e.preventDefault(); supprimerEsquisses(); }
-  if (e.key.toLowerCase() === 'd' && e.ctrlKey && sel.moduleId) { e.preventDefault(); dupliquerSel(); }
+  if (onglet === '3d' && (e.ctrlKey || e.metaKey) && !e.altKey && ['c', 'v', 'd'].includes(e.key.toLowerCase())) { e.preventDefault(); presse3D(e.key.toLowerCase()); return; }
   if (e.key === 'Delete' && onglet === '3d' && sel.moduleId) supprimerSel();
   // ligne de commande 3D : des lettres puis Entrée (ou Espace)
   if (onglet === '3d' && !e.ctrlKey && !e.metaKey && !e.altKey) {

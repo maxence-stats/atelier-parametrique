@@ -1242,6 +1242,20 @@ export class EditeurCAD {
     if (ev.key === 'F8') { this.reglages.ortho = !this.reglages.ortho; this.onChange?.('reglages'); this.dessiner(); ev.preventDefault(); return; }
     if (ev.key === 'F10' || ev.key === 'F11') { this.pointsActifs = ev.key === 'F10'; this.dessiner(); ev.preventDefault(); return; }
     if ((ev.key === 'a' || ev.key === 'A') && ev.ctrlKey) { this.lancer('toutsel'); ev.preventDefault(); return; }
+    // Ctrl+C / Ctrl+V / Ctrl+D : copier, coller, dupliquer (la copie arrive à côté, à droite, et reste sélectionnée)
+    if (ev.ctrlKey && !this.attente && 'cvd'.includes(ev.key.toLowerCase())) {
+      const k = ev.key.toLowerCase();
+      if (k === 'c') { if (this.sel.length) { this.pressePapier = JSON.parse(JSON.stringify(this.selectionnees())); this.message(`${this.sel.length} objet(s) copié(s) · Ctrl+V pour coller`); } ev.preventDefault(); return; }
+      const src = k === 'd' ? this.selectionnees() : this.pressePapier || [];
+      if (!src.length) { ev.preventDefault(); return; }
+      const bs = src.map(G.boite), dx = Math.max(...bs.map((b) => b.x1)) - Math.min(...bs.map((b) => b.x0)) + 50;
+      if (k === 'v') this.pressePapier = src.map((e) => G.transformer(e, ([x, y]) => [x + dx, y], { conserveRect: true }));
+      this.memoriser();
+      this.sel = src.map((e) => this.ajouter({ ...G.transformer(e, ([x, y]) => [x + dx, y], { conserveRect: true }), calque: e.calque, ...(e.plan ? { plan: { ...e.plan } } : {}) }).id);
+      this.libelle = k === 'd' ? 'Dupliquer' : 'Coller';
+      this.valider();
+      ev.preventDefault(); return;
+    }
     if ((ev.key === 'y' || ev.key === 'Y') && ev.ctrlKey) { this.refaire(); ev.preventDefault(); return; }
     if ((ev.key === 'z' || ev.key === 'Z') && ev.ctrlKey) { this.annuler(); ev.preventDefault(); return; }
     if ((ev.key === 'Delete' || ev.key === 'Backspace') && this.sel.length && !this.attente) { this.lancer('supprimer'); ev.preventDefault(); return; }
