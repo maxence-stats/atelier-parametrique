@@ -358,3 +358,7 @@ table.edit td { vertical-align: middle; }
 .menu-cq button:disabled { opacity: .4; cursor: default; }
 .menu-cq button.danger { color: #b03a2e; }
 .menu-cq hr { border: 0; border-top: 1px solid var(--ligne); margin: 3px 0; }
+.rendu3d .segment { flex-wrap: wrap; }
+.calques-rhino .cq.cache > :not([data-v]) { opacity: .5; }
+.calques-rhino .cq.cache { opacity: 1; }
+.calques-rhino .cq [data-v] { font-size: 13px; width: 20px; }

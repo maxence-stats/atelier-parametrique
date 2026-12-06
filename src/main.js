@@ -788,7 +788,7 @@ function listeCalques() {
       <input type="color" data-col value="${k.couleur}" title="Couleur du calque (traits et contours)">
       <input type="text" class="nom" data-nom value="${ech(k.nom)}" title="Double-clic pour renommer" readonly>
       <button class="oeil compte" data-o title="Voir / cacher la liste des objets">${ob.length}${ob.length ? (voirObj ? '▴' : '▾') : ''}</button>
-      <button class="oeil" data-v title="Afficher / masquer (avec ses sous-calques)">${k.visible === false ? '◌' : '👁'}</button>
+      <button class="oeil" data-v title="Afficher / masquer (avec ses sous-calques)">${k.visible === false ? '<span style="opacity:.45">⊘</span>' : '👁'}</button>
       <button class="oeil" data-l title="Verrouiller (avec ses sous-calques)">${k.verrou ? '🔒' : '🔓'}</button>
       <button class="btn-mini" data-m title="Mettre la sélection dans ce calque">⇣</button></div>`
       + (voirObj ? ob.slice(0, 40).map((o) => `<div class="cq objet ${choisis.has(o.id) ? 'choisi' : ''}" draggable="true" data-obj="${o.t}:${o.id}" style="padding-left:${34 + prof * 16}px"><span class="nom-m">${ech(o.nom)}</span></div>`).join('')

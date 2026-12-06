@@ -367,6 +367,10 @@ table.edit td { vertical-align: middle; }
 .menu-cq button:disabled { opacity: .4; cursor: default; }
 .menu-cq button.danger { color: #b03a2e; }
 .menu-cq hr { border: 0; border-top: 1px solid var(--ligne); margin: 3px 0; }
+.rendu3d .segment { flex-wrap: wrap; }
+.calques-rhino .cq.cache > :not([data-v]) { opacity: .5; }
+.calques-rhino .cq.cache { opacity: 1; }
+.calques-rhino .cq [data-v] { font-size: 13px; width: 20px; }
 </style>
   <script type="importmap">
   {
@@ -4437,7 +4441,7 @@ class Visionneuse {
       if (!this.controlsPersp) {
         this.controlsPersp = new OrbitControls(this.camera, vue.div);
         this.controlsPersp.enableDamping = false; // pas d'inertie : la vue s'arrête quand la souris s'arrête (comme Rhino)
-        this.controlsPersp.maxPolarAngle = Math.PI * 0.495;
+        this.controlsPersp.maxPolarAngle = Math.PI; // rotation libre : on peut passer sous la pièce (comme Rhino)
       } else { this.controlsPersp.disconnect(); this.controlsPersp.domElement = vue.div; this.controlsPersp.connect(); }
       vue.controls = this.controlsPersp;
       this.controls = this.controlsPersp;
@@ -5257,7 +5261,10 @@ class Visionneuse {
       this.renderer.setViewport(0, 0, this.conteneur.clientWidth, H);
       const gv = this.gizmo.getHelper().visible;
       this.gizmo.getHelper().visible = false;
+      const sv = this.sol.visible, dv = this.decor.visible;
+      if (this.camera.position.y < 0.002) { this.sol.visible = false; this.decor.visible = false; }
       this.composer.render();
+      this.sol.visible = sv; this.decor.visible = dv;
       this.gizmo.getHelper().visible = gv;
     } else {
       this.renderer.setScissorTest(true);
@@ -5268,10 +5275,11 @@ class Visionneuse {
         if (v.type !== 'perspective' && v.camera.zoom !== v.zoomVu) { v.zoomVu = v.camera.zoom; }
         this.renderer.setViewport(r.x, H - r.y - r.h, r.w, r.h);
         this.renderer.setScissor(r.x, H - r.y - r.h, r.w, r.h);
-        const solVisible = this.sol.visible;
-        if (v.type !== 'perspective') this.sol.visible = false; // vues techniques : pas de sol ni d'ombre portée
+        const solVisible = this.sol.visible, decorVisible = this.decor.visible;
+        // vues techniques : pas de sol ni d'ombre portée ; caméra sous le sol : on voit le dessous de la pièce
+        if (v.type !== 'perspective' || v.camera.position.y < 0.002) { this.sol.visible = false; this.decor.visible = false; }
         this.renderer.render(this.scene, v.camera);
-        this.sol.visible = solVisible;
+        this.sol.visible = solVisible; this.decor.visible = decorVisible;
       }
       this.renderer.setScissorTest(false);
     }
@@ -7468,7 +7476,7 @@ function listeCalques() {
       <input type="color" data-col value="${k.couleur}" title="Couleur du calque (traits et contours)">
       <input type="text" class="nom" data-nom value="${ech(k.nom)}" title="Double-clic pour renommer" readonly>
       <button class="oeil compte" data-o title="Voir / cacher la liste des objets">${ob.length}${ob.length ? (voirObj ? '▴' : '▾') : ''}</button>
-      <button class="oeil" data-v title="Afficher / masquer (avec ses sous-calques)">${k.visible === false ? '◌' : '👁'}</button>
+      <button class="oeil" data-v title="Afficher / masquer (avec ses sous-calques)">${k.visible === false ? '<span style="opacity:.45">⊘</span>' : '👁'}</button>
       <button class="oeil" data-l title="Verrouiller (avec ses sous-calques)">${k.verrou ? '🔒' : '🔓'}</button>
       <button class="btn-mini" data-m title="Mettre la sélection dans ce calque">⇣</button></div>`
       + (voirObj ? ob.slice(0, 40).map((o) => `<div class="cq objet ${choisis.has(o.id) ? 'choisi' : ''}" draggable="true" data-obj="${o.t}:${o.id}" style="padding-left:${34 + prof * 16}px"><span class="nom-m">${ech(o.nom)}</span></div>`).join('')

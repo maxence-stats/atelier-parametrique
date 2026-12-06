@@ -356,7 +356,7 @@ export class Visionneuse {
       if (!this.controlsPersp) {
         this.controlsPersp = new OrbitControls(this.camera, vue.div);
         this.controlsPersp.enableDamping = false; // pas d'inertie : la vue s'arrête quand la souris s'arrête (comme Rhino)
-        this.controlsPersp.maxPolarAngle = Math.PI * 0.495;
+        this.controlsPersp.maxPolarAngle = Math.PI; // rotation libre : on peut passer sous la pièce (comme Rhino)
       } else { this.controlsPersp.disconnect(); this.controlsPersp.domElement = vue.div; this.controlsPersp.connect(); }
       vue.controls = this.controlsPersp;
       this.controls = this.controlsPersp;
@@ -1176,7 +1176,10 @@ export class Visionneuse {
       this.renderer.setViewport(0, 0, this.conteneur.clientWidth, H);
       const gv = this.gizmo.getHelper().visible;
       this.gizmo.getHelper().visible = false;
+      const sv = this.sol.visible, dv = this.decor.visible;
+      if (this.camera.position.y < 0.002) { this.sol.visible = false; this.decor.visible = false; }
       this.composer.render();
+      this.sol.visible = sv; this.decor.visible = dv;
       this.gizmo.getHelper().visible = gv;
     } else {
       this.renderer.setScissorTest(true);
@@ -1187,10 +1190,11 @@ export class Visionneuse {
         if (v.type !== 'perspective' && v.camera.zoom !== v.zoomVu) { v.zoomVu = v.camera.zoom; }
         this.renderer.setViewport(r.x, H - r.y - r.h, r.w, r.h);
         this.renderer.setScissor(r.x, H - r.y - r.h, r.w, r.h);
-        const solVisible = this.sol.visible;
-        if (v.type !== 'perspective') this.sol.visible = false; // vues techniques : pas de sol ni d'ombre portée
+        const solVisible = this.sol.visible, decorVisible = this.decor.visible;
+        // vues techniques : pas de sol ni d'ombre portée ; caméra sous le sol : on voit le dessous de la pièce
+        if (v.type !== 'perspective' || v.camera.position.y < 0.002) { this.sol.visible = false; this.decor.visible = false; }
         this.renderer.render(this.scene, v.camera);
-        this.sol.visible = solVisible;
+        this.sol.visible = solVisible; this.decor.visible = decorVisible;
       }
       this.renderer.setScissorTest(false);
     }
