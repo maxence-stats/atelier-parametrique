@@ -7545,6 +7545,8 @@ const OUTILS3D = {
       if (m === 'C') for (const a of [droite, haut]) d[a.k] = q.p[a.k] - (bx.min[a.k] + bx.max[a.k]) / 2;
       const r = d.map((t) => Math.round(t * 10) / 10);
       for (const x of projet.modules.filter((y) => ids.includes(y.id))) x.position = x.position.map((t, i) => Math.round((t + r[i]) * 10) / 10);
+      const esqs = (cad?.sel || []).filter((eid) => projet.esquisse.entites.some((x) => x.id === eid));
+      if (esqs.length) vue.onGlisserEsquisse(esqs, r, true, true);
       histoire.nom = `Aligner ${ids.join(', ')}`;
       recalculer(true);
       const f = (t) => String(t).replace('.', ',');
@@ -8434,9 +8436,12 @@ vue.onFenetre = (ids0, e, esq = []) => {
     vue.selectionner(sel); majEsquisse3D(cad.sel); afficherInspecteur();
     return;
   }
-  if (cad && !e.shiftKey && !e.ctrlKey) { cad.sel = []; esqSel = null; majEsquisse3D([]); }
+  initCAD();
+  cad.sel = e.ctrlKey ? cad.sel.filter((x) => !esq.includes(x)) : e.shiftKey ? [...new Set([...cad.sel, ...esq])] : [...esq];
+  esqSel = cad.sel[0] || null;
   const avant = idsSel();
   choisirPlusieurs(e.ctrlKey ? avant.filter((x) => !ids.includes(x)) : e.shiftKey ? [...new Set([...avant, ...ids])] : ids);
+  majEsquisse3D(cad.sel);
 };
 function dupliquerSel() {
   const ids = idsSel();
@@ -8449,11 +8454,15 @@ function dupliquerSel() {
     return n.id;
   }));
 }
+// supprime toute la sélection (meubles et esquisses) ; Ctrl+Z la rend
 function supprimerSel() {
-  const ids = idsSel();
-  if (!ids.length || !confirm(ids.length > 1 ? `Supprimer ${ids.length} meubles ?` : `Supprimer ${ids[0]} ?`)) return;
+  const ids = idsSel(), esqs = (cad?.sel || []).filter((x) => projet.esquisse.entites.some((e) => e.id === x));
+  if (!ids.length && !esqs.length) return;
+  histoire.nom = `Supprimer ${[...ids, ...esqs].join(', ')}`;
   ids.forEach((id) => supprimer(projet, id));
+  if (esqs.length) { projet.esquisse.entites = projet.esquisse.entites.filter((x) => !esqs.includes(x.id)); cad.etat = projet.esquisse; cad.sel = []; esqSel = null; majEsquisse3D([]); }
   choisir({ moduleId: null, pieceId: null });
+  aide(`${[...ids, ...esqs].join(', ')} supprimé(s) · Ctrl+Z pour revenir`);
 }
 let esqSel = null; // esquisse cliquée dans la 3D
 function supprimerEsquisses() {
@@ -8568,7 +8577,7 @@ function executerCommande3d(c) {
 }
 // Glisser une esquisse en 3D : en vue de face / de côté on la monte ou la descend, en vue de dessus on la déplace au sol (pas de 1 mm)
 let glisseOrig = null;
-vue.onGlisserEsquisse = (ids, d, fin) => {
+vue.onGlisserEsquisse = (ids, d, fin, avecMeubles = false) => {
   initCAD();
   const E = projet.esquisse.entites;
   glisseOrig ||= ids.map((id) => JSON.parse(JSON.stringify(E.find((x) => x.id === id)))).filter(Boolean);
@@ -8583,6 +8592,7 @@ vue.onGlisserEsquisse = (ids, d, fin) => {
   const txt = `Esquisse ${ids.join(', ')} : ${(glisseOrig[0]?.plan?.type || 'sol') === 'face' ? `X ${dx} · haut. ${dy} · prof. ${dz}` : `X ${dx} · Z ${dz} · hauteur ${dy}`} mm`;
   $('#aide').textContent = txt;
   if (!fin) return;
+  if (avecMeubles) { glisseOrig = null; cad.libelle = 'Déplacer'; cad.valider(); return; }
   // les panneaux extrudés de ces esquisses suivent (montée / descente du plan)
   for (const o of glisseOrig) for (const m of projet.modules.filter((x) => x.source === o.id)) {
     if (m.params.orientation === 'face') m.position[2] += dz; else m.position[1] += dy;
@@ -8601,9 +8611,11 @@ vue.onEsquisse = (id, e) => {
   else cad.sel = [id];
   esqSel = cad.sel.includes(id) ? id : cad.sel[0] || null;
   majEsquisse3D(cad.sel);
-  sel = { moduleId: null, pieceId: null, ouverts: sel.ouverts, calques: sel.calques };
+  // sélection mixte : Maj / Ctrl gardent les meubles déjà choisis (on déplace tout ensemble)
+  if (!(e?.shiftKey || e?.ctrlKey)) sel = { moduleId: null, pieceId: null, ouverts: sel.ouverts, calques: sel.calques };
   vue.selectionner(sel);
   afficherInspecteur();
+  if (typeof majVcb === 'function') majVcb();
 };
 vue.onSelection = (s, e) => {
   if (outil3d) return outil3d.objet?.(s, e);
@@ -8621,7 +8633,9 @@ vue.onSelection = (s, e) => {
   }
   if (s.moduleId && (e?.shiftKey || e?.ctrlKey)) {
     const ids = idsSel();
-    return choisirPlusieurs(ids.includes(s.moduleId) ? ids.filter((x) => x !== s.moduleId) : e.ctrlKey && !e.shiftKey ? ids : [...ids, s.moduleId]);
+    choisirPlusieurs(ids.includes(s.moduleId) ? ids.filter((x) => x !== s.moduleId) : e.ctrlKey && !e.shiftKey ? ids : [...ids, s.moduleId]);
+    if (cad?.sel.length) majEsquisse3D(cad.sel);
+    return;
   }
   if (s.moduleId || !vue.modeDeplacement) choisir(s);
 };
@@ -8721,6 +8735,9 @@ $('#vcb-val').addEventListener('keydown', (e) => {
       if (axeVcb === 'r') m.rotation = ((((m.rotation || 0) + d) % 360) + 360) % 360;
       else m.position[{ x: 0, y: 1, z: 2 }[axeVcb]] += axeVcb === 'y' ? dy : d;
     }
+    // sélection mixte : les esquisses choisies bougent de la même distance (pas avec Ctrl+Entrée, qui copie les meubles)
+    const esqs = e.ctrlKey ? [] : (cad?.sel || []).filter((eid) => projet.esquisse.entites.some((x) => x.id === eid));
+    if (esqs.length && axeVcb !== 'r') vue.onGlisserEsquisse(esqs, { x: [d, 0, 0], y: [0, axeVcb === 'y' ? dy : d, 0], z: [0, 0, d] }[axeVcb], true, true);
     e.target.value = ''; e.target.blur();
     choisirPlusieurs(ids);
   }
@@ -8743,6 +8760,7 @@ function majDispo() {
 }
 majDispo();
 vue.onVue = majDispo;
+let departGroupe = null;
 vue.onDeplacement = (id, pos, fin) => {
   const m = projet.modules.find((x) => x.id === id);
   if (!m) return null;
@@ -8752,6 +8770,14 @@ vue.onDeplacement = (id, pos, fin) => {
   p[1] = Math.max(0, p[1], ...suite.map((x) => m.position[1] - x.position[1]));
   const delta = p.map((v, i) => v - m.position[i]);
   for (const x of suite) { x.position = x.position.map((v, i) => v + delta[i]); vue.groupes[x.id]?.position.set(...x.position); }
+  // sélection mixte : les esquisses choisies suivent (même déplacement total depuis le début du geste)
+  const esqs = (cad?.sel || []).filter((eid) => projet.esquisse.entites.some((x) => x.id === eid));
+  if (esqs.length) {
+    departGroupe ||= [...m.position];
+    const tot = p.map((v, i) => v - departGroupe[i]);
+    vue.onGlisserEsquisse(esqs, tot, fin, true);
+    if (fin) departGroupe = null;
+  }
   m.position = p;
   document.querySelectorAll('[data-pos]').forEach((inp) => (inp.value = p[+inp.dataset.pos]));
   if (fin) recalculer(false);
