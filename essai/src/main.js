@@ -448,6 +448,7 @@ function purgerProfils() {
 function finirOutil3d(msg) {
   outil3d = null;
   if (purgerProfils()) majEsquisse3D();
+  vue.accrocheIgnore = null;
   vue.outilSol = null; vue.apercuSol(null); vue.outilPoint = null; vue.apercuMesure(null); vue.outilZone = null; vue.apercuZone(null); vue.outilArete = null; vue.outilFace = null; if (vue.outilPoints) { vue.outilPoints = null; vue.majPoints(); } vue.apercuExtrusion(null); vue.apercuAretes([]); vue.marqueurAccroche(null);
   $('#outil3d').hidden = true;
   document.querySelectorAll('#barre3d [data-o3]').forEach((b) => b.classList.remove('actif'));
@@ -770,16 +771,17 @@ const OUTILS3D = {
       if (!this.mode) this.lettre();
     },
     lettre() {
-      const p = panneauOutil3d('Aligner', `<b>Tape R, L, T ou B</b> (droite, gauche, haut, bas) ou C (centre), puis <b>clique où l’aligner</b> · ${[...idsSel(), ...this.esqs()].join(', ')}`,
-        `<div class="ligne-btn">${[['R', 'Droite'], ['L', 'Gauche'], ['T', 'Haut'], ['B', 'Bas'], ['C', 'Centre']].map(([k, n]) => `<button class="btn-mini ${this.mode === k ? 'actif' : ''}" data-al="${k}">${k} · ${n}</button>`).join('')}</div>`);
+      const p = panneauOutil3d('Aligner', `<b>R L T B</b> (droite, gauche, haut, bas), <b>V</b> centrer ↔, <b>H</b> centrer ↕, <b>C</b> les deux, puis <b>clique où l’aligner</b> · ${[...idsSel(), ...this.esqs()].join(', ')}`,
+        `<div class="ligne-btn">${[['R', 'Droite'], ['L', 'Gauche'], ['T', 'Haut'], ['B', 'Bas'], ['V', 'Centrer sur la même verticale'], ['H', 'Centrer sur la même horizontale'], ['C', 'Centrer dans les deux sens']].map(([k, n]) => `<button class="btn-mini ${this.mode === k ? 'actif' : ''}" data-al="${k}" title="${n}">${k}</button>`).join('')}</div>`);
       p.querySelectorAll('[data-al]').forEach((b) => (b.onclick = () => this.touche(b.dataset.al)));
     },
     touche(k) {
       k = k.toUpperCase();
-      if (!'RLTBC'.includes(k) || (!idsSel().length && !this.esqs().length)) return false;
+      if (!'RLTBCVH'.includes(k) || (!idsSel().length && !this.esqs().length)) return false;
       this.mode = k; this.lettre();
-      vue.outilPoint = { clic: (q, e, v) => this.clic(q, v), survol: () => {} };
-      aide(`Aligner (${{ R: 'à droite', L: 'à gauche', T: 'en haut', B: 'en bas', C: 'au centre' }[k]}) : clique l’endroit visé, dans n’importe quelle vue (s’accroche aux coins et aux points).`);
+      vue.accrocheIgnore = new Set(idsSel());
+      vue.outilPoint = { clic: (q, e, v) => this.clic(q, v), survol: (q) => vue.marqueurAccroche(q?.p, q?.accroche) };
+      aide(`Aligner (${NOMS_ALIGNER[k]}) : clique l’endroit visé, dans n’importe quelle vue. Ça s’accroche aux coins, aux milieux des arêtes et aux centres des pièces et des faces (rond barré).`);
       return true;
     },
     clic(q, v) {
@@ -794,13 +796,15 @@ const OUTILS3D = {
       if (m === 'T') d[haut.k] = q.p[haut.k] - bord(haut, 1);
       if (m === 'B') d[haut.k] = q.p[haut.k] - bord(haut, -1);
       if (m === 'C') for (const a of [droite, haut]) d[a.k] = q.p[a.k] - (bx.min[a.k] + bx.max[a.k]) / 2;
+      if (m === 'V') d[droite.k] = q.p[droite.k] - (bx.min[droite.k] + bx.max[droite.k]) / 2;
+      if (m === 'H') d[haut.k] = q.p[haut.k] - (bx.min[haut.k] + bx.max[haut.k]) / 2;
       const r = d.map((t) => Math.round(t * 10) / 10);
       for (const x of projet.modules.filter((y) => ids.includes(y.id))) x.position = x.position.map((t, i) => Math.round((t + r[i]) * 10) / 10);
       if (esqs.length) vue.onGlisserEsquisse(esqs, r, true, true);
       histoire.nom = `Aligner ${[...ids, ...esqs].join(', ')}`;
       recalculer(true);
       const f = (t) => String(t).replace('.', ',');
-      finirOutil3d(`${[...ids, ...esqs].join(', ')} aligné (${{ R: 'à droite', L: 'à gauche', T: 'en haut', B: 'en bas', C: 'au centre' }[m]}) : X ${f(r[0])} · haut. ${f(r[1])} · Z ${f(r[2])} mm. Ctrl+Z pour revenir.`);
+      finirOutil3d(`${[...ids, ...esqs].join(', ')} aligné (${NOMS_ALIGNER[m]}) : X ${f(r[0])} · haut. ${f(r[1])} · Z ${f(r[2])} mm. Ctrl+Z pour revenir.`);
     },
   },
   // Copier (CO), comme Rhino : point de base, puis chaque clic pose une copie ; ou une distance tapée sur un axe. Échap pour finir.
@@ -1968,6 +1972,7 @@ function presse3D(k) {
 }
 // Ligne de commande de la 3D, comme le Dessin et Rhino : AL + Entrée, ME, EX, DE, TO, ZS…
 let commande3d = '', minuterieG = null;
+const NOMS_ALIGNER = { R: 'à droite', L: 'à gauche', T: 'en haut', B: 'en bas', C: 'au centre', V: 'centré sur la même verticale', H: 'centré sur la même horizontale' };
 const COMMANDES3D = { bd: 'difference', booleandifference: 'difference', diff: 'difference', difference: 'difference', sp: 'points', solidpton: 'points', pts: 'points', pointson: 'points', rc: 'recuperer', dupfaceborder: 'recuperer', dupborder: 'recuperer', gr: 'grouper', group: 'grouper', grouper: 'grouper', ugr: 'degrouper', ungroup: 'degrouper', degrouper: 'degrouper', ee: 'extruderEntre', exe: 'extruderEntre', sf: 'esquisseFace', esqface: 'esquisseFace', sk: 'esquisseFace', al: 'aligner', aligner: 'aligner', me: 'mesure', mes: 'mesure', mesurer: 'mesure', di: 'mesure', ex: 'extruder', pe: 'percer', re: 'rectangle', rec: 'rectangle', tx: 'texte', de: 'deplacer', g: 'deplacer', to: 'tourner', ro: 'tourner', t: 'tourner', zs: 'zs', ze: 'tout', h: 'esq', co: 'copier', copy: 'copier', copier: 'copier', cg: 'conge', fi: 'conge', ch: 'chanfrein', pr: 'projeter', proj: 'projeter', project: 'projeter' };
 let derniereCommande3d = '';
 function executerCommande3d(c) {

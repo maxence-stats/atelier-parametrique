@@ -1341,6 +1341,25 @@ export class Visionneuse {
       const pos = l.geometry.attributes.position, dy = (l.userData.dy || 0) * MM;
       for (let i = 0; i + 1 < pos.count; i++) segs.push([v.fromBufferAttribute(pos, i).applyMatrix4(l.matrixWorld).clone(), w.fromBufferAttribute(pos, i + 1).applyMatrix4(l.matrixWorld).clone(), dy]);
     }
+    // milieux automatiques : centre de chaque pièce et de chacune de ses faces (pour centrer d'un clic)
+    const ign = this.accrocheIgnore, boites = [], parMeuble = new Map();
+    for (const [k, m] of Object.entries(this.mesh || {})) {
+      const id = k.split('/')[0].split('.')[0];
+      if (!visible(m) || ign?.has(id)) continue;
+      const bb = new THREE.Box3().setFromObject(m); boites.push(bb);
+      (parMeuble.get(id) || parMeuble.set(id, new THREE.Box3()).get(id)).union(bb);
+    }
+    // les pièces, puis le meuble entier
+    for (const bb of [...boites, ...parMeuble.values()]) {
+      const c = bb.getCenter(new THREE.Vector3());
+      const cs = [c];
+      for (let i = 0; i < 3; i++) for (const t of [bb.min, bb.max]) { const q = c.clone(); q.setComponent(i, t.getComponent(i)); cs.push(q); }
+      for (const P of cs) {
+        if (!this.gardeCoupe(P)) continue;
+        const s2 = ecran(P), d = Math.hypot(s2[0] - e.clientX, s2[1] - e.clientY) + 1.5;
+        if (s2[2] <= 1 && d < dS) { dS = d; zS = s2[2]; som = P.clone(); genreS = 'centre'; }
+      }
+    }
     for (const [A, B, dy] of segs) {
       if (!this.gardeCoupe(A) && !this.gardeCoupe(B)) continue;
       for (const [P, genre] of [[A, 'coin'], [B, 'coin'], [A.clone().lerp(B, 0.5), 'milieu']]) {
@@ -1381,6 +1400,7 @@ export class Visionneuse {
       if (genre === 'coin') x.rect(14, 14, 36, 36);
       else if (genre === 'milieu') { x.moveTo(32, 10); x.lineTo(54, 50); x.lineTo(10, 50); x.closePath(); }
       else if (genre === 'arête') x.arc(32, 32, 18, 0, Math.PI * 2);
+      else if (genre === 'centre') { x.arc(32, 32, 20, 0, Math.PI * 2); x.moveTo(32, 4); x.lineTo(32, 60); x.moveTo(4, 32); x.lineTo(60, 32); }
       else { x.moveTo(14, 14); x.lineTo(50, 50); x.moveTo(50, 14); x.lineTo(14, 50); }
       x.fill(); x.stroke();
       this.marqueur.material.map.needsUpdate = true; this.marqueur.userData.genre = genre;
