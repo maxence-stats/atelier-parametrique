@@ -2410,6 +2410,7 @@ function panneauDessin() {
       <div class="champ"><label>Le dessin est vu</label><select id="ex-or"><option value="face">de face (panneau debout)</option><option value="vertical" ${sel.some((x) => x.meta?.cintre) ? 'selected' : ''}>de dessus (extrusion en hauteur)</option><option value="plat">de dessus (panneau à plat)</option><option value="cote">de côté</option></select></div>
       <div class="champ"><label id="ex-ep-lab">Épaisseur / hauteur</label><div class="unite"><input type="number" id="ex-ep" value="${sel.some((x) => x.meta?.cintre) ? 1100 : 21}"><span>mm</span></div></div>
       <div class="champ"><label>Matériau</label><select id="ex-mat">${matOpts}</select></div>
+      <button class="btn" id="ex-surf" style="margin-bottom:6px;width:100%" title="Survole : la surface s’allume en orange, même entre un contour et son décalage. Clique, puis Entrée (SU)">◧ Choisir des surfaces entre les traits</button>
       <button class="btn btn-plein" id="ex-go" ${fermes.length ? '' : 'disabled'}>Extruder la sélection</button>
       <div class="note" style="margin-top:6px">Sélectionne des contours fermés (un contour dans un autre = un trou).</div>
     </div>
@@ -2446,6 +2447,7 @@ function panneauDessin() {
   }));
   const majLab = () => ($('#ex-ep-lab').textContent = $('#ex-or').value === 'vertical' ? 'Hauteur d’extrusion' : 'Épaisseur');
   $('#ex-or').onchange = majLab; majLab();
+  $('#ex-surf').onclick = () => cad.lancer('surface');
   $('#ex-go').onclick = () => {
     const cs = contoursPourExtrusionCAD(fermes);
     const pts = cs.flat();

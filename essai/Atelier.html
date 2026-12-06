@@ -5559,7 +5559,7 @@ const COMMANDES = {
   decaler: ['Décaler', 'O'], conge: ['Congé', 'F'], chanfrein: ['Chanfrein', 'CH'], joindre: ['Joindre', 'J'], eclater: ['Éclater', 'X'], epaissir: ['Épaissir (panneau cintré)', 'EP'],
   echelle1d: ['Échelle sur un axe', 'E1'], pousser: ['Déplacer d’une distance', 'DD'],
   selection: ['Pointeur (sélection)', 'SEL'], texte: ['Texte', 'TX'],
-  aligner: ['Aligner', 'AL'], extruder: ['Extruder en 3D', 'EX'], zoomsel: ['Zoom sur la sélection', 'ZS'],
+  aligner: ['Aligner', 'AL'], extruder: ['Extruder en 3D', 'EX'], surface: ['Surface entre des traits', 'SU'], zoomsel: ['Zoom sur la sélection', 'ZS'],
   courbebool: ['Booléen de courbes', 'CB'], points: ['Points de contrôle', 'PO'], toutsel: ['Tout sélectionner', 'TS'], zoom: ['Zoom étendu', 'ZE'],
   union: ['Union', 'U'], difference: ['Différence', 'D'], intersection: ['Intersection', 'I'], supprimer: ['Supprimer', 'DEL'], annuler: ['Annuler', 'Z'],
 };
@@ -5567,7 +5567,7 @@ const COMMANDES = {
 // Noms anglais de Rhino et variantes, pour les propositions pendant la frappe
 const NOMS = {
   ligne: ['Line', 'Polyline'], polyligne: ['Polyline'], arc: ['Arc', 'Arc3Pt'], arccentre: ['Arc', 'ArcCenter'], cercle: ['Circle'], rectangle: ['Rectangle'],
-  texte: ['Text', 'TextObject', 'Annotation', 'Écrire'], courbe: ['InterpCrv', 'Curve'], courbecp: ['Curve', 'ControlPointCurve'], aligner: ['Align', 'Centrer', 'Alignement'], extruder: ['Extrude', 'ExtrudeCrv', 'Extrusion'], zoomsel: ['ZoomSelected', 'Zoom sélection'], echelle1d: ['Scale1D', 'Étirer', 'Redimensionner'], pousser: ['Nudge', 'Déplacer de'], deplacer: ['Move'], copier: ['Copy'], rotation: ['Rotate', 'Tourner'], miroir: ['Mirror', 'Symétrie'], echelle: ['Scale'],
+  texte: ['Text', 'TextObject', 'Annotation', 'Écrire'], courbe: ['InterpCrv', 'Curve'], courbecp: ['Curve', 'ControlPointCurve'], aligner: ['Align', 'Centrer', 'Alignement'], extruder: ['Extrude', 'ExtrudeCrv', 'Extrusion'], surface: ['PlanarSrf', 'Région', 'Profil', 'Surface fermée'], zoomsel: ['ZoomSelected', 'Zoom sélection'], echelle1d: ['Scale1D', 'Étirer', 'Redimensionner'], pousser: ['Nudge', 'Déplacer de'], deplacer: ['Move'], copier: ['Copy'], rotation: ['Rotate', 'Tourner'], miroir: ['Mirror', 'Symétrie'], echelle: ['Scale'],
   reseau: ['Array'], reseaupolaire: ['ArrayPolar'], decaler: ['Offset', 'Décalage de courbe'], conge: ['Fillet', 'FilletCorners', 'Raccord'], chanfrein: ['Chamfer'], joindre: ['Join'], eclater: ['Explode', 'Décomposer'],
   epaissir: ['OffsetCap', 'Thicken', 'Épaisseur'], courbebool: ['CurveBoolean', 'Curve booléenne', 'Courbe booléenne'], union: ['BooleanUnion', 'Booléen union'], difference: ['BooleanDifference', 'Booléen différence'],
   intersection: ['BooleanIntersection', 'Booléen intersection'], points: ['PointsOn'], toutsel: ['SelAll'], zoom: ['ZoomExtents', 'ZEA'], supprimer: ['Delete', 'Effacer'], annuler: ['Undo'],
@@ -5580,7 +5580,7 @@ const BARRE = [
   ['Modifier', ['deplacer', 'copier', 'rotation', 'miroir', 'echelle', 'echelle1d', 'aligner', 'points']],
   ['Répéter', ['reseau', 'reseaupolaire']],
   ['Courbes', ['decaler', 'conge', 'chanfrein', 'joindre', 'eclater', 'epaissir']],
-  ['3D', ['extruder']],
+  ['3D', ['extruder', 'surface']],
   ['Combiner', ['courbebool', 'union', 'difference', 'intersection']],
   ['', ['annuler', 'supprimer']],
 ];
@@ -5610,6 +5610,7 @@ const ICONES = {
   echelle1d: I('<rect x="3" y="7" width="8" height="6"/><rect x="3" y="7" width="14" height="6" stroke-dasharray="2 1.5"/><path d="M12 10 H17 M15 8 L17 10 L15 12"/>'),
   selection: I('<path d="M5 3 L15 11 L10.5 12 L13 17 L11 18 L8.5 13 L5 16 Z" fill="currentColor" fill-opacity=".15"/>'),
   aligner: I('<path d="M10 2 V18" stroke-dasharray="2 1.5"/><rect x="4" y="4" width="12" height="4"/><rect x="6.5" y="12" width="7" height="4"/>'),
+  surface: I('<rect x="2.5" y="3.5" width="15" height="13" rx="2"/><rect x="5.5" y="6.5" width="9" height="7" rx="1"/><path d="M2.5 6 L5.5 9 M2.5 10 L5.5 13 M4 15 L6 13.5 M14.5 6.5 L17.5 3.5 M14.5 10 L17.5 7 M14.5 13.5 L17 11" stroke-width="1"/>'),
   extruder: I('<path d="M3 15 L9 18 L17 14 L11 11 Z"/><path d="M3 15 V8 L11 4 L17 7 V14 M3 8 L9 11 L17 7 M9 11 V18" stroke-width="1.2"/><path d="M14 2 V6 M12.5 3.5 L14 2 L15.5 3.5" stroke-width="1.2"/>'),
   courbebool: I('<circle cx="7.5" cy="8" r="5"/><circle cx="12.5" cy="8" r="5"/><path d="M10 3.7 A5 5 0 0 1 10 12.3 A5 5 0 0 1 10 3.7" fill="currentColor"/><path d="M14 13 L18 16 L16 16.4 L15 18 Z" fill="currentColor"/>'),
   points: I('<path d="M3 15 L7 5 L13 15 L17 5" stroke-dasharray="2 1.5" stroke-width="1"/><rect x="1.7" y="13.7" width="2.6" height="2.6" fill="currentColor"/><rect x="5.7" y="3.7" width="2.6" height="2.6" fill="currentColor"/><rect x="11.7" y="13.7" width="2.6" height="2.6" fill="currentColor"/><rect x="15.7" y="3.7" width="2.6" height="2.6" fill="currentColor"/>'),
@@ -6486,8 +6487,42 @@ class EditeurCAD {
     this.sel = ids;
   }
   // Extruder (EX) : la forme fermée devient un panneau 3D qui reste lié au dessin
+  // Surfaces fermées entre des traits (profils, comme Fusion) : on survole (orange), on clique les surfaces voulues, Entrée.
+  // Chaque surface devient une région (avec ses trous), sélectionnée, sur le plan des traits qui la bordent.
+  async choisirSurfaces() {
+    const vis = this.affichees().filter((e) => e.type !== 'texte');
+    const plans = new Map();
+    for (const e of vis) { const pl = e.plan || { type: 'sol', decal: 0 }, k = (pl.type || 'sol') + ':' + (pl.decal || 0); (plans.get(k) || plans.set(k, { plan: pl, ents: [] }).get(k)).ents.push(e); }
+    const groupes = [...plans.values()].map((g) => ({ ...g, zones: G.zonesFermees(g.ents) }));
+    const sous = (p) => { let m = null; for (const g of groupes) { const z = G.zoneAuPoint(g.zones, p); if (z && (!m || z.aire < m.z.aire)) m = { g, z }; } return m; };
+    const region = (z) => ({ type: 'region', contours: z.contours });
+    const pris = [];
+    this.sel = [];
+    for (;;) {
+      this.apercuPlein = true;
+      this.apercu = (p) => [...pris.map((x) => region(x.z)), (() => { const m = sous(p); return m && !pris.some((x) => x.z === m.z) ? region(m.z) : null; })()];
+      let p;
+      try { p = await this.demanderPoint(`Clique les surfaces à extruder (orange au survol), puis Entrée · ${pris.length} choisie(s)`, { finEntree: true, brut: true }); } finally { this.apercuPlein = false; }
+      if (p === null) break;
+      const m = sous(p);
+      if (!m) { this.note = 'Pas de surface fermée ici'; continue; }
+      const i = pris.findIndex((x) => x.z === m.z);
+      if (i >= 0) pris.splice(i, 1); else pris.push(m);
+    }
+    this.apercu = null;
+    if (!pris.length) return [];
+    this.memoriser();
+    const r2 = (c) => c.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
+    const ents = pris.map(({ g, z }) => this.ajouter({ type: 'region', contours: z.contours.map(r2), ...(g.plan && (g.plan.type === 'face' || g.plan.decal) ? { plan: { ...g.plan } } : {}) }));
+    this.sel = ents.map((e) => e.id);
+    this.libelle = `Surface${ents.length > 1 ? 's' : ''} fermée${ents.length > 1 ? 's' : ''}`;
+    this.valider();
+    return ents;
+  }
+  async cmd_surface() { await this.choisirSurfaces(); }
   async cmd_extruder() {
-    const ents = (await this.demanderSelection('Formes fermées à extruder', { multi: true })).filter((e) => G.contoursFermes(e).length);
+    const pre = this.selectionnees().filter((e) => G.contoursFermes(e).length);
+    const ents = pre.length ? pre : await this.choisirSurfaces();
     if (!ents.length) { this.note = 'Extruder : il faut une forme fermée (rectangle, rond, polyligne fermée, contour)'; return; }
     const ep = await this.demanderNombre('Épaisseur du panneau (mm)', this.reglages.derniereExtrusion ?? 19);
     this.reglages.derniereExtrusion = ep;
@@ -9282,6 +9317,7 @@ function panneauDessin() {
       <div class="champ"><label>Le dessin est vu</label><select id="ex-or"><option value="face">de face (panneau debout)</option><option value="vertical" ${sel.some((x) => x.meta?.cintre) ? 'selected' : ''}>de dessus (extrusion en hauteur)</option><option value="plat">de dessus (panneau à plat)</option><option value="cote">de côté</option></select></div>
       <div class="champ"><label id="ex-ep-lab">Épaisseur / hauteur</label><div class="unite"><input type="number" id="ex-ep" value="${sel.some((x) => x.meta?.cintre) ? 1100 : 21}"><span>mm</span></div></div>
       <div class="champ"><label>Matériau</label><select id="ex-mat">${matOpts}</select></div>
+      <button class="btn" id="ex-surf" style="margin-bottom:6px;width:100%" title="Survole : la surface s’allume en orange, même entre un contour et son décalage. Clique, puis Entrée (SU)">◧ Choisir des surfaces entre les traits</button>
       <button class="btn btn-plein" id="ex-go" ${fermes.length ? '' : 'disabled'}>Extruder la sélection</button>
       <div class="note" style="margin-top:6px">Sélectionne des contours fermés (un contour dans un autre = un trou).</div>
     </div>
@@ -9318,6 +9354,7 @@ function panneauDessin() {
   }));
   const majLab = () => ($('#ex-ep-lab').textContent = $('#ex-or').value === 'vertical' ? 'Hauteur d’extrusion' : 'Épaisseur');
   $('#ex-or').onchange = majLab; majLab();
+  $('#ex-surf').onclick = () => cad.lancer('surface');
   $('#ex-go').onclick = () => {
     const cs = contoursPourExtrusionCAD(fermes);
     const pts = cs.flat();
