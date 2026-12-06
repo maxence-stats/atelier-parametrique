@@ -88,8 +88,9 @@
         </select>
         <span class="sep"></span>
         <div class="segment" id="modes">
-          <button data-mode="filaire">Filaire</button><button data-mode="ombre">Ombré</button><button data-mode="rendu" class="actif">Rendu</button>
+          <button data-mode="filaire">Filaire</button><button data-mode="ombre">Ombré</button><button data-mode="ghost" title="Pièces translucides, on voit à travers (Ghosted)">Ghosted</button><button data-mode="rendu" class="actif">Rendu</button>
         </div>
+        <button class="btn-mini" id="btn-coupe" title="Vue en coupe : un plan tranche la matière">✂ Coupe</button>
         <span class="sep"></span>
         <label>Éclaté <input id="eclate" type="range" min="0" max="1" step="0.01" value="0" style="width:90px"></label>
         <label title="N'éclater que le meuble sélectionné"><input type="checkbox" id="eclate-seul"> sélection seule</label>

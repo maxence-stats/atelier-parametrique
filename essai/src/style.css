@@ -362,3 +362,6 @@ table.edit td { vertical-align: middle; }
 .calques-rhino .cq.cache > :not([data-v]) { opacity: .5; }
 .calques-rhino .cq.cache { opacity: 1; }
 .calques-rhino .cq [data-v] { font-size: 13px; width: 20px; }
+.coupe-pan { position: fixed; left: 50%; bottom: 64px; transform: translateX(-30%); z-index: 50; display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid var(--ligne); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.15); padding: 6px 10px; font-size: 12px; }
+.coupe-pan .segment button { font-size: 11px; padding: 3px 7px; }
+#btn-coupe.actif { background: #fbf1e7; border-color: #b5652d; }

@@ -18,6 +18,17 @@ import { couleurApercu } from '../data/materiaux.js';
 const MAT_ARETE = new THREE.LineBasicMaterial({ color: 0x2a2826 });
 const MAT_INVISIBLE = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 const MAT_FIL_Q = new THREE.MeshBasicMaterial({ color: 0x2a2826, wireframe: true });
+// Ghosted (comme Rhino) : pièces translucides, arêtes visibles, on voit à travers
+const GHOSTS = new Map();
+function matGhost(mat, coul) {
+  const k = coul || mat || '-';
+  if (!GHOSTS.has(k)) { const c = matOmbre(mat, coul).color?.clone?.() || new THREE.Color(0xcfc8bd); GHOSTS.set(k, new THREE.MeshLambertMaterial({ color: c, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide })); }
+  return GHOSTS.get(k);
+}
+const MAT_GHOST_Q = new THREE.MeshBasicMaterial({ color: 0x9a9184, transparent: true, opacity: 0.25, depthWrite: false });
+// remplissage de la coupe : faces arrière en hachures (calculées à l'écran)
+const MAT_CAP = new THREE.MeshBasicMaterial({ color: 0x9c5a32, side: THREE.BackSide });
+MAT_CAP.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  if (mod(gl_FragCoord.x + gl_FragCoord.y, 9.0) < 2.0) gl_FragColor.rgb *= 0.45; else gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), 0.35);'); };
 const MAT_OMBRE_Q = new THREE.MeshStandardMaterial({ color: 0x9a9da1, roughness: 0.5, metalness: 0.2 });
 const cacheOmbre = {};
 // Panneau dessiné : contour(s) extrudé(s) ; un contour horaire est un trou dans le contour qui le contient.
@@ -370,7 +381,7 @@ export class Visionneuse {
       this.controls = this.controlsPersp;
     } else {
       if (this.controlsPersp && vue.controls === this.controlsPersp) this.controlsPersp.disconnect();
-      vue.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 60);
+      vue.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -500, 500); // profondeur large : rien n'est coupé aux extrémités
       vue.controls = new OrbitControls(vue.camera, vue.div);
       vue.controls.enableRotate = false;
       vue.controls.screenSpacePanning = true;
@@ -657,15 +668,20 @@ export class Visionneuse {
           && !(u.pieceId && this.masques.has(mid + '/' + u.pieceId));
         // Mode d'affichage
         if (u.pieceId) {
-          o.material = mode === 'filaire' ? MAT_INVISIBLE : mode === 'ombre' ? matOmbre(u.materiau, u.coulCalque) : u.matRendu;
-          o.castShadow = o.receiveShadow = mode !== 'filaire';
-          o.children.forEach((c) => (c.visible = mode !== 'rendu' || !!u.contour));
+          o.material = mode === 'filaire' ? MAT_INVISIBLE : mode === 'ombre' ? matOmbre(u.materiau, u.coulCalque) : mode === 'ghost' ? matGhost(u.materiau, u.coulCalque) : u.matRendu;
+          o.castShadow = o.receiveShadow = mode !== 'filaire' && mode !== 'ghost';
+          o.children.forEach((c) => { if (c.userData.arete) c.visible = mode !== 'rendu' || !!u.contour; });
+          // coupe : la matière tranchée se remplit (faces arrière hachurées vues à travers le plan de coupe)
+          let cap = o.children.find((c) => c.userData.cap);
+          if (this.coupe && mode !== 'filaire' && mode !== 'ghost') { if (!cap) { cap = new THREE.Mesh(o.geometry, MAT_CAP); cap.userData.cap = true; cap.renderOrder = 1; o.add(cap); } cap.visible = true; }
+          else if (cap) cap.visible = false;
         } else {
-          o.traverse((c) => { if (c.isMesh && c.userData.matRendu) c.material = mode === 'filaire' ? MAT_FIL_Q : mode === 'ombre' ? MAT_OMBRE_Q : c.userData.matRendu; });
+          o.traverse((c) => { if (c.isMesh && c.userData.matRendu) c.material = mode === 'filaire' ? MAT_FIL_Q : mode === 'ombre' ? MAT_OMBRE_Q : mode === 'ghost' ? MAT_GHOST_Q : c.userData.matRendu; });
         }
       }
     }
-    this.soleil.castShadow = mode !== 'filaire';
+    this.soleil.castShadow = mode !== 'filaire' && mode !== 'ghost';
+    this.renderer.clippingPlanes = this.coupe ? [this.coupe.plan] : [];
     if (this.mesh) this.selectionner(this.sel);
     this.cotes.visible = this.visibles.cotes && this.eclate < 0.02;
     if (this.esquisse) this.esquisse.visible = this.visibles.esquisse !== false;
@@ -673,6 +689,18 @@ export class Visionneuse {
     this.majCadre();
   }
 
+  // Vue en coupe : plan sur l'axe X, Y (hauteur) ou Z, à une position en mm ; inverse = garder l'autre côté
+  setCoupe(c) {
+    if (!c) this.coupe = null;
+    else {
+      const n = [0, 0, 0]; n[c.axe] = c.inverse ? 1 : -1;
+      const plan = new THREE.Plane(new THREE.Vector3(...n), (c.inverse ? -1 : 1) * c.pos * MM);
+      this.coupe = { ...c, plan };
+    }
+    this.renderer.localClippingEnabled = !!this.coupe;
+    this.appliquer();
+  }
+  gardeCoupe(pMonde) { return !this.coupe || this.coupe.plan.distanceToPoint(pMonde) >= -1e-6; }
   setEclate(k) { this.eclate = k; this.appliquer(); }
   setMode(m) { this.mode = m; this.appliquer(); this.selectionner(this.sel); }
   setEclateSeul(v) { this.eclateSeul = v; this.appliquer(); }
@@ -936,26 +964,50 @@ export class Visionneuse {
     return this.meuble.worldToLocal(q).toArray();
   }
   // Point de mesure (mm) : accroché à moins de 12 px aux coins des pièces et aux points des esquisses, sinon la pièce, le sol ou le plan de la vue
+  // Point précis pour Mesurer / Copier / Aligner : sommet ou milieu d'arête (≤ 10 px), sinon point le plus proche sur une arête
+  // (≤ 8 px, calcul exact rayon / segment), sinon la face visée, sinon le sol ou le plan de la vue. Respecte la coupe.
   pointMesure(e, vue) {
-    let best = null, dmin = 12;
-    const tester = (pl) => { const [sx, sy] = this.versEcran(vue, pl), d = Math.hypot(sx - e.clientX, sy - e.clientY); if (d < dmin) { dmin = d; best = pl; } };
-    const v = new THREE.Vector3();
+    const r = vue.div.getBoundingClientRect(), v = new THREE.Vector3(), w = new THREE.Vector3();
+    this.raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), vue.camera);
+    const ray = this.raycaster.ray;
+    const ecran = (p) => { const q = p.clone().project(vue.camera); return [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height, q.z]; };
+    const visible = (o) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
+    let som = null, dS = 10, zS = 2, arete = null, dA = 8;
+    const segs = [];
     for (const m of Object.values(this.mesh || {})) {
-      if (!m.visible) continue;
-      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-      const { min, max } = m.geometry.boundingBox;
-      for (let i = 0; i < 8; i++) tester(this.meuble.worldToLocal(v.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).applyMatrix4(m.matrixWorld)).toArray());
+      if (!visible(m)) continue;
+      const l = m.children.find((c) => c.userData.arete);
+      if (!l) continue;
+      l.updateMatrixWorld(true);
+      const pos = l.geometry.attributes.position;
+      for (let i = 0; i + 1 < pos.count; i += 2) segs.push([v.fromBufferAttribute(pos, i).applyMatrix4(l.matrixWorld).clone(), w.fromBufferAttribute(pos, i + 1).applyMatrix4(l.matrixWorld).clone(), 0]);
     }
     for (const l of this.esquisse?.visible ? this.esquisse.children : []) {
       if (l.isMesh || !l.geometry.attributes.position) continue;
-      const pos = l.geometry.attributes.position;
-      for (let i = 0; i < pos.count; i++) { const q = this.meuble.worldToLocal(v.fromBufferAttribute(pos, i).applyMatrix4(l.matrixWorld)).toArray(); q[1] -= l.userData.dy || 0; tester(q); }
+      const pos = l.geometry.attributes.position, dy = (l.userData.dy || 0) * MM;
+      for (let i = 0; i + 1 < pos.count; i++) segs.push([v.fromBufferAttribute(pos, i).applyMatrix4(l.matrixWorld).clone(), w.fromBufferAttribute(pos, i + 1).applyMatrix4(l.matrixWorld).clone(), dy]);
     }
-    if (best) return { p: best.map((x) => Math.round(x * 100) / 100), accroche: true };
-    const hit = this.viser(e, vue);
-    if (hit) return { p: this.meuble.worldToLocal(hit.point.clone()).toArray() };
-    const s = vue.type !== 'face' && vue.type !== 'droite' && vue.type !== 'gauche' && vue.type !== 'arriere' ? this.pointSol(e, vue) : null;
-    const q = s || this.pointPlanVue(e, vue);
+    for (const [A, B, dy] of segs) {
+      if (!this.gardeCoupe(A) && !this.gardeCoupe(B)) continue;
+      for (const P of [A, B, A.clone().lerp(B, 0.5)]) {
+        if (!this.gardeCoupe(P)) continue;
+        const s2 = ecran(P), d = Math.hypot(s2[0] - e.clientX, s2[1] - e.clientY);
+        // à l'écran, plusieurs sommets se superposent (vue de face…) : le plus proche de la caméra gagne
+        if (s2[2] <= 1 && (d < dS - 0.5 || (som && Math.abs(d - dS) <= 0.5 && s2[2] < zS) || (!som && d < dS))) { dS = Math.min(d, dS); zS = s2[2]; som = P.clone().setY(P.y - dy); }
+      }
+      if (som) continue;
+      const a = ecran(A), b2 = ecran(B), dx = b2[0] - a[0], dyp = b2[1] - a[1], L = dx * dx + dyp * dyp;
+      if (L < 1) continue;
+      const k = Math.max(0, Math.min(1, ((e.clientX - a[0]) * dx + (e.clientY - a[1]) * dyp) / L)), d = Math.hypot(a[0] + k * dx - e.clientX, a[1] + k * dyp - e.clientY);
+      if (d < dA) { const P = new THREE.Vector3(); ray.distanceSqToSegment(A, B, null, P); if (this.gardeCoupe(P)) { dA = d; arete = P.setY(P.y - dy); } }
+    }
+    const loc = (P) => this.meuble.worldToLocal(P.clone()).toArray().map((x) => Math.round(x * 100) / 100);
+    if (som) return { p: loc(som), accroche: 'sommet' };
+    if (arete) return { p: loc(arete), accroche: 'arête' };
+    const hits = this.raycaster.intersectObjects(Object.values(this.mesh || {}).filter(visible), false).filter((h) => this.gardeCoupe(h.point));
+    if (hits[0]) return { p: loc(hits[0].point), accroche: 'face' };
+    const s0 = vue.type !== 'face' && vue.type !== 'droite' && vue.type !== 'gauche' && vue.type !== 'arriere' ? this.pointSol(e, vue) : null;
+    const q = s0 || this.pointPlanVue(e, vue);
     return q && { p: q };
   }
   // Cotes relevées avec Mesurer : un trait orange, deux petits repères et la valeur, visibles dans toutes les vues
@@ -963,18 +1015,20 @@ export class Visionneuse {
     if (!this.mesures) { this.mesures = new THREE.Group(); this.mesures.renderOrder = 9; }
     if (this.mesures.parent !== this.meuble) this.meuble.add(this.mesures);
     for (const o of [...this.mesures.children]) { this.mesures.remove(o); o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); }
-    const mat = new THREE.LineBasicMaterial({ color: 0xd2691e, depthTest: false });
+    // cote fine, façon plan : trait, petits repères aux bouts, valeur sans bulle
+    const mat = new THREE.LineBasicMaterial({ color: 0xb5521b, depthTest: false });
     for (const { a, b } of liste) {
       const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = A.distanceTo(B);
       const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([A, B]), mat); l.renderOrder = 9; this.mesures.add(l);
-      for (const P of [A, B]) { const s = new THREE.Mesh(new THREE.SphereGeometry(Math.max(1.5, d / 150), 8, 6), new THREE.MeshBasicMaterial({ color: 0xd2691e, depthTest: false })); s.position.copy(P); s.renderOrder = 9; this.mesures.add(s); }
-      const t = String(Math.round(d * 10) / 10).replace('.', ',') + ' mm';
+      const pts = new THREE.Points(new THREE.BufferGeometry().setFromPoints([A, B]), new THREE.PointsMaterial({ color: 0xb5521b, size: 5, sizeAttenuation: false, depthTest: false }));
+      pts.renderOrder = 9; this.mesures.add(pts);
+      const t = String(Math.round(d * 10) / 10).replace('.', ',');
       const c = Object.assign(document.createElement('canvas'), { width: 256, height: 64 }), x = c.getContext('2d');
-      x.fillStyle = 'rgba(255,255,255,.92)'; x.fillRect(0, 8, 256, 48); x.strokeStyle = '#d2691e'; x.lineWidth = 3; x.strokeRect(1.5, 9.5, 253, 45);
-      x.fillStyle = '#b5521b'; x.font = '600 34px Inter, Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t, 128, 33);
-      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, sizeAttenuation: false }));
-      sp.scale.set(0.16, 0.04, 1); sp.position.copy(A).lerp(B, 0.5); sp.renderOrder = 10; sp.userData.mesure = t;
+      x.font = '500 30px Inter, Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.lineWidth = 6; x.strokeStyle = 'rgba(255,255,255,.95)'; x.strokeText(t, 128, 32);
+      x.fillStyle = '#8a3c12'; x.fillText(t, 128, 32);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, sizeAttenuation: false }));
+      sp.scale.set(0.1, 0.025, 1); sp.position.copy(A).lerp(B, 0.5); sp.renderOrder = 10; sp.userData.mesure = t + ' mm';
       this.mesures.add(sp);
     }
   }
@@ -1304,7 +1358,7 @@ export class Visionneuse {
         this.renderer.setScissor(r.x, H - r.y - r.h, r.w, r.h);
         const solVisible = this.sol.visible, decorVisible = this.decor.visible;
         // vues techniques : pas de sol ni d'ombre portée ; caméra sous le sol : on voit le dessous de la pièce
-        if (v.type !== 'perspective' || v.camera.position.y < 0.002) { this.sol.visible = false; this.decor.visible = false; }
+        if (v.type !== 'perspective' || v.camera.position.y < 0.002 || this.coupe) { this.sol.visible = false; this.decor.visible = false; }
         this.renderer.render(this.scene, v.camera);
         this.sol.visible = solVisible; this.decor.visible = decorVisible;
       }

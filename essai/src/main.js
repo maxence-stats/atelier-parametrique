@@ -559,7 +559,7 @@ const OUTILS3D = {
       const f = (v) => String(Math.round(v * 10) / 10).replace('.', ','), d = b.map((x, i) => x - a[i]);
       return `<b style="font-size:15px">${f(Math.hypot(...d))} mm</b><br>ΔX ${f(Math.abs(d[0]))} · ΔY (haut.) ${f(Math.abs(d[1]))} · ΔZ ${f(Math.abs(d[2]))}`;
     },
-    survol(q) { if (!q || !this.a) return; vue.apercuMesure(this.a, q.p); const t = $('#o3-mes'); if (t) t.innerHTML = this.texte(this.a, q.p) + (q.accroche ? ' · ◆ accroché' : ''); },
+    survol(q) { if (!q || !this.a) return; vue.apercuMesure(this.a, q.p); const t = $('#o3-mes'); if (t) t.innerHTML = this.texte(this.a, q.p) + (q.accroche ? ' · ◆ ' + q.accroche : ''); },
     clic(q) {
       if (!q) return aide('Clique sur une pièce, une esquisse ou le sol.');
       if (!this.a) { this.a = q.p; panneauOutil3d('Mesurer', '2. <b>Clique le second point</b>.', '<div class="note" id="o3-mes"></div>'); return; }
@@ -1848,6 +1848,28 @@ document.querySelectorAll('#modes button').forEach((b) => (b.onclick = () => {
   vue.setMode(b.dataset.mode);
 }));
 $('#btn-recadrer').onclick = () => boite && vue.recadrer(boite);
+// Vue en coupe : axe, position (curseur ou mm tapés), côté gardé ; la matière tranchée est hachurée
+let coupe = null;
+function panneauCoupe() {
+  let pan = $('#coupe-pan');
+  if (!coupe) { pan?.remove(); $('#btn-coupe').classList.remove('actif'); vue.setCoupe(null); return; }
+  $('#btn-coupe').classList.add('actif');
+  if (!pan) { pan = document.createElement('div'); pan.id = 'coupe-pan'; pan.className = 'coupe-pan'; document.querySelector('#vue3d, .vue3d, #conteneur3d')?.appendChild(pan) || document.body.appendChild(pan); }
+  const b = boite || { x0: 0, x1: 1000, y0: 0, y1: 1000, z0: 0, z1: 1000 }, lim = [[b.x0, b.x1], [b.y0 ?? 0, b.y1], [b.z0, b.z1]][coupe.axe];
+  pan.innerHTML = `<b>Coupe</b><div class="segment">${['X', 'Y (haut.)', 'Z'].map((l, i) => `<button data-cax="${i}" class="${coupe.axe === i ? 'actif' : ''}">${l}</button>`).join('')}</div>
+    <input type="range" id="coupe-pos" min="${Math.floor(lim[0])}" max="${Math.ceil(lim[1])}" step="1" value="${coupe.pos}" style="width:180px">
+    <input type="number" id="coupe-mm" value="${coupe.pos}" style="width:80px"> mm
+    <button class="btn-mini" id="coupe-inv" title="Garder l’autre côté">⇄ Inverser</button><button class="btn-mini" id="coupe-fin">✕</button>`;
+  pan.querySelectorAll('[data-cax]').forEach((x) => (x.onclick = () => { coupe.axe = +x.dataset.cax; const l = [[b.x0, b.x1], [b.y0 ?? 0, b.y1], [b.z0, b.z1]][coupe.axe]; coupe.pos = Math.round((l[0] + l[1]) / 2); panneauCoupe(); }));
+  const maj = (v) => { coupe.pos = v; pan.querySelector('#coupe-pos').value = v; pan.querySelector('#coupe-mm').value = v; vue.setCoupe(coupe); };
+  pan.querySelector('#coupe-pos').oninput = (e) => maj(+e.target.value);
+  pan.querySelector('#coupe-mm').onchange = (e) => maj(parseFloat(String(e.target.value).replace(',', '.')) || 0);
+  pan.querySelector('#coupe-mm').onkeydown = (e) => e.stopPropagation();
+  pan.querySelector('#coupe-inv').onclick = () => { coupe.inverse = !coupe.inverse; vue.setCoupe(coupe); };
+  pan.querySelector('#coupe-fin').onclick = () => { coupe = null; panneauCoupe(); };
+  vue.setCoupe(coupe);
+}
+$('#btn-coupe').onclick = () => { coupe = coupe ? null : { axe: 0, pos: boite ? Math.round((boite.x0 + boite.x1) / 2) : 0, inverse: false }; panneauCoupe(); };
 $('#vue-pdv').onchange = (e) => { if (e.target.value) vue.pointDeVue(e.target.value, boite); e.target.value = ''; };
 $('#vue-amb').onchange = (e) => {
   vue.setAmbiance(e.target.value, boite);
