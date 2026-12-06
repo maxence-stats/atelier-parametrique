@@ -529,11 +529,12 @@ const OUTILS3D = {
         `<div class="champ"><label>Distance</label><div class="unite"><input type="text" inputmode="decimal" id="pt-pas" value="${String(this.pas).replace('.', ',')}"><span>mm</span></div></div>
         <div class="fleches-pts">${fl.map(([a, sg, t]) => `<button class="btn-mini" data-ax="${a}" data-sg="${sg}" ${n ? '' : 'disabled'}>${t}</button>`).join('')}</div>`);
       const champ = p.querySelector('#pt-pas');
-      champ.onkeydown = (ev) => ev.stopPropagation();
+      champ.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' && this.dernier && n) { ev.preventDefault(); this.deplacer(this.dernier[0], this.dernier[1] * this.pasLu()); } };
       champ.onchange = () => { const v = nombreFr(champ.value); if (v > 0) this.pas = v; };
       p.querySelectorAll('[data-ax]').forEach((b) => (b.onclick = () => { const v = nombreFr(champ.value); if (v > 0) this.pas = v; this.deplacer(b.dataset.ax, +b.dataset.sg * this.pas); }));
     },
     deplacer(axe, v) {
+      this.dernier = [axe, Math.sign(v) || 1];
       const k = { x: 0, y: 1, z: 2 }[axe], choisis = [...vue.outilPoints.choisis], par = new Map();
       for (const c of choisis) { const [id, q] = c.split(':'); (par.get(id) || par.set(id, []).get(id)).push(q); }
       const msgs = [];
@@ -543,12 +544,13 @@ const OUTILS3D = {
           // comme Stretch de Rhino : les points pris doivent être tous d'un côté des autres le long de l'axe
           const tous = vue.outilPoints.points.filter((q) => q.cle.split(':')[0] === id), pris = new Set(qs.map((q) => `${id}:${q}`));
           const a = tous.filter((q) => pris.has(q.cle)).map((q) => q.p[k]), r = tous.filter((q) => !pris.has(q.cle)).map((q) => q.p[k]);
-          const tol = 0.2;
           if (!r.length) { m.position[k] += v; msgs.push(`${id} déplacé`); }
-          else if (Math.min(...a) > Math.max(...r) + tol || Math.max(...a) < Math.min(...r) - tol) {
-            const signe = Math.min(...a) > Math.max(...r) ? 1 : -1;
+          else {
+            // côté étiré : celui où sont les points pris (le plus loin des autres)
+            const moy = (l) => l.reduce((x, y) => x + y, 0) / l.length;
+            const signe = Math.min(...a) >= Math.max(...r) ? 1 : Math.max(...a) <= Math.min(...r) ? -1 : moy(a) >= moy(r) ? 1 : -1;
             if (etirerModule(m, axe, signe, signe * v)) msgs.push(`${id} ${signe * v > 0 ? 'allongé' : 'raccourci'} de ${Math.abs(v)} mm`); else msgs.push(`${id} : cette cote ne se règle pas`);
-          } else msgs.push(`${id} : prends tous les points d’un même côté (fenêtre) pour allonger dans cette direction`);
+          }
           continue;
         }
         const e = projet.esquisse.entites.find((x) => x.id === id); if (!e) continue;
@@ -1693,22 +1695,43 @@ function etirerModule(m, axe, signe, mm) {
       if (o === 'plat') { if (signe < 0) m.position[1] -= r; } else m.position[i] += (signe * r) / 2;
       return true;
     }
-    const e = projet.esquisse.entites.find((x) => x.id === m.source); if (!e) return false;
+    let e = projet.esquisse.entites.find((x) => x.id === m.source), propre = false;
+    // forme gardée dans le panneau lui-même (pas d'esquisse source) : on étire ses contours
+    if (!e && m.params.contours?.length) { e = { contours: m.params.contours }; propre = true; }
+    if (!e) return false;
     // axe 3D → axe 2D de l'esquisse et son sens (u = s·X)
     const map = { plat: { x: [0, 1], z: [1, -1] }, face: { x: [0, 1], y: [1, 1] }, cote: { z: [0, -1], y: [1, 1] } }[o][axe];
     if (!map) return false;
     const [j, sg] = map, b = boiteCAD(e), max = signe * sg > 0, val = j ? (max ? b.y1 : b.y0) : (max ? b.x1 : b.x0), dep = signe * sg * mm;
     const f = (p) => (Math.abs(p[j] - val) < 0.5 ? p.map((x, t) => (t === j ? x + dep : x)) : p);
+    // rond, ellipse… : on coupe la forme par son milieu et on écarte la moitié (un rond devient un oblong)
+    if (['cercle', 'ellipse', 'arc'].includes(e.type) || (e.pts && e.pts.length > 12)) {
+      const ech = echantillonnerCAD(e)[0]; if (!ech) return false;
+      const mil = j ? (b.y0 + b.y1) / 2 : (b.x0 + b.x1) / 2, cote = (p) => (max ? p[j] > mil + 1e-6 : p[j] < mil - 1e-6), bouge = (p) => p.map((x, t) => (t === j ? x + dep : x));
+      const src = ech.pts, out = [];
+      for (let n = 0; n < src.length; n++) {
+        const p = src[n], q = src[(n + 1) % src.length];
+        out.push(cote(p) ? bouge(p) : p);
+        if (cote(p) !== cote(q) && Math.abs(q[j] - p[j]) > 1e-9) {
+          const t = (mil - p[j]) / (q[j] - p[j]); if (t > 1e-6 && t < 1 - 1e-6) { const x = p.map((v, k) => v + (q[k] - v) * t); out.push(...(cote(p) ? [bouge(x), x] : [x, bouge(x)])); }
+        }
+      }
+      const pts = out.map((p) => p.map((v) => Math.round(v * 100) / 100));
+      for (const k of Object.keys(e)) if (!['id', 'calque', 'plan', 'groupe', 'masque', 'bloque'].includes(k)) delete e[k];
+      Object.assign(e, { type: 'poly', ferme: true, pts });
+      return true;
+    }
     if (e.type === 'rect') { if (j === 0) { if (max) e.w += dep; else { e.x += dep; e.w -= dep; } } else { if (max) e.h += dep; else { e.y += dep; e.h -= dep; } } }
     else if (e.pts) e.pts = e.pts.map(f);
-    else if (e.contours) e.contours = e.contours.map((c) => c.map(f));
+    else if (e.contours) { e.contours = e.contours.map((c) => c.map(f)); if (propre) { m.params.contours = e.contours; m.position[i] += (signe * mm) / 2; } }
     else if (e.type === 'ligne') { e.a = f(e.a); e.b = f(e.b); }
     else return false;
     return true;
   }
-  const dim = { x: 'largeur', y: 'hauteur', z: 'profondeur' }[axe];
-  const champ = (SCHEMAS[m.typo] || SCHEMA).flatMap((g) => g.champs).find((c) => c.cle === dim);
-  if (!champ || m.params[dim] === undefined) return false;
+  const champs = (SCHEMAS[m.typo] || SCHEMA).flatMap((g) => g.champs);
+  const dim = { x: ['largeur', 'longueur', 'diametre', 'L'], y: ['hauteur', 'H'], z: ['profondeur', 'diametre', 'P'] }[axe].find((d) => m.params[d] !== undefined && champs.some((c) => c.cle === d));
+  const champ = dim && champs.find((c) => c.cle === dim);
+  if (!champ) return false;
   const v = Math.max(champ.min ?? 1, Math.min(champ.max ?? 1e6, m.params[dim] + mm)), r = v - m.params[dim];
   m.params[dim] = v;
   if (axe === 'y') { if (signe < 0) m.position[1] = Math.max(0, m.position[1] - r); } else m.position[i] += (signe * r) / 2;
