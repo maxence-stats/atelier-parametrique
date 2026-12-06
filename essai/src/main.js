@@ -446,6 +446,7 @@ function purgerProfils() {
   return n !== E.entites.length || (cad && s0 !== cad.sel.length);
 }
 function finirOutil3d(msg) {
+  outil3d?.quitter?.();
   outil3d = null;
   if (purgerProfils()) majEsquisse3D();
   vue.accrocheIgnore = null; vue.afficherAccroches(false); vue.etiquetteAccroche(null);
@@ -506,14 +507,7 @@ const OUTILS3D = {
       for (const id of (cad?.sel || [])) {
         const e = projet.esquisse.entites.find((x) => x.id === id); if (!e || e.meta?.profil) continue;
         // une esquisse qui a servi à une pièce 3D (directement, ou par la surface entre les formes) → on travaille sur la pièce
-        const lies = projet.modules.filter((m) => {
-          if (m.source === id) return true;
-          const src = projet.esquisse.entites.find((x) => x.id === m.source);
-          if (!src || clePlanCAD(src.plan || { type: 'sol', decal: 0 }) !== clePlanCAD(e.plan || { type: 'sol', decal: 0 })) return false;
-          if (sommets2D(e).some((p) => sommets2D(src).some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.6))) return true;
-          // la forme recouvre la pièce (même plan) : c'est elle qu'on veut modifier
-          const a = boiteCAD(e), b = boiteCAD(src); return a && b && a.x0 < b.x1 - 0.5 && a.x1 > b.x0 + 0.5 && a.y0 < b.y1 - 0.5 && a.y1 > b.y0 + 0.5;
-        });
+        const lies = modulesDeEsquisse(e);
         if (lies.length) lies.forEach((m) => mods.add(m.id)); else ents.push(id);
       }
       this.mods = [...mods]; this.ents = ents; this.sens = null;
@@ -599,8 +593,9 @@ const OUTILS3D = {
   difference: {
     nom: 'Différence booléenne', icone: () => ICONE_PERCER, aide: 'Solide de base, puis le solide qui perce (BD)', esquisses: false,
     debut() {
-      const pre = idsSel(); this.base = pre[0] || null; this.coupe = new Set(pre.slice(1)); this.garder = !!this.garder;
-      this.panneau();
+      const pre = [...new Set([...idsSel(), ...(cad?.sel || []).flatMap((x) => { const e = projet.esquisse.entites.find((y) => y.id === x); return e ? modulesDeEsquisse(e).map((m) => m.id) : []; })])];
+      this.base = pre[0] || null; this.coupe = new Set(pre.slice(1)); this.garder = !!this.garder;
+      this.traverser(); this.panneau();
     },
     panneau() {
       const etape = !this.base ? '1. <b>Clique le solide de base</b> (celui à percer).'
@@ -615,14 +610,24 @@ const OUTILS3D = {
       if (!s.moduleId) return;
       const id = s.moduleId.split('.')[0];
       if (!this.base) this.base = id;
-      else if (id === this.base) { if (!this.coupe.size) this.base = null; }
+      else if (id === this.base) return aide('Différence : c’est la base. Clique le solide qui perce (la base est en transparence, on clique à travers).');
       else this.coupe.has(id) ? this.coupe.delete(id) : this.coupe.add(id);
       const l = [this.base, ...this.coupe].filter(Boolean);
       sel = { ...sel, moduleId: l[0] || null, pieceId: null, multi: l.length > 1 ? l : undefined }; vue.selectionner(sel);
+      this.traverser();
       this.panneau();
     },
+    // la base devient transparente et ne prend plus les clics : on attrape le perceur même caché dans la matière
+    traverser(fin) {
+      for (const [k, m] of Object.entries(vue.mesh || {})) {
+        const lui = !fin && this.base && k.split('/')[0] === this.base;
+        if (lui && !m.userData.bdRay) { m.userData.bdRay = m.raycast; m.raycast = () => {}; m.userData.bdMat = m.material; m.material = m.material.clone(); m.material.transparent = true; m.material.opacity = 0.3; m.material.depthWrite = false; }
+        if (!lui && m.userData.bdRay) { m.raycast = m.userData.bdRay; delete m.userData.bdRay; m.material.dispose?.(); m.material = m.userData.bdMat; delete m.userData.bdMat; }
+      }
+    },
+    quitter() { this.traverser(true); },
     // clic sur le tracé d'une pièce extrudée = la pièce
-    esquisse(id) { const m = projet.modules.find((x) => x.source === id); if (m) this.objet({ moduleId: m.id }); },
+    esquisse(id) { const e = projet.esquisse.entites.find((x) => x.id === id), ms = e ? modulesDeEsquisse(e).filter((m) => m.id !== this.base) : []; if (ms[0]) this.objet({ moduleId: ms[0].id }); else if (e && this.base) aide('Différence : clique le solide (pas l’esquisse seule).'); },
     entree() { if (this.base && this.coupe.size) this.faire(); },
     faire() {
       const C = globalThis.ClipperLib, K = 1000, cles = Object.keys(vue.mesh || {});
@@ -657,7 +662,7 @@ const OUTILS3D = {
         touchees.push(`${pid}${prof ? ` (poche ${String(Math.round(prof * 10) / 10).replace('.', ',')} mm)` : ''}`);
       }
       if (!touchees.length) return aide(dedans.length ? 'Différence : le solide qui perce est enfermé dans l’épaisseur, il ne débouche sur aucune face.' : 'Différence : les solides ne se touchent pas.');
-      histoire.nom = 'Différence booléenne';
+      histoire.nom = 'Différence booléenne'; this.traverser(true);
       if (!this.garder) [...this.coupe].forEach((x) => supprimer(projet, x));
       finirOutil3d(); choisir({ moduleId: this.base, pieceId: null });
       recalculer(true);
@@ -1723,6 +1728,17 @@ function degrouper3D() {
   aide(`Dégroupé (${[...gs].join(', ')}).`);
 }
 // Allonger un meuble d'un côté (signe +1 : côté max, -1 : côté min) de mm (positif = plus grand) ; l'autre côté reste en place
+// pièces 3D faites à partir d'une esquisse (source directe, surface entre formes, ou forme qui recouvre la pièce sur le même plan)
+function modulesDeEsquisse(e) {
+  const id = e.id, direct = projet.modules.filter((m) => m.source === id);
+  if (direct.length) return direct;
+  return projet.modules.filter((m) => {
+    const src = projet.esquisse.entites.find((x) => x.id === m.source);
+    if (!src || clePlanCAD(src.plan || { type: 'sol', decal: 0 }) !== clePlanCAD(e.plan || { type: 'sol', decal: 0 })) return false;
+    if (sommets2D(e).some((p) => sommets2D(src).some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.6))) return true;
+    const a = boiteCAD(e), b = boiteCAD(src); return a && b && a.x0 < b.x1 - 0.5 && a.x1 > b.x0 + 0.5 && a.y0 < b.y1 - 0.5 && a.y1 > b.y0 + 0.5;
+  });
+}
 // sommets éditables d'une esquisse (coins d'un rectangle, points d'une polyligne, contours d'une surface)
 function sommets2D(e) {
   if (e.type === 'rect') return [[e.x, e.y], [e.x + e.w, e.y], [e.x + e.w, e.y + e.h], [e.x, e.y + e.h]];
