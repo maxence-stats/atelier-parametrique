@@ -221,7 +221,7 @@ export class Visionneuse {
     });
     this.scene.add(this.gizmo.getHelper());
 
-    this.visibles = { corps: true, facade: true, fond: true, plan: true, quincaillerie: true, cotes: false };
+    this.visibles = { corps: true, facade: true, fond: true, plan: true, quincaillerie: true, cotes: true };
     this.modulesCaches = new Set();
     this.matsCaches = new Set();
     this.masques = new Set();
@@ -262,11 +262,9 @@ export class Visionneuse {
     div.addEventListener('dblclick', (e) => { if (e.target.closest?.('.vp-titre') || this.outilPousser || this.outilSol) return;
       // double-clic sur une esquisse ou un meuble : ses cotes s'ouvrent ; dans le vide : agrandit la vue
       const es = this.esquisse?.visible && this.esquisse.children.length ? this.esquisseSous(e, vue, 10, true) : {};
-      const hit = e.altKey && this.viser(e, vue);
-      // seulement sur le trait : double-clic à l'intérieur d'un grand contour = agrandir la vue
-      if (es.trait) return this.onDoubleEsquisse(es.trait, e);
-      // sur un meuble : Alt+double-clic ouvre ses cotes (sinon la vue passe en grand, comme dans Rhino)
-      if (hit && e.altKey) return this.onDoubleMeuble({ moduleId: hit.object.userData.moduleId, pieceId: hit.object.userData.pieceId }, e);
+      const hit = this.viser(e, vue);
+      if (es.trait || (!hit && es.dedans)) return this.onDoubleEsquisse(es.trait || es.dedans, e);
+      if (hit) return this.onDoubleMeuble({ moduleId: hit.object.userData.moduleId, pieceId: hit.object.userData.pieceId }, e);
       this.basculerMax(vue); });
     let down = null;
     div.addEventListener('pointerenter', () => this.activerVue(vue));
