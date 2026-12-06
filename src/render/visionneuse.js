@@ -51,10 +51,15 @@ function geometrieForme(pan) {
     for (const t of trous) if (dedans(t[0], c)) s.holes.push(new THREE.Path(vers(t)));
     return s;
   });
-  const b = Math.min(f.arrondi || f.chanfreinA || 0, ep / 2 - 0.1), segs = f.chanfreinA ? 1 : 4;
-  // arêtes arrondies (pièces de massif) : chanfrein arrondi de rayon b, contour conservé
-  const geo = new THREE.ExtrudeGeometry(formes, b ? { depth: ep - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: segs, curveSegments: 4 } : { depth: ep, bevelEnabled: false, curveSegments: 4 });
-  geo.translate(0, 0, b ? -(ep - 2 * b) / 2 : -ep / 2);
+  const unCote = f.arreteCote === 'haut' || f.arreteCote === 'bas';
+  const b = Math.min(f.arrondi || f.chanfreinA || 0, unCote ? ep - 0.1 : ep / 2 - 0.1), segs = f.chanfreinA ? 1 : 4;
+  let geo;
+  if (b && unCote) geo = extrusionUnCote(formes, ep, b, segs, f.arreteCote === 'bas');
+  else {
+    // arêtes arrondies (pièces de massif) : chanfrein arrondi de rayon b, contour conservé
+    geo = new THREE.ExtrudeGeometry(formes, b ? { depth: ep - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: segs, curveSegments: 4 } : { depth: ep, bevelEnabled: false, curveSegments: 4 });
+    geo.translate(0, 0, b ? -(ep - 2 * b) / 2 : -ep / 2);
+  }
   if (f.orientation === 'plat') geo.rotateX(-Math.PI / 2);
   if (f.orientation === 'cote') geo.rotateY(Math.PI / 2);
   const uv = geo.attributes.uv;
@@ -63,6 +68,29 @@ function geometrieForme(pan) {
   return geo;
 }
 
+// Congé / chanfrein du chant sur une seule face : extrusion biseautée des deux côtés, coupée en son milieu (anneau à z = 0),
+// on garde la moitié haute et on ferme le bas par le contour plein. 'bas' : même pièce retournée (miroir en z).
+function extrusionUnCote(formes, ep, b, segs, bas) {
+  const g = new THREE.ExtrudeGeometry(formes, { depth: 2 * (ep - b), steps: 2, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: segs, curveSegments: 4 });
+  g.translate(0, 0, -(ep - b)); // milieu en z = 0, haut en z = ep
+  const P = g.attributes.position, U = g.attributes.uv, pos = [], uv = [];
+  for (let i = 0; i < P.count; i += 3) {
+    if (P.getZ(i) < -1e-4 || P.getZ(i + 1) < -1e-4 || P.getZ(i + 2) < -1e-4) continue;
+    for (let k = 0; k < 3; k++) { pos.push(P.getX(i + k), P.getY(i + k), P.getZ(i + k)); uv.push(U.getX(i + k), U.getY(i + k)); }
+  }
+  g.dispose();
+  const cap = new THREE.ShapeGeometry(formes, 4).toNonIndexed(), C = cap.attributes.position, CU = cap.attributes.uv;
+  for (let i = 0; i < C.count; i += 3) for (const k of [0, 2, 1]) { pos.push(C.getX(i + k), C.getY(i + k), 0); uv.push(CU.getX(i + k), CU.getY(i + k)); } // fond tourné vers le bas
+  cap.dispose();
+  const r = new THREE.BufferGeometry();
+  const a = new Float32Array(pos);
+  for (let i = 2; i < a.length; i += 3) a[i] -= ep / 2;
+  if (bas) { for (let i = 2; i < a.length; i += 3) a[i] = -a[i]; for (let i = 0; i < a.length; i += 9) for (let k = 0; k < 3; k++) { const t = a[i + 3 + k]; a[i + 3 + k] = a[i + 6 + k]; a[i + 6 + k] = t; } }
+  const u = new Float32Array(uv);
+  if (bas) for (let i = 0; i < u.length; i += 6) { for (let k = 0; k < 2; k++) { const t = u[i + 2 + k]; u[i + 2 + k] = u[i + 4 + k]; u[i + 4 + k] = t; } }
+  r.setAttribute('position', new THREE.BufferAttribute(a, 3)); r.setAttribute('uv', new THREE.BufferAttribute(u, 2));
+  return r;
+}
 // Panneau avec poches (Couper sur une profondeur) : tranches empilées, chaque tranche percée des poches assez profondes
 function geometriePoches(pan) {
   const f = pan.forme, ep = f.profondeur ?? pan.ep, geos = [];

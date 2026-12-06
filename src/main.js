@@ -658,7 +658,9 @@ function angle3d(o, nom, lab, cle, defaut) {
   const p = panneauOutil3d(nom, `Choisis où, la valeur, puis <b>clique la pièce</b>${o.mode === 'angle' ? ' <b>près de l’angle</b>' : ''}. Tu peux enchaîner les clics ; Échap pour finir.`,
     `<div class="segment" id="o3-mode"><button data-m="angle">Un angle</button><button data-m="tous">Tous les angles</button><button data-m="aretes">Arêtes de l’épaisseur</button></div>
      <div class="champ"><label>${o.mode === 'aretes' ? (t === 'conge' ? 'Rayon du chant' : 'Chanfrein du chant') : lab}</label><div class="unite"><input type="number" id="o3-v" value="${reglagesCAD[cle + (o.mode === 'aretes' ? 'A' : '')] ?? (o.mode === 'aretes' ? 3 : defaut)}"><span>mm</span></div></div>
+     ${o.mode === 'aretes' ? `<div class="champ"><label>Côté</label><div class="segment" id="o3-cote">${[['haut', 'Dessus / avant'], ['bas', 'Dessous / arrière'], ['deux', 'Les deux']].map(([k, l]) => `<button data-c="${k}" class="${(o.cote || 'haut') === k ? 'actif' : ''}">${l}</button>`).join('')}</div></div>` : ''}
      <input type="checkbox" id="o3-tous" hidden ${o.mode === 'tous' ? 'checked' : ''}>`);
+  p.querySelectorAll('#o3-cote [data-c]').forEach((b) => (b.onclick = () => { o.cote = b.dataset.c; angle3d(o, nom, lab, cle, defaut); }));
   p.querySelectorAll('#o3-mode [data-m]').forEach((b) => { b.classList.toggle('actif', b.dataset.m === o.mode); b.onclick = () => { o.mode = b.dataset.m; angle3d(o, nom, lab, cle, defaut); }; });
   const message = (texte, ok = true) => { const e2 = p.querySelector('.o3-etape'); e2.innerHTML = `<span style="color:${ok ? '#2f7a3c' : '#a0621a'}">${texte}</span><br>${e2.dataset.base || (e2.dataset.base = e2.innerHTML)}`; };
   o.clic = (s) => {
@@ -679,9 +681,11 @@ function angle3d(o, nom, lab, cle, defaut) {
     // un rond n'a pas d'angle : son congé, c'est le chant arrondi
     const modeEff = mode !== 'aretes' && rond ? 'aretes' : mode;
     if (modeEff === 'aretes') {
-      if (v > 0) surch.aretes = { t, v }; else delete surch.aretes;
+      const cote = o.cote || 'haut';
+      if (v > 0) surch.aretes = { t, v, cote }; else delete surch.aretes;
+      histoire.nom = `${nom} du chant ${m.id}`;
       recalculer(true);
-      return message(`${nom} de ${v} mm sur les arêtes de l’épaisseur de « ${pan.nom} » (${m.id})${rond && mode !== 'aretes' ? ' — pièce ronde : c’est son chant qui est traité' : ''}.`);
+      return message(`${nom} de ${v} mm sur les arêtes de l’épaisseur de « ${pan.nom} » (${m.id}), ${{ haut: 'dessus / avant seulement', bas: 'dessous / arrière seulement', deux: 'deux côtés' }[cote]}${rond && mode !== 'aretes' ? ' — pièce ronde : c’est son chant qui est traité' : ''}.`);
     }
     if (esq && !m.rotation) {
       // panneau dessiné : on modifie l'esquisse (elle reste la source de vérité)

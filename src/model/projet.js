@@ -93,9 +93,11 @@ function formerPiece(pan, s) {
   }
   const forme = { ...(pan.forme || {}), contours, L: f.L, H: f.H, orientation: f.orientation, profondeur: f.ep };
   if (s.aretes?.v > 0) {
-    const v = Math.min(s.aretes.v, f.ep / 2 - 0.1);
+    const cote = s.aretes.cote || 'deux', v = Math.min(s.aretes.v, cote === 'deux' ? f.ep / 2 - 0.1 : f.ep - 0.1);
     if (s.aretes.t === 'chanfrein') { forme.chanfreinA = v; delete forme.arrondi; } else { forme.arrondi = v; delete forme.chanfreinA; }
-    us.push(`Arêtes ${s.aretes.t === 'chanfrein' ? 'chanfreinées' : 'arrondies R'} ${fmt1(v)} sur le pourtour, deux faces`);
+    forme.arreteCote = cote;
+    const face = f.orientation === 'plat' || !f.orientation ? { haut: 'face dessus seulement', bas: 'face dessous seulement' } : { haut: 'face avant seulement', bas: 'face arrière seulement' };
+    us.push(`Arêtes ${s.aretes.t === 'chanfrein' ? 'chanfreinées' : 'arrondies R'} ${fmt1(v)} sur le pourtour, ${cote === 'deux' ? 'deux faces' : face[cote]}`);
   }
   return { ...pan, forme, usinages: [...pan.usinages, ...us] };
 }
