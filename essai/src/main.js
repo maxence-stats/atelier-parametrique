@@ -439,44 +439,48 @@ const OUTILS3D = {
   },
   // Aligner (AL) : objets à aligner, puis le mode, puis la référence
   aligner: {
-    nom: 'Aligner', icone: () => ICONES.aligner, aide: 'Aligner un meuble sur une arête', esquisses: false,
-    // 1. arête de l'objet à déplacer, 2. arête de référence (pièce ou trait d'esquisse) : l'objet glisse pour que son arête
-    // se pose sur la ligne de la référence (sans bouger le long de l'arête). Dans une vue de face / dessus / côté : seulement dans le plan de la vue.
-    debut() {
-      this.a = null;
-      panneauOutil3d('Aligner', '1. <b>Clique l’arête de l’objet à déplacer</b> (elle s’allume en orange), dans n’importe quelle vue.');
-      vue.outilArete = { esquisses: false, survol: (x) => this.survol(x), clic: (x, e, v) => this.clic(x, e, v) };
+    nom: 'Aligner', icone: () => ICONES.aligner, aide: 'Aligner un meuble à droite, à gauche, en haut ou en bas d’un point', esquisses: false,
+    // Comme le Dessin : objet déjà sélectionné (ou on le clique), une lettre R L T B C, puis un seul clic à l'endroit visé.
+    // R / L / T / B suivent l'écran de la vue où l'on clique (en perspective : l'axe X, Y ou Z le plus proche).
+    debut() { this.mode = null; if (idsSel().length) this.lettre(); else panneauOutil3d('Aligner', '1. <b>Clique l’objet à aligner</b> (Maj+clic pour plusieurs).'); },
+    objet(s, e) {
+      if (!s.moduleId) return;
+      const id = s.moduleId.split('.')[0], l = new Set(e?.shiftKey || e?.ctrlKey ? idsSel() : []);
+      l.has(id) && (e?.shiftKey || e?.ctrlKey) ? l.delete(id) : l.add(id);
+      sel = { ...sel, moduleId: [...l][0] || null, pieceId: null, multi: l.size > 1 ? [...l] : undefined }; vue.selectionner(sel);
+      if (!this.mode) this.lettre();
     },
-    survol(x) { vue.apercuAretes([...(this.a ? [{ ...this.a, couleur: 0x2f6fb3 }] : []), ...(x ? [x] : [])]); },
-    clic(x, e, v) {
-      if (!x) return aide('Aligner : clique juste sur une arête (à moins de 10 px).');
-      if (!this.a) {
-        if (!x.moduleId) return aide('Aligner : la première arête doit être celle d’un meuble ou d’une pièce.');
-        this.a = x;
-        vue.outilArete.esquisses = true;
-        this.survol(null);
-        panneauOutil3d('Aligner', `2. <b>Clique l’arête de référence</b> (une autre pièce ou un trait d’esquisse) · ${x.moduleId} va s’y aligner.`);
-        return;
-      }
-      if (x.moduleId === this.a.moduleId) return aide('Aligner : clique une arête d’un autre objet.');
-      const A = this.a, sub = (p, q) => p.map((t, i) => t - q[i]), dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
-      let d = sub(x.a, A.a);
-      const u = sub(x.b, x.a), Lu = Math.hypot(...u), dir = u.map((t) => t / Lu), k = dot(d, dir);
-      d = d.map((t, i) => t - k * dir[i]);
-      // vue technique : on ne bouge que dans le plan de l'écran (la profondeur cachée ne compte pas)
-      if (v.type !== 'perspective') {
-        const n = v.camera.getWorldDirection(v.camera.position.clone());
-        const c = d[0] * n.x + d[1] * n.y + d[2] * n.z;
-        d = [d[0] - c * n.x, d[1] - c * n.y, d[2] - c * n.z];
-      }
-      d = d.map((t) => Math.round(t * 10) / 10);
-      const choisis = idsSel(), ids = choisis.includes(A.moduleId) ? choisis : [A.moduleId];
-      for (const m of projet.modules.filter((y) => ids.includes(y.id))) m.position = m.position.map((t, i) => Math.round((t + d[i]) * 10) / 10);
-      vue.apercuAretes([]);
+    lettre() {
+      const p = panneauOutil3d('Aligner', `<b>Tape R, L, T ou B</b> (droite, gauche, haut, bas) ou C (centre), puis <b>clique où l’aligner</b> · ${idsSel().join(', ')}`,
+        `<div class="ligne-btn">${[['R', 'Droite'], ['L', 'Gauche'], ['T', 'Haut'], ['B', 'Bas'], ['C', 'Centre']].map(([k, n]) => `<button class="btn-mini ${this.mode === k ? 'actif' : ''}" data-al="${k}">${k} · ${n}</button>`).join('')}</div>`);
+      p.querySelectorAll('[data-al]').forEach((b) => (b.onclick = () => this.touche(b.dataset.al)));
+    },
+    touche(k) {
+      k = k.toUpperCase();
+      if (!'RLTBC'.includes(k) || !idsSel().length) return false;
+      this.mode = k; this.lettre();
+      vue.outilPoint = { clic: (q, e, v) => this.clic(q, v), survol: () => {} };
+      aide(`Aligner (${{ R: 'à droite', L: 'à gauche', T: 'en haut', B: 'en bas', C: 'au centre' }[k]}) : clique l’endroit visé, dans n’importe quelle vue (s’accroche aux coins et aux points).`);
+      return true;
+    },
+    clic(q, v) {
+      if (!q) return aide('Aligner : clique sur une pièce, une esquisse ou le sol.');
+      const ids = idsSel(), bx = vue.boiteModules(ids);
+      if (!bx) return;
+      const { droite, haut } = vue.axesEcran(v), d = [0, 0, 0];
+      const bord = (a, cote) => (cote > 0 ? (a.s > 0 ? bx.max[a.k] : bx.min[a.k]) : a.s > 0 ? bx.min[a.k] : bx.max[a.k]);
+      const m = this.mode;
+      if (m === 'R') d[droite.k] = q.p[droite.k] - bord(droite, 1);
+      if (m === 'L') d[droite.k] = q.p[droite.k] - bord(droite, -1);
+      if (m === 'T') d[haut.k] = q.p[haut.k] - bord(haut, 1);
+      if (m === 'B') d[haut.k] = q.p[haut.k] - bord(haut, -1);
+      if (m === 'C') for (const a of [droite, haut]) d[a.k] = q.p[a.k] - (bx.min[a.k] + bx.max[a.k]) / 2;
+      const r = d.map((t) => Math.round(t * 10) / 10);
+      for (const x of projet.modules.filter((y) => ids.includes(y.id))) x.position = x.position.map((t, i) => Math.round((t + r[i]) * 10) / 10);
       histoire.nom = `Aligner ${ids.join(', ')}`;
       recalculer(true);
       const f = (t) => String(t).replace('.', ',');
-      finirOutil3d(`${ids.join(', ')} aligné sur ${x.moduleId || 'l’esquisse ' + x.esquisse} (déplacé de X ${f(d[0])} · haut. ${f(d[1])} · Z ${f(d[2])} mm). Ctrl+Z pour revenir · AL Entrée pour recommencer.`);
+      finirOutil3d(`${ids.join(', ')} aligné (${{ R: 'à droite', L: 'à gauche', T: 'en haut', B: 'en bas', C: 'au centre' }[m]}) : X ${f(r[0])} · haut. ${f(r[1])} · Z ${f(r[2])} mm. Ctrl+Z pour revenir.`);
     },
   },
   // Mesure : distance entre deux points (accrochés aux coins des pièces et aux points des esquisses), dans n'importe quelle vue
@@ -1796,6 +1800,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Delete' && onglet === '3d' && sel.moduleId) supprimerSel();
   // ligne de commande 3D : des lettres puis Entrée (ou Espace)
   if (onglet === '3d' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (outil3d?.touche && !commande3d && /^[a-zA-Z]$/.test(e.key) && outil3d.touche(e.key)) { e.preventDefault(); return; }
     if (e.key.toLowerCase() === 'g' && !commande3d) { e.preventDefault(); return $('#btn-deplacer').click(); }
     if (/^[a-zA-Z]$/.test(e.key) && !(e.key.toLowerCase() === 'z' || (e.key.toLowerCase() === 's' && !commande3d) || (e.key.toLowerCase() === 'e' && !commande3d && Date.now() - toucheZ < 1200))) {
       commande3d += e.key.toLowerCase();

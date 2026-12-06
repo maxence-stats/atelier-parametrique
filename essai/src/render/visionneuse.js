@@ -822,6 +822,24 @@ export class Visionneuse {
     this.reperEsq.userData = { esquisses: [...ids] };
     this.gizmo.attach(this.reperEsq);
   }
+  // Boîte (mm, repère meuble) des meubles donnés, et axes de l'écran d'une vue ramenés à l'axe X, Y ou Z le plus proche
+  boiteModules(ids) {
+    const v = new THREE.Vector3(), min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    for (const m of Object.values(this.mesh || {})) {
+      if (!ids.includes(m.userData.moduleId)) continue;
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      const b = m.geometry.boundingBox;
+      m.updateMatrixWorld(true);
+      for (let i = 0; i < 8; i++) { const q = this.meuble.worldToLocal(v.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(m.matrixWorld)).toArray(); for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], q[k]); max[k] = Math.max(max[k], q[k]); } }
+    }
+    return min[0] === Infinity ? null : { min, max };
+  }
+  axesEcran(vue) {
+    const ax = (x, y, z) => { const d = new THREE.Vector3(x, y, z).applyQuaternion(vue.camera.quaternion).toArray(), k = [0, 1, 2].reduce((a, b) => (Math.abs(d[b]) > Math.abs(d[a]) ? b : a), 0); return { k, s: Math.sign(d[k]) || 1 }; };
+    const droite = ax(1, 0, 0), haut = ax(0, 1, 0);
+    if (haut.k === droite.k) { haut.k = [0, 1, 2].find((k) => k !== droite.k && k !== 2) ?? 1; haut.s = 1; }
+    return { droite, haut };
+  }
   // Arête sous la souris (à moins de 10 px à l'écran), dans toutes les vues : arêtes des pièces, et traits des esquisses si 'esq'.
   // Rend { moduleId, pieceId, a, b } en mm (repère meuble) ; à distance égale, l'arête la plus proche de la caméra gagne.
   areteSous(e, vue, esq = false) {
