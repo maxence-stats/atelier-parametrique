@@ -210,8 +210,11 @@ export function aplatir(projet) {
 const CAISSONS = ['caisson-bas', 'caisson-evier', 'caisson-haut', 'colonne', 'casier', 'plan-travail'];
 export function typesPourCourbe(e) {
   const ouv = echantillonner(e)[0];
-  if (!ouv || longueurPolyligne(ouv.pts, ouv.ferme) < 300) return [];
-  return ['banque', ...(e.type === 'rect' ? CAISSONS : []), ...(contoursFermes(e).length ? ['libre'] : [])];
+  if (!ouv) return [];
+  // un panneau extrudé peut être aussi petit qu'on veut (pièce de 20 mm, impression 3D) ; banque et caissons : 300 mm mini
+  const libre = contoursFermes(e).length ? ['libre'] : [];
+  if (longueurPolyligne(ouv.pts, ouv.ferme) < 300) return libre;
+  return ['banque', ...(e.type === 'rect' ? CAISSONS : []), ...libre];
 }
 export function suivreTraces(projet) {
   for (const m of projet.modules) {

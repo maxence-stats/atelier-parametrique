@@ -8,7 +8,7 @@ import { etapesPose, etapesAssemblage } from './model/montage.js';
 import { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } from './render/modeles3d.js';
 import { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES, SENS_ALIGN, Calques, COULEURS_CALQUES } from './cad/editeur.js';
 import { chargerClipper } from './model/dessin.js';
-import { sommetsDe as sommetsDeCAD, arrondirSommet as arrondirSommetCAD, chanfreinSommet as chanfreinSommetCAD, contoursFermes as contoursFermesCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD, boite as boiteCAD, transformer as transformerCAD, normAngle as normAngleCAD, balayage as balayageCAD } from './cad/geometrie.js';
+import { echantillonner as echantillonnerCAD, joindre as joindreCAD, sommetsDe as sommetsDeCAD, arrondirSommet as arrondirSommetCAD, chanfreinSommet as chanfreinSommetCAD, contoursFermes as contoursFermesCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD, boite as boiteCAD, transformer as transformerCAD, normAngle as normAngleCAD, balayage as balayageCAD } from './cad/geometrie.js';
 import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, plan2dPiece, versContour, typesPourCourbe, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
 import { exporterExcel } from './export/excel.js';
@@ -83,6 +83,34 @@ function majCalquesMeubles() {
   vue.couleurModule = projet.rendu3d === 'calque' ? (x) => Calques.couleur(E, x) : null;
 }
 preparerProjet();
+// Joint les courbes ouvertes qui touchent e (même plan) si elles forment un contour fermé ; renvoie le chemin créé
+function joindreAuto(e) {
+  initCAD();
+  const E = projet.esquisse, pl = (x) => JSON.stringify(x.plan || { type: 'sol', decal: 0 }), ouverte = (x) => x.type !== 'texte' && echantillonnerCAD(x).every((t) => !t.ferme);
+  if (!ouverte(e)) return null;
+  const autres = E.entites.filter((x) => x !== e && pl(x) === pl(e) && ouverte(x));
+  const bouts = (x) => echantillonnerCAD(x).flatMap((t) => [t.pts[0], t.pts[t.pts.length - 1]]);
+  const pres = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.5;
+  const pris = [e];
+  let fins = bouts(e), progres = true;
+  while (progres) {
+    progres = false;
+    for (const x of autres) {
+      if (pris.includes(x) || !bouts(x).some((q) => fins.some((f) => pres(q, f)))) continue;
+      pris.push(x); progres = true;
+      const j = joindreCAD(pris); if (!j) return null;
+      fins = [j.pts[0], j.pts[j.pts.length - 1]];
+    }
+  }
+  const j = joindreCAD(pris);
+  if (!j?.ferme) return null;
+  const ids = new Set(pris.map((x) => x.id));
+  E.entites = E.entites.filter((x) => !ids.has(x.id));
+  const n = cad.ajouter({ type: 'chemin', pts: j.pts, ferme: true, sommets: j.sommets });
+  n.calque = e.calque; if (e.plan) n.plan = { ...e.plan };
+  cad.libelle = 'Joindre'; cad.valider();
+  return n;
+}
 // nombre tapé à la française (virgule, espaces) ou à l'anglaise
 const nombreFr = (t) => parseFloat(String(t ?? '').replace(/\s/g, '').replace(',', '.'));
 const matsChoisissables = () => Object.entries(MATERIAUX).filter(([, v]) => !v.feuille);
@@ -287,7 +315,9 @@ const OUTILS3D = {
     nom: 'Extruder', icone: () => ICONES.extruder, aide: 'Esquisse fermée → panneau 3D',
     debut() { panneauOutil3d('Extruder', '1. <b>Clique une esquisse fermée</b> (trait bleu) dans n’importe quelle vue.'); },
     esquisse(id) {
-      const e = projet.esquisse.entites.find((x) => x.id === id);
+      let e = projet.esquisse.entites.find((x) => x.id === id);
+      // courbe ouverte (ex. 2 droites + 2 arcs) : on joint toute seule la chaîne qui se referme, comme Rhino
+      if (!contoursFermesCAD(e).length) { const j = joindreAuto(e); if (j) { e = j; id = j.id; aide('Courbes jointes en un contour fermé (' + j.id + ').'); } }
       majEsquisse3D([id]); if (cad) cad.sel = [id];
       const p = panneauOutil3d('Extruder', `2. Règle puis <b>Extruder</b> (esquisse ${id})`);
       const c = carteExtrusion(e);
@@ -495,7 +525,7 @@ function carteExtrusion(e) {
     <div class="champ"><label>Épaisseur</label><div class="unite"><input type="text" inputmode="decimal" id="xt-ep" value="${String(reglagesCAD.derniereExtrusion ?? 19).replace('.', ',')}"><span>mm</span></div></div>
     <div class="champ"><label>Sens</label><div class="segment" id="xt-sens"><button data-v="1" class="actif">${pl.type === 'face' ? '▲ Vers l’avant' : '▲ Vers le haut'}</button><button data-v="-1">${pl.type === 'face' ? '▼ Vers l’arrière' : '▼ Vers le bas'}</button></div></div>
     <div class="champ"><label>Matériau</label><select id="xt-mat">${matsChoisissables().map(([k, v]) => `<option value="${k}">${v.nom}</option>`).join('')}</select></div>
-    <button class="btn btn-plein" id="xt-go">${deja ? 'Extruder encore' : 'Extruder'}</button>` : '<div class="note">Courbe ouverte : ferme-la dans le Dessin (ou « Épaissir ») pour l’extruder, ou choisis « En faire un meuble » dans le Dessin.</div>'}`;
+    <button class="btn btn-plein" id="xt-go">${deja ? 'Extruder encore' : 'Extruder'}</button>` : `<div class="note">Courbe ouverte. Si elle se referme avec d’autres courbes (droites + arcs…), « Joindre » les assemble en un contour à extruder.</div><div class="ligne-btn"><button class="btn-mini" id="xt-joindre">Joindre</button></div>`}`;
   let sens = 1;
   const majPlan = () => { e.plan = { type: d.querySelector('#xt-plan').value, decal: parseFloat(d.querySelector('#xt-dec').value) || 0 }; sauver(); majEsquisse3D([e.id]); afficherInspecteur(); };
   d.querySelector('#xt-plan').onchange = majPlan;
@@ -503,6 +533,7 @@ function carteExtrusion(e) {
   d.querySelectorAll('#xt-sens button').forEach((b) => (b.onclick = () => { sens = +b.dataset.v; d.querySelectorAll('#xt-sens button').forEach((x) => x.classList.toggle('actif', x === b)); }));
   if (d.querySelector('#xt-mat')) d.querySelector('#xt-mat').value = pl.type === 'face' ? 'agglo-blanc' : 'agglo-chene';
   if (d.querySelector('#xt-voir')) d.querySelector('#xt-voir').onclick = () => { esqSel = null; choisir({ moduleId: deja.id, pieceId: null }); };
+  d.querySelector('#xt-joindre')?.addEventListener('click', () => { const j = joindreAuto(e); if (!j) return aide('Ces courbes ne forment pas un contour fermé : vérifie que les bouts se touchent.'); esqSel = j.id; if (cad) cad.sel = [j.id]; majEsquisse3D([j.id]); afficherInspecteur(); aide(`Contour fermé ${j.id} : règle l’épaisseur puis Extruder.`); });
   const epDeja = d.querySelector('#xt-ep-deja');
   if (epDeja) {
     epDeja.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') epDeja.blur(); };
@@ -1923,7 +1954,7 @@ function initCAD() {
     onSelection: () => { if (onglet === 'dessin') panneauDessin(); },
     onCoord: (t) => ($('#ds-coord').textContent = t),
     historique: $('#cad-historique'),
-    onExtruder: (ents, ep, vue) => { let m; for (const e of ents) m = creerMeubleSurCourbe(e, 'libre', { ep, orientation: vue, decal: e.plan?.decal ?? (vue === 'face' ? 0 : 740) }); $('#cad-invite').textContent = `${ents.length > 1 ? ents.length + ' panneaux créés' : m.id + ' créé'} : il suit sa forme. « Voir en 3D » à gauche.`; },
+    onExtruder: (ents, ep, vue) => { let m; for (const e of ents) m = creerMeubleSurCourbe(e, 'libre', { ep, orientation: vue, decal: e.plan?.decal ?? 0 }); $('#cad-invite').textContent = `${ents.length > 1 ? ents.length + ' panneaux créés' : m.id + ' créé'} : il suit sa forme. « Voir en 3D » à gauche.`; },
     onCommande: (c) => document.querySelectorAll('#cad-barre [data-cmd]').forEach((b) => b.classList.toggle('actif', b.dataset.cmd === c)),
   });
   document.querySelectorAll('#cad-barre [data-cmd]').forEach((b) => (b.onclick = () => { b.blur(); cad.lancer(b.dataset.cmd); }));
@@ -1973,7 +2004,7 @@ function creerMeubleSurCourbe(e, typo, o = {}) {
     projet.compteur++;
     const face = o.orientation === 'face';
     // plan de l'esquisse et sens : à plat, le panneau monte (ou descend) depuis sa hauteur ; de face, il avance (ou recule) depuis sa profondeur
-    const ep = o.ep ?? 25, dec = o.decal ?? e.plan?.decal ?? (face ? 0 : 740), sens = o.sens ?? 1;
+    const ep = o.ep ?? 25, dec = o.decal ?? e.plan?.decal ?? 0, sens = o.sens ?? 1;
     m = { id: 'M' + projet.compteur, typo, surcharges: {}, position: [0, face ? 0 : dec + (sens > 0 ? 0 : -ep), face ? dec + (sens * ep) / 2 : 0], params: { ...TYPOLOGIES.libre.defauts, nom: face ? 'Panneau dessiné' : 'Plateau', orientation: face ? 'face' : 'plat', ep, materiau: o.materiau || (face ? 'agglo-blanc' : 'agglo-chene') } };
     projet.modules.push(m);
   } else m = ajouterModule(projet, typo);

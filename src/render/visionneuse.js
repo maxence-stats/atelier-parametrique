@@ -628,11 +628,15 @@ export class Visionneuse {
     // un trait d'esquisse à moins de 10 px passe avant le meuble (comme une courbe dans Rhino), même s'il est dessous
     // (pas pendant un outil qui attend une pièce : congé, chanfrein, percer…)
     const es = this.esquisse?.visible && this.esquisse.children.length ? this.esquisseSous(e, vue || this.vues[1], 10, true) : {};
-    if (es.trait && (avant || !this.outilActif?.())) return this.onEsquisse(es.trait, e);
+    if (es.trait && (avant || !this.outilActif?.())) { this.vueDernierClic = vue; return this.onEsquisse(es.trait, e); }
     const hit = avant ? null : this.viser(e, vue || this.vues[1]);
     // pas de meuble sous la souris : l'intérieur d'une esquisse fermée ?
     if (!hit && es.dedans) return this.onEsquisse(es.dedans, e);
     if (avant) { const h2 = this.viser(e, vue || this.vues[1]); if (h2) return this.onSelection({ moduleId: h2.object.userData.moduleId, pieceId: null, piece: h2.object.userData.pieceId, pt: this.meuble.worldToLocal(h2.point.clone()).toArray() }, e); }
+    // clic dans le vide d'une AUTRE vue : on ne fait que passer dans cette vue, la sélection reste (pour ZS)
+    const autreVue = vue && this.vueDernierClic && vue !== this.vueDernierClic;
+    this.vueDernierClic = vue;
+    if (!hit && autreVue && !e.shiftKey && !e.ctrlKey) return;
     this.onSelection(hit ? { moduleId: hit.object.userData.moduleId, pieceId: piece ? hit.object.userData.pieceId : null, piece: hit.object.userData.pieceId, pt: this.meuble.worldToLocal(hit.point.clone()).toArray() } : { moduleId: null, pieceId: null }, piece ? null : e);
   }
 
@@ -683,7 +687,7 @@ export class Visionneuse {
     const v = new THREE.Vector3();
     let trait = null, dedansId = null, aireMin = Infinity;
     for (const l of this.esquisse.children) {
-      if (l.userData.texteMesh || l.userData.verrou) continue;
+      if (l.userData.texteMesh || (l.userData.verrou && !this.preferEsquisse?.())) continue; // verrouillé : cliquable seulement par un outil qui attend une esquisse (Extruder, Percer)
       const pos = l.geometry.attributes.position, pts = [];
       for (let i = 0; i < pos.count; i++) {
         v.fromBufferAttribute(pos, i).applyMatrix4(l.matrixWorld).project(vue.camera);
