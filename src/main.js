@@ -525,7 +525,7 @@ const OUTILS3D = {
     maj() {
       const pts = [];
       for (const id of this.mods) {
-        const pc = vue.pointsClesModule(id, (cle) => { const pan = panDe(cle); return pan && plan2dPiece(pan); });
+        const pc = vue.pointsClesModule(id, (cle) => { const pan = panDe(cle); return pan && { ...plan2dPiece(pan), poches: pan.forme?.poches }; });
         const som = pc.length ? pc : vue.sommetsModule(id), b = vue.boiteModules([id]);
         if (som.length) som.forEach((q, c) => pts.push({ cle: `${id}:${c}`, p: q }));
         else if (b) for (let c = 0; c < 8; c++) pts.push({ cle: `${id}:${c}`, p: [c & 1 ? b.max[0] : b.min[0], c & 2 ? b.max[1] : b.min[1], c & 4 ? b.max[2] : b.min[2]] });
@@ -567,7 +567,7 @@ const OUTILS3D = {
         const boites = paquets.map((g) => [Math.min(...g.map((q) => q[0])) - 0.6, Math.max(...g.map((q) => q[0])) + 0.6, Math.min(...g.map((q) => q[1])) - 0.6, Math.max(...g.map((q) => q[1])) + 0.6]);
         const test = (p) => c2.some((c) => proche(c, p)) || boites.some(([x0, x1, y0, y1]) => p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1);
         let n = 0;
-        for (const x of E) if (x === e || clePlanCAD(x.plan || { type: 'sol', decal: 0 }) === clePlanCAD(pl)) n += bougerSommets(x, x === e ? test : (p) => c2.some((c) => proche(c, p)) || test(p), [du, dv]) && (x === e || projet.modules.some((m) => m.source === x.id)) ? 1 : 0;
+        for (const x of E) if (x === e || clePlanCAD(x.plan || { type: 'sol', decal: 0 }) === clePlanCAD(pl)) n += bougerSommets(x, test, [du, dv]) && (x === e || projet.modules.some((m) => m.source === x.id || (m.params?.trous || []).includes(x.id) || (m.params?.coupes || []).some((c) => c.id === x.id))) ? 1 : 0;
         return n > 0;
       };
       for (const [id, qs] of par) {
@@ -1730,6 +1730,23 @@ function sommets2D(e) {
 // déplace les sommets d'une esquisse qui passent le test ; un rectangle reste un rectangle tant que c'est possible
 function bougerSommets(e, test, [du, dv]) {
   const r2 = (x) => Math.round(x * 100) / 100, mv = (p) => (test(p) ? [r2(p[0] + du), r2(p[1] + dv)] : p);
+  if (e.type === 'cercle' || e.type === 'ellipse') {
+    const rx = e.r ?? e.rx, ry = e.r ?? e.ry, q = [[e.cx + rx, e.cy], [e.cx - rx, e.cy], [e.cx, e.cy + ry], [e.cx, e.cy - ry]], pris = q.map(test);
+    if (!pris.some(Boolean) && !test([e.cx, e.cy])) return false;
+    // tout le rond (ou son centre) : on le déplace ; un côté seulement : il s'allonge de ce côté (oblong)
+    if (pris.every(Boolean) || test([e.cx, e.cy])) { e.cx = r2(e.cx + du); e.cy = r2(e.cy + dv); return true; }
+    const j = Math.abs(du) >= Math.abs(dv) ? 0 : 1, dep = j ? dv : du, max = j ? pris[2] && !pris[3] : pris[0] && !pris[1];
+    const mil = j ? e.cy : e.cx, cote = (p) => (max ? p[j] > mil + 1e-6 : p[j] < mil - 1e-6), bouge = (p) => p.map((x, t) => (t === j ? x + dep : x));
+    const src = echantillonnerCAD(e)[0]?.pts || [], out = [];
+    for (let n = 0; n < src.length; n++) {
+      const p = src[n], p2 = src[(n + 1) % src.length];
+      out.push(cote(p) ? bouge(p) : p);
+      if (cote(p) !== cote(p2) && Math.abs(p2[j] - p[j]) > 1e-9) { const t = (mil - p[j]) / (p2[j] - p[j]); if (t > 1e-6 && t < 1 - 1e-6) { const x = p.map((v, k) => v + (p2[k] - v) * t); out.push(...(cote(p) ? [bouge(x), x] : [x, bouge(x)])); } }
+    }
+    for (const k of ['cx', 'cy', 'r', 'rx', 'ry', 'angle']) delete e[k];
+    Object.assign(e, { type: 'poly', ferme: true, pts: out.map((p) => p.map(r2)) });
+    return true;
+  }
   const av = sommets2D(e); if (!av.some(test)) return false;
   if (e.type === 'rect') {
     const n = av.map(mv), xs = n.map((p) => p[0]), ys = n.map((p) => p[1]);

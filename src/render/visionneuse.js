@@ -1053,8 +1053,15 @@ export class Visionneuse {
       const M = inv.clone().multiply(m.matrixWorld); m.geometry.computeBoundingBox();
       const axe = { face: 2, plat: 1, cote: 0 }[F.orientation || 'plat'], lo = m.geometry.boundingBox.min.getComponent(axe), hi = m.geometry.boundingBox.max.getComponent(axe);
       const local = ([u, v], t) => F.orientation === 'face' ? [u - F.L / 2, v - F.H / 2, t] : F.orientation === 'cote' ? [t, v - F.H / 2, -(u - F.L / 2)] : [u - F.L / 2, t, -(v - F.H / 2)];
+      const pose = (p, t) => { const q = new THREE.Vector3(...local(p, t)).applyMatrix4(M); out.push([q.x, q.y, q.z].map((x) => Math.round(x * 10) / 10)); };
+      const extremes = (c) => { const r = []; for (const [i, f] of [[0, Math.max], [0, Math.min], [1, Math.max], [1, Math.min]]) { const v = f(...c.map((p) => p[i])); r.push(c.find((p) => Math.abs(p[i] - v) < 1e-6)); } return r; };
+      // poches (lamages) : leurs points sur la face où elles s'ouvrent et au fond
+      for (const pq of F.poches || []) for (const c of pq.contours || []) {
+        const ouv = pq.cote === 'bas' ? lo : hi, fond = pq.cote === 'bas' ? lo + pq.prof : hi - pq.prof;
+        for (const p of extremes(c)) for (const t of [ouv, fond]) pose(p, t);
+      }
       for (const c of F.contours) {
-        const n = c.length;
+        const n = c.length, avant = out.length;
         for (let i = 0; i < n; i++) {
           const a = c[(i - 1 + n) % n], p = c[i], b = c[(i + 1) % n];
           const la = Math.hypot(p[0] - a[0], p[1] - a[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
@@ -1062,8 +1069,10 @@ export class Visionneuse {
           const cos = ((p[0] - a[0]) * (b[0] - p[0]) + (p[1] - a[1]) * (b[1] - p[1])) / (la * lb);
           const coin = cos < Math.cos((25 * Math.PI) / 180), bout = Math.max(la, lb) > 2.5 * Math.min(la, lb) && Math.abs(cos) < 0.9999;
           if (!coin && !bout) continue;
-          for (const t of [lo, hi]) { const q = new THREE.Vector3(...local(p, t)).applyMatrix4(M); out.push([q.x, q.y, q.z].map((x) => Math.round(x * 10) / 10)); }
+          for (const t of [lo, hi]) pose(p, t);
         }
+        // contour tout en courbe (trou rond, oblong…) : ses 4 points extrêmes, comme les points d'un cercle dans Rhino
+        if (out.length === avant) for (const p of extremes(c)) for (const t of [lo, hi]) pose(p, t);
       }
       m.position.copy(sv); m.updateMatrixWorld(true);
     }
