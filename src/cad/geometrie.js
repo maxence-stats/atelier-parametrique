@@ -358,3 +358,91 @@ export function contoursPourExtrusion(ents) {
     return (aire(c) > 0) === exterieur ? c : [...c].reverse();
   });
 }
+
+// ---------- Zones fermées (comme les « profils » de Fusion) : toutes les surfaces délimitées par des traits qui se croisent,
+// même ouverts (2 lignes + 2 lignes = un rectangle). Graphe planaire : on coupe aux croisements, on enlève les bouts
+// pendants, on suit les faces. Rend [{ contours: [extérieur (aire > 0), trous (aire < 0)…], aire }].
+export function zonesFermees(entites) {
+  const segs = [];
+  for (const e of entites) {
+    if (e.type === 'texte') continue;
+    for (const { pts, ferme } of echantillonner(e)) {
+      const l = ferme ? [...pts, pts[0]] : pts;
+      for (let i = 0; i < l.length - 1; i++) if (Math.hypot(l[i + 1][0] - l[i][0], l[i + 1][1] - l[i][1]) > 1e-6) segs.push({ a: l[i], b: l[i + 1], t: [0, 1] });
+    }
+  }
+  if (segs.length > 6000) return [];
+  // croisements (balayage sur x)
+  const bx = segs.map((s, i) => ({ i, x0: Math.min(s.a[0], s.b[0]), x1: Math.max(s.a[0], s.b[0]), y0: Math.min(s.a[1], s.b[1]), y1: Math.max(s.a[1], s.b[1]) })).sort((p, q) => p.x0 - q.x0);
+  const eps = 1e-9, tol = 0.02;
+  for (let m = 0; m < bx.length; m++) {
+    const P = bx[m], s = segs[P.i];
+    for (let n = m + 1; n < bx.length && bx[n].x0 <= P.x1 + tol; n++) {
+      const Q = bx[n];
+      if (Q.y0 > P.y1 + tol || Q.y1 < P.y0 - tol) continue;
+      const r = segs[Q.i];
+      const dx1 = s.b[0] - s.a[0], dy1 = s.b[1] - s.a[1], dx2 = r.b[0] - r.a[0], dy2 = r.b[1] - r.a[1];
+      const den = dx1 * dy2 - dy1 * dx2, L1 = Math.hypot(dx1, dy1), L2 = Math.hypot(dx2, dy2);
+      if (Math.abs(den) < eps * L1 * L2) continue; // parallèles
+      const t = ((r.a[0] - s.a[0]) * dy2 - (r.a[1] - s.a[1]) * dx2) / den, u = ((r.a[0] - s.a[0]) * dy1 - (r.a[1] - s.a[1]) * dx1) / den;
+      const et = tol / L1, eu = tol / L2;
+      if (t < -et || t > 1 + et || u < -eu || u > 1 + eu) continue;
+      s.t.push(Math.max(0, Math.min(1, t))); r.t.push(Math.max(0, Math.min(1, u)));
+    }
+  }
+  // sommets (fusionnés à 0,05 mm près) et arêtes
+  const som = [], cle = new Map(), q = 0.05;
+  const idx = (p) => {
+    const k = Math.round(p[0] / q) + ',' + Math.round(p[1] / q);
+    if (!cle.has(k)) { cle.set(k, som.length); som.push(p); }
+    return cle.get(k);
+  };
+  const voisins = new Map(), arete = new Set();
+  const lier = (i, j) => {
+    if (i === j) return;
+    const k = i < j ? i + ':' + j : j + ':' + i;
+    if (arete.has(k)) return;
+    arete.add(k);
+    (voisins.get(i) || voisins.set(i, new Set()).get(i)).add(j);
+    (voisins.get(j) || voisins.set(j, new Set()).get(j)).add(i);
+  };
+  for (const s of segs) {
+    const ts = [...new Set(s.t.map((t) => Math.round(t * 1e7) / 1e7))].sort((a, b) => a - b);
+    let prec = null;
+    for (const t of ts) { const i = idx([s.a[0] + (s.b[0] - s.a[0]) * t, s.a[1] + (s.b[1] - s.a[1]) * t]); if (prec !== null) lier(prec, i); prec = i; }
+  }
+  // bouts pendants
+  const pile = [...voisins.keys()].filter((i) => voisins.get(i).size < 2);
+  while (pile.length) {
+    const i = pile.pop(), vs = voisins.get(i);
+    if (!vs) continue;
+    for (const j of vs) { const w = voisins.get(j); w.delete(i); if (w.size === 1) pile.push(j); }
+    voisins.delete(i);
+  }
+  // voisins triés par angle ; faces : en arrivant en v depuis u, on prend le voisin juste avant u (sens horaire)
+  const tri = new Map();
+  for (const [i, vs] of voisins) tri.set(i, [...vs].sort((a, b) => Math.atan2(som[a][1] - som[i][1], som[a][0] - som[i][0]) - Math.atan2(som[b][1] - som[i][1], som[b][0] - som[i][0])));
+  const vu = new Set(), faces = [];
+  for (const [u0, vs] of tri) for (const v0 of vs) {
+    if (vu.has(u0 + '>' + v0)) continue;
+    const cyc = [];
+    let u = u0, v = v0, n = 0;
+    while (!vu.has(u + '>' + v) && n++ < 100000) {
+      vu.add(u + '>' + v); cyc.push(som[u]);
+      const l = tri.get(v), k = l.indexOf(u), w = l[(k - 1 + l.length) % l.length];
+      u = v; v = w;
+    }
+    if (cyc.length > 2) faces.push({ pts: cyc, aire: aire(cyc) });
+  }
+  const pleines = faces.filter((f) => f.aire > 1e-6), bords = faces.filter((f) => f.aire < -1e-6);
+  const dans = (c, f) => dedans(c[0], f.pts) || dedans(c[Math.floor(c.length / 2)], f.pts);
+  return pleines.map((f) => {
+    const autres = pleines.filter((g) => g !== f && g.aire < f.aire && dans(g.pts, f));
+    const trous = bords.filter((h) => -h.aire < f.aire && dans(h.pts, f) && !autres.some((g) => dans(h.pts, g)) && !h.pts.every((p) => f.pts.includes(p)));
+    return { contours: [f.pts, ...trous.map((h) => h.pts)], aire: f.aire + trous.reduce((s, h) => s + h.aire, 0) };
+  });
+}
+// zone fermée sous le point p (la plus petite qui le contient, hors de ses trous)
+export function zoneAuPoint(zones, p) {
+  return zones.filter((z) => dedans(p, z.contours[0]) && !z.contours.slice(1).some((h) => dedans(p, h))).sort((a, b) => a.aire - b.aire)[0] || null;
+}

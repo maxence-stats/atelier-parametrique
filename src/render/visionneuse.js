@@ -5,6 +5,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { Line2 } from 'three/addons/lines/Line2.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -325,6 +328,8 @@ export class Visionneuse {
       this.activerVue(vue);
       down = [e.clientX, e.clientY];
       if ((this.outilSol || this.outilPoint) && e.button === 0) return;
+      if (this.outilZone && e.button === 0 && this.zoneSous(e, vue)) return;
+      if (this.outilArete && e.button === 0) return;
       if (e.button === 0 && this.debutGlisserEsquisse(e, vue)) return;
       if (this.outilPousser && e.button === 0) this.debutPousser(e, vue);
       else if (e.button === 0 && (vue.type !== 'perspective' || this.navigation === 'rhino')) this.debutFenetre(e, vue);
@@ -335,9 +340,12 @@ export class Visionneuse {
       if (!down || this.enDeplacement || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
       if (this.outilSol && e.button === 0) return this.outilSol.clic(this.pointSol(e, vue), e, vue);
       if (this.outilPoint && e.button === 0) return this.outilPoint.clic(this.pointMesure(e, vue), e, vue);
+      if (this.outilArete && e.button === 0) return this.outilArete.clic(this.areteSous(e, vue, this.outilArete.esquisses), e, vue);
+      if (this.outilZone && e.button === 0) { const z = this.zoneSous(e, vue); if (z) { this.apercuZone(null); return this.outilZone.clic(z, e, vue); } }
       this.clic(e, vue);
     });
-    div.addEventListener('pointermove', (e) => { if (this.poussee) this.bougerPousser(e); else if (this.outilSol) this.outilSol.survol?.(this.pointSol(e, vue), e, vue); else if (this.outilPoint) this.outilPoint.survol?.(this.pointMesure(e, vue), e, vue); });
+    div.addEventListener('pointermove', (e) => { if (this.poussee) this.bougerPousser(e); else if (this.outilSol) this.outilSol.survol?.(this.pointSol(e, vue), e, vue); else if (this.outilPoint) this.outilPoint.survol?.(this.pointMesure(e, vue), e, vue); else if (this.outilArete && !this.enDeplacement) { const a = this.areteSous(e, vue, this.outilArete.esquisses); this.outilArete.survol?.(a, e, vue); vue.div.style.cursor = a ? 'pointer' : ''; } else if (this.outilZone && !this.enDeplacement) { const z = this.zoneSous(e, vue); this.apercuZone(z); vue.div.style.cursor = z ? 'pointer' : ''; } });
+    div.addEventListener('pointerleave', () => { if (this.outilZone) this.apercuZone(null); });
     this.setTypeVue(vue, type);
     return vue;
   }
@@ -813,6 +821,92 @@ export class Visionneuse {
     b.getCenter(this.reperEsq.position);
     this.reperEsq.userData = { esquisses: [...ids] };
     this.gizmo.attach(this.reperEsq);
+  }
+  // Arête sous la souris (à moins de 10 px à l'écran), dans toutes les vues : arêtes des pièces, et traits des esquisses si 'esq'.
+  // Rend { moduleId, pieceId, a, b } en mm (repère meuble) ; à distance égale, l'arête la plus proche de la caméra gagne.
+  areteSous(e, vue, esq = false) {
+    const r = vue.div.getBoundingClientRect(), mx = e.clientX, my = e.clientY, v = new THREE.Vector3(), w = new THREE.Vector3();
+    const visible = (o) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
+    let best = null;
+    const ecran = (p) => { v.copy(p).project(vue.camera); return [r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height, v.z]; };
+    const tester = (A, B, info) => {
+      const a = ecran(A), b = ecran(B);
+      if (a[2] > 1 || b[2] > 1) return;
+      const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
+      if (L < 0.04) return; // arête vue en bout
+      const k = Math.max(0, Math.min(1, ((mx - a[0]) * dx + (my - a[1]) * dy) / L)), d = Math.hypot(a[0] + k * dx - mx, a[1] + k * dy - my), z = a[2] + k * (b[2] - a[2]);
+      if (d > 10) return;
+      if (!best || d < best.d - 1.5 || (Math.abs(d - best.d) <= 1.5 && z < best.z)) best = { d, z, ...info, a: this.meuble.worldToLocal(A.clone()).toArray(), b: this.meuble.worldToLocal(B.clone()).toArray() };
+    };
+    vue.camera.updateMatrixWorld();
+    for (const m of Object.values(this.mesh || {})) {
+      if (!visible(m)) continue;
+      const l = m.children.find((c) => c.userData.arete);
+      if (!l) continue;
+      l.updateMatrixWorld(true);
+      const pos = l.geometry.attributes.position;
+      for (let i = 0; i + 1 < pos.count; i += 2) tester(v.fromBufferAttribute(pos, i).applyMatrix4(l.matrixWorld).clone(), w.fromBufferAttribute(pos, i + 1).applyMatrix4(l.matrixWorld).clone(), { moduleId: m.userData.moduleId, pieceId: m.userData.pieceId });
+    }
+    if (esq && this.esquisse?.visible) for (const l of this.esquisse.children) {
+      if (l.isMesh || !l.geometry.attributes.position) continue;
+      const pos = l.geometry.attributes.position;
+      for (let i = 0; i + 1 < pos.count; i++) tester(v.fromBufferAttribute(pos, i).applyMatrix4(l.matrixWorld).clone(), w.fromBufferAttribute(pos, i + 1).applyMatrix4(l.matrixWorld).clone(), { esquisse: l.userData.esquisse, dy: l.userData.dy || 0 });
+    }
+    if (best?.esquisse) { best.a[1] -= best.dy; best.b[1] -= best.dy; }
+    return best;
+  }
+  // arêtes en surbrillance : [{ a, b, couleur }]
+  apercuAretes(liste = []) {
+    if (!this.aretesApercu) { this.aretesApercu = new THREE.Group(); this.aretesApercu.renderOrder = 21; }
+    if (this.aretesApercu.parent !== this.meuble) this.meuble.add(this.aretesApercu);
+    for (const o of [...this.aretesApercu.children]) { this.aretesApercu.remove(o); o.geometry.dispose(); o.material.dispose(); }
+    for (const { a, b, couleur } of liste) {
+      const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), L = A.distanceTo(B);
+      if (L < 0.01) continue;
+      // trait épais en pixels (une ligne WebGL simple fait toujours 1 px)
+      const geo = new LineGeometry(); geo.setPositions([...a, ...b]);
+      const mat = new LineMaterial({ color: couleur || 0xe67e22, linewidth: 5, depthTest: false, transparent: true });
+      mat.resolution.set(this.conteneur.clientWidth, this.conteneur.clientHeight);
+      const t = new Line2(geo, mat);
+      t.computeLineDistances();
+      t.renderOrder = 21;
+      this.aretesApercu.add(t);
+    }
+  }
+  // Zones fermées des esquisses (profils, comme Fusion) : outilZone = { groupes: [{ plan, zones }], clic(z) }
+  pointSurPlanEsq(e, vue, pl) {
+    const r = vue.div.getBoundingClientRect();
+    this.raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), vue.camera);
+    this.meuble.updateMatrixWorld(true);
+    const ray = this.raycaster.ray.clone().applyMatrix4(this.meuble.matrixWorld.clone().invert());
+    const face = pl.type === 'face', plan = face ? new THREE.Plane(new THREE.Vector3(0, 0, 1), -(pl.decal || 0)) : new THREE.Plane(new THREE.Vector3(0, 1, 0), -((pl.decal || 0) + 1.5));
+    const n = plan.normal.dot(ray.direction);
+    if (Math.abs(n) < 1e-4) return null; // plan vu par la tranche
+    const q = ray.intersectPlane(plan, new THREE.Vector3());
+    return q ? (face ? [q.x, q.y] : [q.x, -q.z]) : null;
+  }
+  zoneSous(e, vue) {
+    let mieux = null;
+    for (const g of this.outilZone?.groupes || []) {
+      const p = this.pointSurPlanEsq(e, vue, g.plan);
+      if (!p) continue;
+      const z = G2.zoneAuPoint(g.zones, p);
+      if (z && (!mieux || z.aire < mieux.zone.aire)) mieux = { plan: g.plan, zone: z };
+    }
+    return mieux;
+  }
+  apercuZone(z) {
+    if (this.zoneMesh) { this.zoneMesh.parent?.remove(this.zoneMesh); this.zoneMesh.geometry.dispose(); this.zoneMesh = null; }
+    if (!z) return;
+    const [ext, ...trous] = z.zone.contours, forme = new THREE.Shape(ext.map(([x, y]) => new THREE.Vector2(x, y)));
+    forme.holes = trous.map((h) => new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))));
+    const geo = new THREE.ShapeGeometry(forme), pos = geo.attributes.position, pl = z.plan;
+    for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), y = pos.getY(i); if (pl.type === 'face') pos.setXYZ(i, x, y, (pl.decal || 0) + 0.5); else pos.setXYZ(i, x, (pl.decal || 0) + 2, -y); }
+    geo.computeBoundingSphere();
+    this.zoneMat ||= new THREE.MeshBasicMaterial({ color: 0xe67e22, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthTest: false });
+    this.zoneMesh = new THREE.Mesh(geo, this.zoneMat);
+    this.zoneMesh.renderOrder = 20;
+    this.meuble.add(this.zoneMesh);
   }
   // Point sur le plan de la vue (perpendiculaire à la caméra) passant par 'origine' (mm, repère meuble)
   pointPlanVue(e, vue, origine = [0, 0, 0]) {

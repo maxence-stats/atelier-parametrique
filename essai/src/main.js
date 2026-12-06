@@ -8,7 +8,7 @@ import { etapesPose, etapesAssemblage } from './model/montage.js';
 import { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } from './render/modeles3d.js';
 import { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES, SENS_ALIGN, Calques, COULEURS_CALQUES } from './cad/editeur.js';
 import { chargerClipper } from './model/dessin.js';
-import { echantillonner as echantillonnerCAD, joindre as joindreCAD, sommetsDe as sommetsDeCAD, arrondirSommet as arrondirSommetCAD, chanfreinSommet as chanfreinSommetCAD, contoursFermes as contoursFermesCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD, boite as boiteCAD, transformer as transformerCAD, normAngle as normAngleCAD, balayage as balayageCAD } from './cad/geometrie.js';
+import { echantillonner as echantillonnerCAD, joindre as joindreCAD, sommetsDe as sommetsDeCAD, arrondirSommet as arrondirSommetCAD, chanfreinSommet as chanfreinSommetCAD, contoursFermes as contoursFermesCAD, zonesFermees as zonesFermeesCAD, aire as aireCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD, boite as boiteCAD, transformer as transformerCAD, normAngle as normAngleCAD, balayage as balayageCAD } from './cad/geometrie.js';
 import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, plan2dPiece, versContour, typesPourCourbe, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
 import { exporterExcel } from './export/excel.js';
@@ -350,9 +350,39 @@ vue.outilActif = () => !!outil3d;
 vue.preferEsquisse = () => !!outil3d && (outil3d === OUTILS3D.extruder || (outil3d === OUTILS3D.percer && !OUTILS3D.percer.trou));
 const I3 = (d) => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const ICONE_PERCER = I3('<rect x="3" y="6" width="14" height="10"/><circle cx="10" cy="11" r="3" stroke-dasharray="1.6 1.2"/><path d="M10 1 V6 M8.5 4.5 L10 6 L11.5 4.5"/>');
+// Surfaces fermées des esquisses visibles (profils, comme Fusion), groupées par plan, survolables et cliquables dans les vues 3D.
+// Un clic donne l'esquisse fermée qui est exactement cette surface, sinon crée une région (calque courant) à partir de la zone.
+let cacheZones = null;
+function groupesZones() {
+  const E = projet.esquisse, ents = (E.entites || []).filter((e) => Calques.visible(E, e) && e.type !== 'texte');
+  const cle = JSON.stringify(ents);
+  if (cacheZones?.cle === cle) return cacheZones.groupes;
+  const par = new Map();
+  for (const e of ents) { const pl = e.plan || { type: 'sol', decal: 0 }, k = (pl.type || 'sol') + ':' + (pl.decal || 0); (par.get(k) || par.set(k, { plan: { ...pl }, ents: [] }).get(k)).ents.push(e); }
+  const groupes = [...par.values()].map((g) => ({ plan: g.plan, ents: g.ents, zones: zonesFermeesCAD(g.ents) })).filter((g) => g.zones.length);
+  cacheZones = { cle, groupes };
+  return groupes;
+}
+function entiteDeZone({ plan, zone }) {
+  const E = projet.esquisse, aireZ = zone.aire, bz = boiteCAD({ type: 'region', contours: zone.contours });
+  const g = groupesZones().find((x) => (x.plan.type || 'sol') === (plan.type || 'sol') && (x.plan.decal || 0) === (plan.decal || 0));
+  for (const e of g?.ents || []) {
+    const cs = contoursFermesCAD(e);
+    if (!cs.length) continue;
+    const a = cs.reduce((s, c) => s + Math.abs(aireCAD(c)) * (cs.indexOf(c) ? -1 : 1), 0), b = boiteCAD(e);
+    if (Math.abs(a - aireZ) < Math.max(1, aireZ * 0.01) && Math.abs(b.x0 - bz.x0) < 1 && Math.abs(b.x1 - bz.x1) < 1 && Math.abs(b.y0 - bz.y0) < 1 && Math.abs(b.y1 - bz.y1) < 1) return e.id;
+  }
+  initCAD();
+  const r = cad.ajouter({ type: 'region', contours: zone.contours.map((c) => c.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100])), plan: { ...plan } });
+  cad.libelle = 'Surface fermée'; cad.valider();
+  return r.id;
+}
+function activerZones(suite) {
+  vue.outilZone = { groupes: groupesZones(), clic: (z) => suite(entiteDeZone(z)) };
+}
 function finirOutil3d(msg) {
   outil3d = null;
-  vue.outilSol = null; vue.apercuSol(null); vue.outilPoint = null; vue.apercuMesure(null);
+  vue.outilSol = null; vue.apercuSol(null); vue.outilPoint = null; vue.apercuMesure(null); vue.outilZone = null; vue.apercuZone(null); vue.outilArete = null; vue.apercuAretes([]);
   $('#outil3d').hidden = true;
   document.querySelectorAll('#barre3d [data-o3]').forEach((b) => b.classList.remove('actif'));
   if (msg) $('#aide').textContent = msg;
@@ -372,8 +402,9 @@ function versDessin(m, pt) {
 const OUTILS3D = {
   extruder: {
     nom: 'Extruder', icone: () => ICONES.extruder, aide: 'Esquisse fermée → panneau 3D',
-    debut() { panneauOutil3d('Extruder', '1. <b>Clique une esquisse fermée</b> (trait bleu) dans n’importe quelle vue.'); },
+    debut() { panneauOutil3d('Extruder', '1. <b>Clique une surface fermée</b> (elle s’allume en orange au survol, même entre des lignes qui se croisent) ou une esquisse fermée, dans n’importe quelle vue.'); activerZones((id) => this.esquisse(id)); },
     esquisse(id) {
+      vue.outilZone = null; vue.apercuZone(null);
       let e = projet.esquisse.entites.find((x) => x.id === id);
       // courbe ouverte (ex. 2 droites + 2 arcs) : on joint toute seule la chaîne qui se referme, comme Rhino
       if (!contoursFermesCAD(e).length) { const j = joindreAuto(e); if (j) { e = j; id = j.id; aide('Courbes jointes en un contour fermé (' + j.id + ').'); } }
@@ -388,8 +419,9 @@ const OUTILS3D = {
   },
   percer: {
     nom: 'Percer', icone: () => ICONE_PERCER, aide: 'Enlever une forme dans un panneau',
-    debut() { this.trou = null; panneauOutil3d('Percer', '1. <b>Clique l’esquisse fermée</b> qui fait le trou ou la découpe.'); },
+    debut() { this.trou = null; panneauOutil3d('Percer', '1. <b>Clique la surface fermée</b> (orange au survol) ou l’esquisse fermée qui fait le trou ou la découpe.'); activerZones((id) => this.esquisse(id)); },
     esquisse(id) {
+      vue.outilZone = null; vue.apercuZone(null);
       const e = projet.esquisse.entites.find((x) => x.id === id);
       if (!contoursFermesCAD(e).length) return panneauOutil3d('Percer', 'Cette esquisse est ouverte. <b>Clique une esquisse fermée.</b>');
       this.trou = id; majEsquisse3D([id]);
@@ -407,24 +439,44 @@ const OUTILS3D = {
   },
   // Aligner (AL) : objets à aligner, puis le mode, puis la référence
   aligner: {
-    nom: 'Aligner', icone: () => ICONES.aligner, aide: 'Aligner des meubles sur une référence', esquisses: false,
+    nom: 'Aligner', icone: () => ICONES.aligner, aide: 'Aligner un meuble sur une arête', esquisses: false,
+    // 1. arête de l'objet à déplacer, 2. arête de référence (pièce ou trait d'esquisse) : l'objet glisse pour que son arête
+    // se pose sur la ligne de la référence (sans bouger le long de l'arête). Dans une vue de face / dessus / côté : seulement dans le plan de la vue.
     debut() {
-      if (idsSel().length) return this.modes();
-      panneauOutil3d('Aligner', '1. <b>Clique les meubles à aligner</b> (Maj+clic ou fenêtre pour plusieurs), puis <b>Entrée</b>.');
+      this.a = null;
+      panneauOutil3d('Aligner', '1. <b>Clique l’arête de l’objet à déplacer</b> (elle s’allume en orange), dans n’importe quelle vue.');
+      vue.outilArete = { esquisses: false, survol: (x) => this.survol(x), clic: (x, e, v) => this.clic(x, e, v) };
     },
-    objet(s, e) {
-      if (this.etape === 'modes' || !s.moduleId) return;
-      const id = s.moduleId.split('.')[0], l = new Set(idsSel());
-      if (e?.shiftKey || e?.ctrlKey) { l.has(id) ? l.delete(id) : l.add(id); } else { l.clear(); l.add(id); }
-      sel = { ...sel, moduleId: [...l][0] || null, pieceId: null, multi: l.size > 1 ? [...l] : undefined }; vue.selectionner(sel);
-      panneauOutil3d('Aligner', `1. ${l.size} meuble(s) choisi(s). Clique d’autres meubles (Maj) ou <b>Entrée</b> pour continuer.`);
-    },
-    entree() { if (this.etape !== 'modes') { if (!idsSel().length) return aide('Aligner : clique d’abord au moins un meuble.'); this.modes(); } },
-    modes() {
-      this.etape = 'modes';
-      const opts = [...$('#sel-aligner').options].filter((o) => o.value);
-      const p = panneauOutil3d('Aligner', `2. <b>Comment aligner</b> ${idsSel().join(', ')} ?`, `<div class="ligne-btn" style="flex-wrap:wrap">${opts.map((o) => `<button class="btn-mini" data-al="${o.value}">${o.textContent}</button>`).join('')}</div>`);
-      p.querySelectorAll('[data-al]').forEach((b) => (b.onclick = () => { this.etape = null; finirOutil3d(); const s = $('#sel-aligner'); s.value = b.dataset.al; s.onchange({ target: s }); }));
+    survol(x) { vue.apercuAretes([...(this.a ? [{ ...this.a, couleur: 0x2f6fb3 }] : []), ...(x ? [x] : [])]); },
+    clic(x, e, v) {
+      if (!x) return aide('Aligner : clique juste sur une arête (à moins de 10 px).');
+      if (!this.a) {
+        if (!x.moduleId) return aide('Aligner : la première arête doit être celle d’un meuble ou d’une pièce.');
+        this.a = x;
+        vue.outilArete.esquisses = true;
+        this.survol(null);
+        panneauOutil3d('Aligner', `2. <b>Clique l’arête de référence</b> (une autre pièce ou un trait d’esquisse) · ${x.moduleId} va s’y aligner.`);
+        return;
+      }
+      if (x.moduleId === this.a.moduleId) return aide('Aligner : clique une arête d’un autre objet.');
+      const A = this.a, sub = (p, q) => p.map((t, i) => t - q[i]), dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+      let d = sub(x.a, A.a);
+      const u = sub(x.b, x.a), Lu = Math.hypot(...u), dir = u.map((t) => t / Lu), k = dot(d, dir);
+      d = d.map((t, i) => t - k * dir[i]);
+      // vue technique : on ne bouge que dans le plan de l'écran (la profondeur cachée ne compte pas)
+      if (v.type !== 'perspective') {
+        const n = v.camera.getWorldDirection(v.camera.position.clone());
+        const c = d[0] * n.x + d[1] * n.y + d[2] * n.z;
+        d = [d[0] - c * n.x, d[1] - c * n.y, d[2] - c * n.z];
+      }
+      d = d.map((t) => Math.round(t * 10) / 10);
+      const choisis = idsSel(), ids = choisis.includes(A.moduleId) ? choisis : [A.moduleId];
+      for (const m of projet.modules.filter((y) => ids.includes(y.id))) m.position = m.position.map((t, i) => Math.round((t + d[i]) * 10) / 10);
+      vue.apercuAretes([]);
+      histoire.nom = `Aligner ${ids.join(', ')}`;
+      recalculer(true);
+      const f = (t) => String(t).replace('.', ',');
+      finirOutil3d(`${ids.join(', ')} aligné sur ${x.moduleId || 'l’esquisse ' + x.esquisse} (déplacé de X ${f(d[0])} · haut. ${f(d[1])} · Z ${f(d[2])} mm). Ctrl+Z pour revenir · AL Entrée pour recommencer.`);
     },
   },
   // Mesure : distance entre deux points (accrochés aux coins des pièces et aux points des esquisses), dans n'importe quelle vue
@@ -1279,6 +1331,7 @@ function executerCommande3d(c) {
   if (n === 'zs') return zoomSelection();
   if (n === 'tout') return boite && vue.vues.forEach((v) => vue.cadrerVue(v, boite));
   if (n === 'esq') return basculerEsquisses();
+  $('#aide').textContent = AIDE;
   lancerOutil3d(n);
 }
 // Glisser une esquisse en 3D : en vue de face / de côté on la monte ou la descend, en vue de dessus on la déplace au sol (pas de 1 mm)
