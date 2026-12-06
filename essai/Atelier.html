@@ -8505,7 +8505,9 @@ const OUTILS3D = {
     nom: 'Aligner', icone: () => ICONES.aligner, aide: 'Aligner un meuble à droite, à gauche, en haut ou en bas d’un point', esquisses: false,
     // Comme le Dessin : objet déjà sélectionné (ou on le clique), une lettre R L T B C, puis un seul clic à l'endroit visé.
     // R / L / T / B suivent l'écran de la vue où l'on clique (en perspective : l'axe X, Y ou Z le plus proche).
-    debut() { this.mode = null; if (idsSel().length || this.esqs().length) this.lettre(); else panneauOutil3d('Aligner', '1. <b>Clique l’objet ou l’esquisse à aligner</b> (Maj+clic pour plusieurs).'); },
+    debut() { this.mode = null; this.reperes(); if (idsSel().length || this.esqs().length) this.lettre(); else panneauOutil3d('Aligner', '1. <b>Clique l’objet ou l’esquisse à aligner</b> (Maj+clic pour plusieurs).'); },
+    // repères d'accroche visibles dès le début (coins, milieux, centres), sauf sur ce qu'on aligne
+    reperes() { vue.accrocheIgnore = new Set(idsSel()); vue.afficherAccroches(true); },
     esqs() { return (cad?.sel || []).filter((eid) => projet.esquisse.entites.some((x) => x.id === eid && !x.meta?.profil)); },
     esquisse(id, e) {
       initCAD();
@@ -8520,6 +8522,7 @@ const OUTILS3D = {
       if (!(e?.shiftKey || e?.ctrlKey) && cad) { cad.sel = []; majEsquisse3D([]); }
       l.has(id) && (e?.shiftKey || e?.ctrlKey) ? l.delete(id) : l.add(id);
       sel = { ...sel, moduleId: [...l][0] || null, pieceId: null, multi: l.size > 1 ? [...l] : undefined }; vue.selectionner(sel);
+      this.reperes();
       if (!this.mode) this.lettre();
     },
     lettre() {
@@ -9558,7 +9561,7 @@ function etirerModule(m, axe, signe, mm) {
   if (!champ) return false;
   const v = Math.max(champ.min ?? 1, Math.min(champ.max ?? 1e6, m.params[dim] + mm)), r = v - m.params[dim];
   m.params[dim] = v;
-  if (axe === 'y') { if (signe < 0) m.position[1] = Math.max(0, m.position[1] - r); } else m.position[i] += (signe * r) / 2;
+  if (axe === 'y') { if (signe < 0) m.position[1] -= r; } else m.position[i] += (signe * r) / 2;
   return true;
 }
 function choisir(s) {
@@ -9923,7 +9926,7 @@ $('#vcb-val').addEventListener('keydown', (e) => {
     // Ctrl + Entrée : déplace une copie
     if (e.ctrlKey) ids = ids.map((id) => { const p = [...projet.modules.find((m) => m.id === id).position], n = dupliquer(projet, id); n.position = p; return n.id; });
     const ms = projet.modules.filter((m) => ids.includes(m.id));
-    const dy = axeVcb === 'y' ? Math.max(d, -Math.min(...ms.map((m) => m.position[1]))) : 0;
+    const dy = axeVcb === 'y' ? d : 0; // négatif permis (sous le sol aussi, comme Rhino)
     for (const m of ms) {
       if (axeVcb === 'r') m.rotation = ((((m.rotation || 0) + d) % 360) + 360) % 360;
       else m.position[{ x: 0, y: 1, z: 2 }[axeVcb]] += axeVcb === 'y' ? dy : d;
@@ -9960,7 +9963,6 @@ vue.onDeplacement = (id, pos, fin) => {
   const suite = projet.modules.filter((x) => sel.multi?.includes(x.id) && x.id !== id);
   // le groupe s'aimante aux autres meubles, pas à lui-même
   const p = aimanter(suite.length ? { ...projet, modules: projet.modules.filter((x) => !suite.includes(x)) } : projet, id, pos);
-  p[1] = Math.max(0, p[1], ...suite.map((x) => m.position[1] - x.position[1]));
   const delta = p.map((v, i) => v - m.position[i]);
   for (const x of suite) { x.position = x.position.map((v, i) => v + delta[i]); vue.groupes[x.id]?.position.set(...x.position); }
   // sélection mixte : les esquisses choisies suivent (même déplacement total depuis le début du geste)
