@@ -377,3 +377,18 @@ table.edit td { vertical-align: middle; }
 /* ---------- Esquisse sur une face */
 .bandeau-face { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; background: #e8f2ff; border: 1px solid #9cc4f5; border-radius: 6px; margin: 4px 8px; font-size: 12.5px; }
 .bandeau-face .btn { padding: 4px 12px; }
+.ds-vues { display: flex; align-items: center; gap: 8px; padding: 3px 10px; font-size: 12px; color: var(--texte-2); flex-wrap: wrap; }
+.ds-vues .segment button { font-size: 12px; padding: 3px 9px; }
+/* ---------- Barre 3D : familles d'outils en menus + ligne de commande */
+.barre3d { overflow: visible; align-items: center; gap: 2px; padding: 0 8px; height: 40px; }
+.barre3d .fam3d { position: relative; }
+.barre3d .fam-tete { height: 30px; padding: 0 9px; font-size: 12.5px; font-weight: 500; }
+.barre3d .fam3d.ouvert > .fam-tete { background: var(--accent-doux); border-color: #e6c9b2; }
+.barre3d .fam-menu { display: none; position: absolute; top: 34px; left: 0; z-index: 30; background: #fff; border: 1px solid var(--ligne); border-radius: 8px; box-shadow: 0 8px 22px rgba(0,0,0,.16); padding: 4px; min-width: 230px; flex-direction: column; }
+.barre3d .fam3d.ouvert > .fam-menu { display: flex; }
+.barre3d .fam-menu button { width: 100%; height: 30px; justify-content: flex-start; font-size: 12.5px; }
+.barre3d .fam-menu button .nom { flex: 1; text-align: left; }
+.barre3d .fam-menu kbd { font-family: var(--mono, monospace); font-size: 10.5px; color: var(--texte-2); background: #f3f0eb; border-radius: 4px; padding: 1px 5px; }
+.barre3d .cmd3d { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--texte-2); }
+.barre3d .cmd3d input { width: 300px; height: 28px; border: 1px solid var(--ligne); border-radius: 6px; padding: 0 8px; font-family: var(--mono, monospace); font-size: 12.5px; background: #fff; }
+.barre3d .cmd3d input:focus { outline: 2px solid #e6c9b2; border-color: #b5652d; }

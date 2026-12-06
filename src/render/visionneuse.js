@@ -1019,6 +1019,45 @@ export class Visionneuse {
     for (let i = 0; i + 1 < pts.length; i += 2) if (Math.abs(pts[i][k] - decal) < 0.3 && Math.abs(pts[i + 1][k] - decal) < 0.3) segments.push({ a: pts[i], b: pts[i + 1], a2: P3.de3d(pts[i]), b2: P3.de3d(pts[i + 1]) });
     return { plan, normale: n.toArray(), moduleId: mesh.userData.moduleId, pieceId: mesh.userData.pieceId, segments };
   }
+  // Arêtes de toutes les pièces visibles, projetées sur une vue (dessus, face, côté) : le fond du Dessin pour dessiner dessus
+  projectionAretes(type) {
+    const P = G2.plan3d({ type }), M = this.meuble.matrixWorld.clone().invert(), v = new THREE.Vector3(), vu = new Set(), res = [];
+    this.meuble.updateMatrixWorld(true);
+    for (const m of Object.values(this.mesh || {})) {
+      if (!m.visible) continue;
+      const a = m.children.find((c) => c.userData.arete); if (!a) continue;
+      const T = M.clone().multiply(m.matrixWorld), pos = a.geometry.attributes.position;
+      for (let i = 0; i + 1 < pos.count; i += 2) {
+        const p = P.de3d(v.fromBufferAttribute(pos, i).applyMatrix4(T).toArray()), q = P.de3d(v.fromBufferAttribute(pos, i + 1).applyMatrix4(T).toArray());
+        if (Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.5) continue;
+        const r = (x) => Math.round(x * 2) / 2, k1 = `${r(p[0])},${r(p[1])}`, k2 = `${r(q[0])},${r(q[1])}`, k = k1 < k2 ? k1 + '|' + k2 : k2 + '|' + k1;
+        if (vu.has(k)) continue; vu.add(k); res.push([p, q]);
+      }
+    }
+    return res;
+  }
+  // Pièces parallèles au plan d'une esquisse (sans face choisie) et sous son contour : pour Couper depuis une vue.
+  // Pour chacune : la cote du plan ramenée sur la face tournée vers l'observateur (sens du plan).
+  piecesSousEsquisse(ent, ep = () => true) {
+    const pl = ent.plan || { type: 'sol', decal: 0 }, res = [];
+    for (const cle of Object.keys(this.mesh || {})) {
+      if (!this.mesh[cle].visible) continue;
+      const e0 = { ...ent, plan: { ...pl, decal: 0 } }, e1 = { ...ent, plan: { ...pl, decal: 1 } };
+      const r0 = this.contoursDansPiece(cle, e0), r1 = this.contoursDansPiece(cle, e1);
+      if (!r0?.contours.length) continue;
+      const d = r1.origine.map((x, i) => x - r0.origine[i]), axe = d.findIndex((x) => Math.abs(Math.abs(x) - 1) < 1e-3);
+      if (axe < 0 || d.some((x, i) => i !== axe && Math.abs(x) > 1e-3)) continue;
+      const e = ep(cle); if (!e) continue;
+      const g = this.mesh[cle].geometry; g.computeBoundingBox();
+      const bb = g.boundingBox, lo = bb.min.getComponent(axe), hi = bb.max.getComponent(axe);
+      const t = (pl.sens || 1) * d[axe] > 0 ? hi : lo, decal = (t - r0.origine[axe]) / d[axe];
+      // chevauchement du contour et de la pièce, vus dans l'axe
+      const ax = [0, 1, 2].filter((i) => i !== axe), pts = r0.contours.flat();
+      const dans = ax.every((i) => Math.max(...pts.map((q) => q[i])) > bb.min.getComponent(i) + 0.1 && Math.min(...pts.map((q) => q[i])) < bb.max.getComponent(i) - 0.1);
+      if (dans) res.push({ cle, decal: Math.round(decal * 100) / 100, prof: (pl.sens || 1) * decal });
+    }
+    return res;
+  }
   // Contours d'une esquisse dans le repère d'une pièce (mm, centré, sans éclaté) : pour la couper avec ce dessin
   contoursDansPiece(cle, ent) {
     const mesh = this.mesh?.[cle];

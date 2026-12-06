@@ -1271,9 +1271,9 @@ export class EditeurCAD {
       if (gl.deplacer && gl.fin && Math.hypot(ev.clientX - gl.x0, ev.clientY - gl.y0) > 3) {
         const f = G.translation(gl.fin[0] - gl.depart[0], gl.fin[1] - gl.depart[1]);
         this.memoriser();
-        if (ev.ctrlKey || ev.altKey) this.sel = gl.ents.map((e) => this.ajouter(G.transformer(e, f, { conserveRect: true })).id);
+        if (ev.ctrlKey) this.sel = gl.ents.map((e) => this.ajouter(G.transformer(e, f, { conserveRect: true })).id);
         else for (const e of gl.ents) this.remplacer(e, G.transformer(e, f, { conserveRect: true }));
-        this.libelle = ev.ctrlKey || ev.altKey ? 'Copier' : 'Déplacer';
+        this.libelle = ev.ctrlKey ? 'Copier' : 'Déplacer';
         this.valider();
         const lie = gl.ents.find((e) => (this.etat.contraintes || []).some((c) => c.cible === e.id));
         if (lie && !this.attente) this.message(`${lie.id} est contrainte : elle reste sur sa référence. Retire la contrainte (à gauche) pour la bouger librement sur cet axe.`);
