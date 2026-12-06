@@ -148,8 +148,9 @@ export class EditeurCAD {
   nouvelId() { return 'E' + ++this.etat.compteur; }
   ajouter(e) { const n = { ...e, id: this.nouvelId() }; if (!n.calque || !this.etat.calques.some((c) => c.id === n.calque)) n.calque = this.etat.calqueActif; this.etat.entites.push(n); return n; }
   // calques : ce qui est caché n'est ni dessiné ni accroché ; ce qui est verrouillé est dessiné mais ne se sélectionne pas
-  affichees() { return this.etat.entites.filter((e) => Calques.visible(this.etat, e)); }
-  cliquables() { return this.etat.entites.filter((e) => Calques.visible(this.etat, e) && !Calques.verrouille(this.etat, e)); }
+  // une surface choisie entre des traits (meta.profil) ne se dessine pas : c'est l'esquisse d'origine qu'on voit
+  affichees() { return this.etat.entites.filter((e) => Calques.visible(this.etat, e) && (!e.meta?.profil || this.sel.includes(e.id))); }
+  cliquables() { return this.affichees().filter((e) => !Calques.verrouille(this.etat, e)); }
   entite(id) { return this.etat.entites.find((e) => e.id === id); }
   selectionnees() { return this.sel.map((id) => this.entite(id)).filter(Boolean); }
   // Historique des étapes : une étape par commande terminée, on peut revenir à n'importe laquelle d'un clic
@@ -979,7 +980,7 @@ export class EditeurCAD {
     if (!pris.length) return [];
     this.memoriser();
     const r2 = (c) => c.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
-    const ents = pris.map(({ g, z }) => this.ajouter({ type: 'region', contours: z.contours.map(r2), ...(g.plan && (g.plan.type === 'face' || g.plan.decal) ? { plan: { ...g.plan } } : {}) }));
+    const ents = pris.map(({ g, z }) => this.ajouter({ type: 'region', contours: z.contours.map(r2), meta: { profil: true }, calque: G.calqueVoisin(g.ents, z.contours[0][0]), ...(g.plan && (g.plan.type === 'face' || g.plan.decal) ? { plan: { ...g.plan } } : {}) }));
     this.sel = ents.map((e) => e.id);
     this.libelle = `Surface${ents.length > 1 ? 's' : ''} fermée${ents.length > 1 ? 's' : ''}`;
     this.valider();

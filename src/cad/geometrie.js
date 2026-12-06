@@ -448,3 +448,10 @@ export function zonesFermees(entites) {
 export function zoneAuPoint(zones, p) {
   return zones.filter((z) => dedans(p, z.contours[0]) && !z.contours.slice(1).some((h) => dedans(p, h))).sort((a, b) => a.aire - b.aire)[0] || null;
 }
+
+// calque de l'esquisse qui passe le plus près du point p (pour ranger une surface choisie avec ses traits)
+export function calqueVoisin(ents, p) {
+  let best = null, dmin = Infinity;
+  for (const e of ents) for (const { pts } of echantillonner(e)) for (const q of pts) { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < dmin) { dmin = d; best = e; } }
+  return best?.calque;
+}

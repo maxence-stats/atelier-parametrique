@@ -8,7 +8,7 @@ import { etapesPose, etapesAssemblage } from './model/montage.js';
 import { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } from './render/modeles3d.js';
 import { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES, SENS_ALIGN, Calques, COULEURS_CALQUES } from './cad/editeur.js';
 import { chargerClipper } from './model/dessin.js';
-import { echantillonner as echantillonnerCAD, joindre as joindreCAD, sommetsDe as sommetsDeCAD, arrondirSommet as arrondirSommetCAD, chanfreinSommet as chanfreinSommetCAD, contoursFermes as contoursFermesCAD, zonesFermees as zonesFermeesCAD, aire as aireCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD, boite as boiteCAD, transformer as transformerCAD, normAngle as normAngleCAD, balayage as balayageCAD } from './cad/geometrie.js';
+import { echantillonner as echantillonnerCAD, joindre as joindreCAD, sommetsDe as sommetsDeCAD, arrondirSommet as arrondirSommetCAD, chanfreinSommet as chanfreinSommetCAD, contoursFermes as contoursFermesCAD, zonesFermees as zonesFermeesCAD, calqueVoisin as calqueVoisinCAD, aire as aireCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD, boite as boiteCAD, transformer as transformerCAD, normAngle as normAngleCAD, balayage as balayageCAD } from './cad/geometrie.js';
 import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, plan2dPiece, versContour, typesPourCourbe, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
 import { exporterExcel } from './export/excel.js';
@@ -181,7 +181,7 @@ const vue = new Visionneuse($('#canvas-3d'));
 const affichageVersProjet = () => { projet.affichage = { masques: [...vue.masques], modulesCaches: [...vue.modulesCaches], matsCaches: [...vue.matsCaches] }; };
 const sauver = () => { try { affichageVersProjet(); localStorage.setItem(CLE, JSON.stringify(projet)); } catch {} histoire.noter(); majTitre(); };
 // esquisses dans la 3D : couleur et visibilité de leur calque
-const optionsEsq = () => ({ couleur: (e) => Calques.couleur(projet.esquisse, e), visible: (e) => Calques.visible(projet.esquisse, e), verrou: (e) => Calques.verrouille(projet.esquisse, e) });
+const optionsEsq = () => ({ couleur: (e) => Calques.couleur(projet.esquisse, e), visible: (e) => Calques.visible(projet.esquisse, e) && (!e.meta?.profil || cad?.sel?.includes(e.id)), verrou: (e) => Calques.verrouille(projet.esquisse, e) });
 function majEsquisse3D(ids = cad ? cad.sel : []) { vue.setEsquisse(projet.esquisse?.entites, ids, optionsEsq()); }
 function aide(t) { $('#aide').textContent = t; if (onglet === 'dessin' && cad) cad.message(t); }
 
@@ -354,7 +354,7 @@ const ICONE_PERCER = I3('<rect x="3" y="6" width="14" height="10"/><circle cx="1
 // Un clic donne l'esquisse fermée qui est exactement cette surface, sinon crée une région (calque courant) à partir de la zone.
 let cacheZones = null;
 function groupesZones() {
-  const E = projet.esquisse, ents = (E.entites || []).filter((e) => Calques.visible(E, e) && e.type !== 'texte');
+  const E = projet.esquisse, ents = (E.entites || []).filter((e) => Calques.visible(E, e) && e.type !== 'texte' && !e.meta?.profil);
   const cle = JSON.stringify(ents);
   if (cacheZones?.cle === cle) return cacheZones.groupes;
   const par = new Map();
@@ -373,15 +373,25 @@ function entiteDeZone({ plan, zone }) {
     if (Math.abs(a - aireZ) < Math.max(1, aireZ * 0.01) && Math.abs(b.x0 - bz.x0) < 1 && Math.abs(b.x1 - bz.x1) < 1 && Math.abs(b.y0 - bz.y0) < 1 && Math.abs(b.y1 - bz.y1) < 1) return e.id;
   }
   initCAD();
-  const r = cad.ajouter({ type: 'region', contours: zone.contours.map((c) => c.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100])), plan: { ...plan } });
+  const r = cad.ajouter({ type: 'region', contours: zone.contours.map((c) => c.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100])), plan: { ...plan }, meta: { profil: true }, calque: calqueVoisinCAD(g?.ents || [], zone.contours[0][0]) });
   cad.libelle = 'Surface fermée'; cad.valider();
   return r.id;
 }
 function activerZones(suite) {
   vue.outilZone = { groupes: groupesZones(), clic: (z) => suite(entiteDeZone(z)) };
 }
+// surfaces choisies mais pas extrudées : retirées (une surface extrudée reste, cachée, comme forme de son panneau)
+function purgerProfils() {
+  const E = projet.esquisse, utile = new Set(projet.modules.flatMap((m) => [m.source, ...(m.params?.trous || []), ...(m.params?.coupes || []).map((c) => c.id)]));
+  const n = E.entites.length;
+  E.entites = E.entites.filter((e) => !e.meta?.profil || utile.has(e.id));
+  const s0 = cad?.sel.length;
+  if (cad) cad.sel = cad.sel.filter((id) => E.entites.some((e) => e.id === id && !e.meta?.profil));
+  return n !== E.entites.length || (cad && s0 !== cad.sel.length);
+}
 function finirOutil3d(msg) {
   outil3d = null;
+  if (purgerProfils()) majEsquisse3D();
   vue.outilSol = null; vue.apercuSol(null); vue.outilPoint = null; vue.apercuMesure(null); vue.outilZone = null; vue.apercuZone(null); vue.outilArete = null; vue.apercuAretes([]);
   $('#outil3d').hidden = true;
   document.querySelectorAll('#barre3d [data-o3]').forEach((b) => b.classList.remove('actif'));
@@ -831,7 +841,7 @@ function listeCalques() {
   let K = ES.calques;
   c.className = 'calques-esq calques-rhino';
   const objets = (id) => [...projet.modules.filter((m) => m.calque === id).map((m) => ({ t: 'm', id: m.id, nom: `${m.id} · ${nomTypo(m)}` })),
-    ...(ES.entites || []).filter((e) => e.calque === id).map((e) => ({ t: 'e', id: e.id, nom: `${e.id} · ${NOMS_TYPES[e.type] || e.type}` }))];
+    ...(ES.entites || []).filter((e) => e.calque === id && !e.meta?.profil).map((e) => ({ t: 'e', id: e.id, nom: `${e.id} · ${NOMS_TYPES[e.type] || e.type}` }))];
   const choisis = new Set([...(onglet === '3d' ? meublesChoisis().map((m) => m.id) : []), ...(cad?.sel || [])]);
   const selection = () => [...(onglet === '3d' ? meublesChoisis().map((m) => ({ t: 'm', id: m.id })) : []), ...(cad?.sel || []).map((id) => ({ t: 'e', id }))];
   const enfants = (id) => K.filter((k) => (k.parent || null) === id);
