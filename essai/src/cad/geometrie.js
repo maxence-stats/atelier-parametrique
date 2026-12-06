@@ -492,3 +492,28 @@ export function plan3d(pl = {}) {
 export const clePlan = (pl) => `${pl?.type || 'sol'}:${pl?.decal || 0}`;
 // décalage d'affichage des traits au-dessus de leur plan (évite qu'ils se noient dans la face d'une pièce)
 export const decalAffichage = (pl) => ((pl?.type || 'sol') === 'sol' ? 1.5 : pl?.piece ? 0.6 : 0) * (pl?.sens || 1);
+
+// Segments [a, b] en vrac → boucles fermées (pour récupérer le bord d'une face, comme DupFaceBorder)
+export function boucles(segs, tol = 0.05) {
+  const cle = ([x, y]) => `${Math.round(x / tol)}:${Math.round(y / tol)}`, adj = new Map(), pts = new Map();
+  for (const [a, b] of segs) {
+    const ka = cle(a), kb = cle(b); if (ka === kb) continue;
+    pts.set(ka, a); pts.set(kb, b);
+    (adj.get(ka) || adj.set(ka, []).get(ka)).push(kb); (adj.get(kb) || adj.set(kb, []).get(kb)).push(ka);
+  }
+  const vu = new Set(), res = [], k2 = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
+  for (const [k0, vs] of adj) for (const k1 of vs) {
+    if (vu.has(k2(k0, k1))) continue;
+    const chemin = [k0]; let prec = k0, cur = k1; vu.add(k2(k0, k1));
+    while (cur !== k0) {
+      chemin.push(cur);
+      const suiv = (adj.get(cur) || []).find((k) => k !== prec && !vu.has(k2(cur, k)));
+      if (!suiv) break;
+      vu.add(k2(cur, suiv)); prec = cur; cur = suiv;
+    }
+    if (cur === k0 && chemin.length > 2) res.push(chemin.map((k) => pts.get(k)));
+  }
+  return res;
+}
+// le plus grand contour (bord extérieur)
+export function bordExterieur(contours) { return contours.slice().sort((a, b) => Math.abs(aire(b)) - Math.abs(aire(a)))[0] || null; }

@@ -8,7 +8,7 @@ import { etapesPose, etapesAssemblage } from './model/montage.js';
 import { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } from './render/modeles3d.js';
 import { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES, SENS_ALIGN, Calques, COULEURS_CALQUES } from './cad/editeur.js';
 import { chargerClipper } from './model/dessin.js';
-import { echantillonner as echantillonnerCAD, joindre as joindreCAD, sommetsDe as sommetsDeCAD, arrondirSommet as arrondirSommetCAD, chanfreinSommet as chanfreinSommetCAD, contoursFermes as contoursFermesCAD, zonesFermees as zonesFermeesCAD, calqueVoisin as calqueVoisinCAD, aire as aireCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD, boite as boiteCAD, transformer as transformerCAD, normAngle as normAngleCAD, balayage as balayageCAD, plan3d as plan3dCAD, clePlan as clePlanCAD } from './cad/geometrie.js';
+import { echantillonner as echantillonnerCAD, joindre as joindreCAD, sommetsDe as sommetsDeCAD, arrondirSommet as arrondirSommetCAD, chanfreinSommet as chanfreinSommetCAD, contoursFermes as contoursFermesCAD, zonesFermees as zonesFermeesCAD, calqueVoisin as calqueVoisinCAD, aire as aireCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD, boite as boiteCAD, transformer as transformerCAD, normAngle as normAngleCAD, balayage as balayageCAD, plan3d as plan3dCAD, clePlan as clePlanCAD, boucles as bouclesCAD, bordExterieur as bordExterieurCAD } from './cad/geometrie.js';
 import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, plan2dPiece, versContour, typesPourCourbe, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
 import { exporterExcel } from './export/excel.js';
@@ -483,6 +483,35 @@ const OUTILS3D = {
       unirEnSurface(ents).then((r) => { if (!r) return; outil3d = OUTILS3D.extruder; OUTILS3D.extruder.esquisse(r.id); });
     },
   },
+  // RC : récupérer la courbe du bord extérieur d'une face (DupFaceBorder) : sélection d'une esquisse fermée, ou clic sur une face de pièce
+  recuperer: {
+    nom: 'Récupérer la courbe', icone: () => ICONES.ligne, aide: 'Bord extérieur d’une face ou d’une forme → courbe fermée',
+    debut() {
+      const pre = esquissesFermeesChoisies();
+      if (pre.length) {
+        initCAD();
+        const ids = pre.map((e) => cad.ajouter({ type: 'poly', ferme: true, pts: bordExterieurCAD(contoursFermesCAD(e)).map((q) => q.map((v) => Math.round(v * 100) / 100)), calque: e.calque, ...(e.plan ? { plan: { ...e.plan } } : {}) }).id);
+        return this.fin(ids);
+      }
+      panneauOutil3d('Récupérer la courbe', '1. <b>Clique la face</b> dont tu veux le bord extérieur (dessus, côté, chant…) : ses bords s’allument en bleu. Ou sélectionne d’abord une esquisse.');
+      vue.outilFace = {
+        survol: (f) => vue.apercuAretes(f ? f.segments.map((x) => ({ a: x.a, b: x.b, couleur: 0x1e88ff })) : []),
+        clic: (f) => {
+          if (!f) return;
+          const c = bordExterieurCAD(bouclesCAD(f.segments.map((x) => [x.a2, x.b2])));
+          if (!c) return aide('Récupérer la courbe : pas de bord fermé sur cette face.');
+          initCAD();
+          this.fin([cad.ajouter({ type: 'poly', ferme: true, pts: c.map((q) => q.map((v) => Math.round(v * 100) / 100)), plan: { ...f.plan } }).id]);
+        },
+      };
+    },
+    fin(ids) {
+      cad.libelle = 'Récupérer la courbe'; cad.valider();
+      finirOutil3d(`Courbe extérieure récupérée (${ids.join(', ')}) : fermée, prête pour Extruder forme.`);
+      cad.sel = ids; esqSel = ids[0]; sel = { moduleId: null, pieceId: null, ouverts: sel.ouverts, calques: sel.calques };
+      vue.selectionner(sel); majEsquisse3D(ids); afficherInspecteur();
+    },
+  },
   esquisseFace: {
     nom: 'Esquisse sur une face', icone: () => ICONES.ligne, aide: 'Dessiner sur la face d’une pièce, puis extruder ou couper',
     debut() {
@@ -845,8 +874,8 @@ function initBarre3d() {
   $('#barre3d').innerHTML = `
     <div class="groupe3d"><div class="icones">${b('extruder', 'Extruder forme', ICONES.extruder, 'Extruder la forme entière : la courbe fermée sélectionnée, ou clique son trait (EX)')}${b('extruderEntre', 'Extruder entre', ICONES.extruder, 'Extruder les surfaces entre les formes, Maj+clic pour en fusionner plusieurs (EE)')}${b('percer', 'Percer', ICONE_PERCER, 'Enlever la forme d’une esquisse dans un panneau')}<button data-o3b="ajouter" title="Ajouter un meuble ou une brique">＋ Meuble</button></div><span class="titre">Créer</span></div>
     <div class="groupe3d"><div class="icones">${b('conge', 'Congé', ICONES.conge, 'Arrondir un angle, tous les angles ou le chant de n’importe quelle pièce')}${b('chanfrein', 'Chanfrein', ICONES.chanfrein, 'Couper un angle, tous les angles ou le chant de n’importe quelle pièce')}<button data-o3b="pousser" title="Tirer une face pour changer une cote">${ICONES.echelle}Pousser/tirer</button></div><span class="titre">Modifier</span></div>
-    <div class="groupe3d"><div class="icones"><button data-o3b="deplacer" title="Déplacer le meuble sélectionné (G)">${ICONES.deplacer}Déplacer</button><button data-o3b="tourner" title="Tourner le meuble sélectionné (T)">${ICONES.rotation}Tourner</button><button data-o3b="aligner" title="Aligner sur un autre meuble">${ICONES.aligner}Aligner</button></div><span class="titre">Placer</span></div>
-    <div class="groupe3d"><div class="icones">${b('rectangle', 'Rectangle', ICONES.rectangle, 'Tracer un rectangle au sol, vu de dessus, directement dans la 3D')}${b('texte', 'Texte', ICONES.texte, 'Poser un texte au sol (nom de zone, repère)')}${b('mesure', 'Mesurer', ICONES.echelle1d, 'Distance entre deux points, pour vérifier une cote')}<button data-o3b="dessin" title="Ouvrir le Dessin pour tracer une esquisse">${ICONES.ligne}Dessin</button>${b('esquisseFace', 'Sur une face', ICONES.ligne, 'Esquisse sur la face d’une pièce (comme Fusion) : clic sur la face, dessin face à elle, puis Extruder ou Couper (SF + Entrée)')}<button data-o3b="projeter" title="Projeter au sol les esquisses sélectionnées (PR + Entrée)">⤓ Projeter</button><button data-o3b="esq" id="btn-esq" title="Montrer / cacher toutes les esquisses (tracés) · raccourci : H">${ICONES.points}<span>Masquer</span></button></div><span class="titre">Esquisse</span></div>
+    <div class="groupe3d"><div class="icones"><button data-o3b="deplacer" title="Déplacer le meuble sélectionné (G)">${ICONES.deplacer}Déplacer</button><button data-o3b="tourner" title="Tourner le meuble sélectionné (T)">${ICONES.rotation}Tourner</button><button data-o3b="aligner" title="Aligner sur un autre meuble">${ICONES.aligner}Aligner</button><button data-o3b="grouper" title="Grouper la sélection : elle se sélectionne, se déplace et se copie en un bloc (GR + Entrée)">▣ Grouper</button><button data-o3b="degrouper" title="Dégrouper (UGR + Entrée)">▢ Dégrouper</button></div><span class="titre">Placer</span></div>
+    <div class="groupe3d"><div class="icones">${b('rectangle', 'Rectangle', ICONES.rectangle, 'Tracer un rectangle au sol, vu de dessus, directement dans la 3D')}${b('texte', 'Texte', ICONES.texte, 'Poser un texte au sol (nom de zone, repère)')}${b('mesure', 'Mesurer', ICONES.echelle1d, 'Distance entre deux points, pour vérifier une cote')}<button data-o3b="dessin" title="Ouvrir le Dessin pour tracer une esquisse">${ICONES.ligne}Dessin</button>${b('esquisseFace', 'Sur une face', ICONES.ligne, 'Esquisse sur la face d’une pièce (comme Fusion) : clic sur la face, dessin face à elle, puis Extruder ou Couper (SF + Entrée)')}${b('recuperer', 'Récup. courbe', ICONES.ligne, 'Récupérer la courbe du bord extérieur d’une face ou d’une forme : courbe fermée prête à extruder (RC + Entrée)')}<button data-o3b="projeter" title="Projeter au sol les esquisses sélectionnées (PR + Entrée)">⤓ Projeter</button><button data-o3b="esq" id="btn-esq" title="Montrer / cacher toutes les esquisses (tracés) · raccourci : H">${ICONES.points}<span>Masquer</span></button></div><span class="titre">Esquisse</span></div>
     <div class="groupe3d"><div class="icones"><button data-o3b="zs" title="Zoom sur la sélection (Z puis S)">${ICONES.zoom || ''}Zoom sélection</button><button data-o3b="tout" title="Tout voir">⤢ Tout</button></div><span class="titre">Vue</span></div>`;
   document.querySelectorAll('#barre3d [data-o3]').forEach((x) => (x.onclick = () => lancerOutil3d(x.dataset.o3)));
   const actions = {
@@ -854,6 +883,7 @@ function initBarre3d() {
     pousser: () => $('#btn-pousser').click(), deplacer: () => $('#btn-deplacer').click(), tourner: () => $('#btn-tourner').click(),
     aligner: () => lancerOutil3d('aligner'),
     projeter: () => projeterAuSol(),
+    grouper: () => grouper3D(), degrouper: () => degrouper3D(),
     dessin: () => changerOnglet('dessin'),
     esq: () => basculerEsquisses(),
     zs: () => zoomSelection(), tout: () => boite && vue.vues.forEach((v) => vue.cadrerVue(v, boite)),
@@ -1435,8 +1465,37 @@ function cartePiece(m, pan) {
   return d;
 }
 
+// ---------- Groupes (GR / UGR) : meubles et esquisses portent un identifiant de groupe ; choisir un membre choisit tout le groupe
+function etendreGroupes() {
+  const E = projet.esquisse.entites;
+  const gs = new Set([...idsSel().map((id) => projet.modules.find((m) => m.id === id)?.groupe), ...(cad?.sel || []).map((id) => E.find((e) => e.id === id)?.groupe)].filter(Boolean));
+  if (!gs.size) return null;
+  return { mods: [...new Set([...idsSel(), ...projet.modules.filter((m) => gs.has(m.groupe)).map((m) => m.id)])], ents: [...new Set([...(cad?.sel || []), ...E.filter((e) => gs.has(e.groupe)).map((e) => e.id)])] };
+}
+const nouveauGroupe = () => 'G' + (Math.max(0, ...[...projet.modules, ...projet.esquisse.entites].map((x) => +String(x.groupe || '').slice(1) || 0)) + 1);
+function grouper3D() {
+  const mods = idsSel().map((id) => projet.modules.find((m) => m.id === id)).filter(Boolean);
+  const ents = (cad?.sel || []).map((id) => projet.esquisse.entites.find((e) => e.id === id)).filter((e) => e && !e.meta?.profil);
+  if (mods.length + ents.length < 2) return aide('Grouper : sélectionne d’abord au moins 2 objets (Maj+clic ou fenêtre), puis GR + Entrée.');
+  const g = nouveauGroupe();
+  for (const x of [...mods, ...ents]) x.groupe = g;
+  histoire.nom = 'Grouper'; sauver();
+  aide(`Groupe ${g} : ${[...mods, ...ents].map((x) => x.id).join(', ')}. Un clic sur l’un les prend tous. UGR + Entrée pour dégrouper.`);
+}
+function degrouper3D() {
+  const r = etendreGroupes();
+  if (!r) return aide('Dégrouper : sélectionne un groupe d’abord.');
+  const E = projet.esquisse.entites, gs = new Set([...r.mods.map((id) => projet.modules.find((m) => m.id === id)?.groupe), ...r.ents.map((id) => E.find((e) => e.id === id)?.groupe)].filter(Boolean));
+  for (const x of [...projet.modules, ...E]) if (gs.has(x.groupe)) delete x.groupe;
+  histoire.nom = 'Dégrouper'; sauver();
+  aide(`Dégroupé (${[...gs].join(', ')}).`);
+}
 function choisir(s) {
   sel = { ...s, ouverts: sel.ouverts, calques: sel.calques };
+  if (!s.pieceId) {
+    const g = etendreGroupes();
+    if (g) { sel.moduleId = g.mods[0] || null; sel.multi = g.mods.length > 1 ? g.mods : undefined; initCAD(); cad.sel = g.ents; majEsquisse3D(cad.sel); }
+  }
   recalculer(true);
 }
 // ---------- Aligner (comme Rhino) : mode choisi, puis clic sur le meuble de référence
@@ -1478,6 +1537,7 @@ vue.onFenetre = (ids0, e, esq = []) => {
     cad.sel = e.ctrlKey ? cad.sel.filter((x) => !esq.includes(x)) : e.shiftKey ? [...new Set([...cad.sel, ...esq])] : esq;
     esqSel = cad.sel[0] || null;
     sel = { moduleId: null, pieceId: null, ouverts: sel.ouverts, calques: sel.calques };
+    if (!e.ctrlKey) { const g = etendreGroupes(); if (g) { cad.sel = g.ents; if (g.mods.length) { majEsquisse3D(cad.sel); return choisirPlusieurs(g.mods); } } }
     vue.selectionner(sel); majEsquisse3D(cad.sel); afficherInspecteur();
     return;
   }
@@ -1562,9 +1622,13 @@ function projeterAuSol() {
 // La copie garde tout (calque, matériaux, usinages, forme) ; une extrusion reste liée à son esquisse (comme un composant).
 function copierObjets3D(mods, ents, d) {
   initCAD();
+  // une copie d'un groupe forme un nouveau groupe
+  const gMap = new Map(); let gN = +nouveauGroupe().slice(1);
+  const gDe = (g) => g && (gMap.get(g) || gMap.set(g, 'G' + gN++).get(g));
   const nm = mods.map((src) => {
     const m = JSON.parse(JSON.stringify(src));
     m.id = 'M' + ++projet.compteur;
+    if (m.groupe) m.groupe = gDe(m.groupe);
     m.position = m.position.map((v, i) => Math.round((v + d[i]) * 10) / 10);
     projet.modules.push(m);
     return m.id;
@@ -1573,7 +1637,7 @@ function copierObjets3D(mods, ents, d) {
     const pl = o.plan || { type: 'sol', decal: 0 }, [du, dv, dd] = plan3dCAD(pl).delta(d);
     const t = transformerCAD(o, ([x, y]) => [x + du, y + dv], { conserveRect: true });
     delete t.id;
-    return cad.ajouter({ ...t, calque: o.calque, plan: { ...pl, decal: (pl.decal || 0) + dd } }).id;
+    return cad.ajouter({ ...t, calque: o.calque, plan: { ...pl, decal: (pl.decal || 0) + dd }, ...(o.groupe ? { groupe: gDe(o.groupe) } : {}) }).id;
   });
   if (ne.length) { cad.libelle = 'Copier'; cad.valider(); }
   return { nm, ne };
@@ -1607,8 +1671,8 @@ function presse3D(k) {
   aide(`${r.nm.length + r.ne.length} copie(s) ${k === 'd' ? 'dupliquée(s)' : 'collée(s)'} à ${dx} mm à droite · G pour la déplacer · Ctrl+Z pour revenir.`);
 }
 // Ligne de commande de la 3D, comme le Dessin et Rhino : AL + Entrée, ME, EX, DE, TO, ZS…
-let commande3d = '';
-const COMMANDES3D = { ee: 'extruderEntre', exe: 'extruderEntre', sf: 'esquisseFace', esqface: 'esquisseFace', sk: 'esquisseFace', al: 'aligner', aligner: 'aligner', me: 'mesure', mes: 'mesure', mesurer: 'mesure', di: 'mesure', ex: 'extruder', pe: 'percer', re: 'rectangle', rec: 'rectangle', tx: 'texte', de: 'deplacer', g: 'deplacer', to: 'tourner', ro: 'tourner', t: 'tourner', zs: 'zs', ze: 'tout', h: 'esq', co: 'copier', copy: 'copier', copier: 'copier', cg: 'conge', fi: 'conge', ch: 'chanfrein', pr: 'projeter', proj: 'projeter', project: 'projeter' };
+let commande3d = '', minuterieG = null;
+const COMMANDES3D = { rc: 'recuperer', dupfaceborder: 'recuperer', dupborder: 'recuperer', gr: 'grouper', group: 'grouper', grouper: 'grouper', ugr: 'degrouper', ungroup: 'degrouper', degrouper: 'degrouper', ee: 'extruderEntre', exe: 'extruderEntre', sf: 'esquisseFace', esqface: 'esquisseFace', sk: 'esquisseFace', al: 'aligner', aligner: 'aligner', me: 'mesure', mes: 'mesure', mesurer: 'mesure', di: 'mesure', ex: 'extruder', pe: 'percer', re: 'rectangle', rec: 'rectangle', tx: 'texte', de: 'deplacer', g: 'deplacer', to: 'tourner', ro: 'tourner', t: 'tourner', zs: 'zs', ze: 'tout', h: 'esq', co: 'copier', copy: 'copier', copier: 'copier', cg: 'conge', fi: 'conge', ch: 'chanfrein', pr: 'projeter', proj: 'projeter', project: 'projeter' };
 function executerCommande3d(c) {
   const n = COMMANDES3D[c.toLowerCase()];
   if (!n) return aide(`Commande inconnue : ${c.toUpperCase()} (AL aligner · ME mesurer · EX extruder · DE déplacer · TO tourner · ZS zoom · H esquisses)`);
@@ -1618,6 +1682,8 @@ function executerCommande3d(c) {
   if (n === 'tout') return boite && vue.vues.forEach((v) => vue.cadrerVue(v, boite));
   if (n === 'esq') return basculerEsquisses();
   if (n === 'projeter') return projeterAuSol();
+  if (n === 'grouper') return grouper3D();
+  if (n === 'degrouper') return degrouper3D();
   $('#aide').textContent = AIDE;
   lancerOutil3d(n);
 }
@@ -1662,9 +1728,10 @@ vue.onEsquisse = (id, e) => {
   else if (e?.shiftKey) cad.sel = cad.sel.includes(id) ? cad.sel.filter((x) => x !== id) : [...cad.sel, id];
   else cad.sel = [id];
   esqSel = cad.sel.includes(id) ? id : cad.sel[0] || null;
-  majEsquisse3D(cad.sel);
   // sélection mixte : Maj / Ctrl gardent les meubles déjà choisis (on déplace tout ensemble)
   if (!(e?.shiftKey || e?.ctrlKey)) sel = { moduleId: null, pieceId: null, ouverts: sel.ouverts, calques: sel.calques };
+  if (!e?.ctrlKey) { const g = etendreGroupes(); if (g) { cad.sel = g.ents; if (g.mods.length) { majEsquisse3D(cad.sel); return choisirPlusieurs(g.mods); } } }
+  majEsquisse3D(cad.sel);
   vue.selectionner(sel);
   afficherInspecteur();
   if (typeof majVcb === 'function') majVcb();
@@ -2105,7 +2172,12 @@ document.addEventListener('keydown', (e) => {
   // ligne de commande 3D : des lettres puis Entrée (ou Espace)
   if (onglet === '3d' && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (outil3d?.touche && !commande3d && (/^[a-zA-Z]$/.test(e.key) || e.key === 'F8') && outil3d.touche(e.key)) { e.preventDefault(); return; }
-    if (e.key.toLowerCase() === 'g' && !commande3d) { e.preventDefault(); return $('#btn-deplacer').click(); }
+    // G seul = Déplacer tout de suite ; G suivi d'une lettre (GR…) = commande tapée
+    if (e.key.toLowerCase() === 'g' && !commande3d) {
+      e.preventDefault(); commande3d = 'g';
+      clearTimeout(minuterieG); minuterieG = setTimeout(() => { if (commande3d === 'g') { commande3d = ''; $('#btn-deplacer').click(); } }, 450);
+      return;
+    }
     if (/^[a-zA-Z]$/.test(e.key) && !(e.key.toLowerCase() === 'z' || (e.key.toLowerCase() === 's' && !commande3d) || (e.key.toLowerCase() === 'e' && !commande3d && Date.now() - toucheZ < 1200))) {
       commande3d += e.key.toLowerCase();
       $('#aide').textContent = `Commande : ${commande3d.toUpperCase()} · Entrée pour lancer, Échap pour effacer`;

@@ -26,6 +26,7 @@ export const COMMANDES = {
   decaler: ['Décaler', 'O'], conge: ['Congé', 'F'], chanfrein: ['Chanfrein', 'CH'], joindre: ['Joindre', 'J'], eclater: ['Éclater', 'X'], epaissir: ['Épaissir (panneau cintré)', 'EP'],
   echelle1d: ['Échelle sur un axe', 'E1'], pousser: ['Déplacer d’une distance', 'DD'],
   selection: ['Pointeur (sélection)', 'SEL'], texte: ['Texte', 'TX'],
+  recuperer: ['Récupérer la courbe (bord extérieur)', 'RC'],   grouper: ['Grouper', 'GR'], degrouper: ['Dégrouper', 'UGR'],
   aligner: ['Aligner', 'AL'], extruder: ['Extruder en 3D', 'EX'], surface: ['Surface entre des traits', 'SU'], zoomsel: ['Zoom sur la sélection', 'ZS'],
   courbebool: ['Booléen de courbes', 'CB'], points: ['Points de contrôle', 'PO'], toutsel: ['Tout sélectionner', 'TS'], zoom: ['Zoom étendu', 'ZE'],
   union: ['Union', 'U'], difference: ['Différence', 'D'], intersection: ['Intersection', 'I'], supprimer: ['Supprimer', 'DEL'], annuler: ['Annuler', 'Z'],
@@ -44,7 +45,7 @@ export const NOMS = {
 export const BARRE = [
   ['', ['selection']],
   ['Créer', ['ligne', 'rectangle', 'cercle', 'arc', 'arccentre', 'courbe', 'courbecp', 'texte']],
-  ['Modifier', ['deplacer', 'copier', 'rotation', 'miroir', 'echelle', 'echelle1d', 'aligner', 'points']],
+  ['Modifier', ['deplacer', 'copier', 'rotation', 'miroir', 'echelle', 'echelle1d', 'aligner', 'points', 'grouper', 'degrouper', 'recuperer']],
   ['Répéter', ['reseau', 'reseaupolaire']],
   ['Courbes', ['decaler', 'conge', 'chanfrein', 'joindre', 'eclater', 'epaissir']],
   ['3D', ['extruder', 'surface']],
@@ -77,6 +78,9 @@ export const ICONES = {
   echelle1d: I('<rect x="3" y="7" width="8" height="6"/><rect x="3" y="7" width="14" height="6" stroke-dasharray="2 1.5"/><path d="M12 10 H17 M15 8 L17 10 L15 12"/>'),
   selection: I('<path d="M5 3 L15 11 L10.5 12 L13 17 L11 18 L8.5 13 L5 16 Z" fill="currentColor" fill-opacity=".15"/>'),
   aligner: I('<path d="M10 2 V18" stroke-dasharray="2 1.5"/><rect x="4" y="4" width="12" height="4"/><rect x="6.5" y="12" width="7" height="4"/>'),
+  recuperer: I('<path d="M3 5 L12 3 L17 9 L14 17 L4 15 Z" stroke-dasharray="2.5 2"/><path d="M6 8 L12 6.5 L14.5 10 L12.5 14 L6.5 12.5 Z"/>'),
+  grouper: I('<rect x="2.5" y="2.5" width="15" height="15" rx="1.5" stroke-dasharray="2.5 2"/><rect x="5" y="5" width="5" height="5"/><circle cx="12.5" cy="12.5" r="2.8"/>'),
+  degrouper: I('<rect x="3" y="3" width="6" height="6"/><circle cx="13.5" cy="13.5" r="3"/><path d="M12 4 L17 4 M3 16 L8 16" stroke-dasharray="2 1.5"/>'),
   surface: I('<rect x="2.5" y="3.5" width="15" height="13" rx="2"/><rect x="5.5" y="6.5" width="9" height="7" rx="1"/><path d="M2.5 6 L5.5 9 M2.5 10 L5.5 13 M4 15 L6 13.5 M14.5 6.5 L17.5 3.5 M14.5 10 L17.5 7 M14.5 13.5 L17 11" stroke-width="1"/>'),
   extruder: I('<path d="M3 15 L9 18 L17 14 L11 11 Z"/><path d="M3 15 V8 L11 4 L17 7 V14 M3 8 L9 11 L17 7 M9 11 V18" stroke-width="1.2"/><path d="M14 2 V6 M12.5 3.5 L14 2 L15.5 3.5" stroke-width="1.2"/>'),
   courbebool: I('<circle cx="7.5" cy="8" r="5"/><circle cx="12.5" cy="8" r="5"/><path d="M10 3.7 A5 5 0 0 1 10 12.3 A5 5 0 0 1 10 3.7" fill="currentColor"/><path d="M14 13 L18 16 L16 16.4 L15 18 Z" fill="currentColor"/>'),
@@ -1021,6 +1025,39 @@ export class EditeurCAD {
     return ents;
   }
   async cmd_surface() { await this.choisirSurfaces(); }
+  // Groupes : choisir un membre prend tout le groupe (même identifiant que dans la 3D)
+  avecGroupe(ids) {
+    const gs = new Set(ids.map((id) => this.entite(id)?.groupe).filter(Boolean));
+    return gs.size ? [...new Set([...ids, ...this.etat.entites.filter((e) => gs.has(e.groupe)).map((e) => e.id)])] : ids;
+  }
+  // RC : récupérer le bord extérieur d'une forme (jointe, région, contour…) en une courbe fermée simple, prête à extruder
+  async cmd_recuperer() {
+    const pre = this.selectionnees().filter((e) => G.contoursFermes(e).length);
+    const ents = pre.length ? pre : [(await this.demanderEntite('Clique la forme dont tu veux la courbe extérieure', (e) => G.contoursFermes(e).length > 0)).e];
+    const ids = ents.map((e) => {
+      const c = G.bordExterieur(G.contoursFermes(e));
+      return this.ajouter({ type: 'poly', ferme: true, pts: c.map((q) => [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100]), calque: e.calque, ...(e.plan ? { plan: { ...e.plan } } : {}) }).id;
+    });
+    this.sel = ids;
+    this.libelle = 'Récupérer la courbe'; this.valider();
+    this.message(`Courbe extérieure récupérée (${ids.join(', ')}) : fermée, prête à extruder (EX).`);
+  }
+  async cmd_grouper() {
+    const ents = await this.demanderSelection('Objets à grouper', { multi: true, min: 2 });
+    if (ents.length < 2) { this.message('Grouper : il faut au moins 2 objets.'); return; }
+    const n = Math.max(0, ...this.etat.entites.map((e) => +String(e.groupe || '').slice(1) || 0), ...(this.groupesExternes?.() || [])) + 1;
+    for (const e of ents) e.groupe = 'G' + n;
+    this.libelle = 'Grouper'; this.valider();
+    this.message(`Groupe G${n} (${ents.length} objets) : un clic sur l’un les prend tous. UGR + Entrée pour dégrouper.`);
+  }
+  async cmd_degrouper() {
+    const ents = await this.demanderSelection('Groupe à dégrouper');
+    const gs = new Set(ents.map((e) => e.groupe).filter(Boolean));
+    if (!gs.size) { this.message('Ces objets ne sont pas groupés.'); return; }
+    for (const e of this.etat.entites) if (gs.has(e.groupe)) delete e.groupe;
+    this.libelle = 'Dégrouper'; this.valider();
+    this.message(`Dégroupé (${[...gs].join(', ')}).`);
+  }
   async cmd_extruder() {
     const pre = this.selectionnees().filter((e) => G.contoursFermes(e).length);
     const ents = pre.length ? pre : await this.choisirSurfaces();
@@ -1179,7 +1216,7 @@ export class EditeurCAD {
       // sur un contour, ou dans une forme déjà sélectionnée : clic-glisser déplace. Ailleurs, même dans une forme pleine : fenêtre de sélection
       const surContour = e && G.segments(e).some((s) => distSeg(brut, s) < 8 * this.mmParPx);
       if (e && !a && !ev.shiftKey && !ev.ctrlKey && (surContour || this.sel.includes(e.id))) {
-        if (!this.sel.includes(e.id)) this.sel = [e.id];
+        if (!this.sel.includes(e.id)) this.sel = this.avecGroupe([e.id]);
         this.dessiner(); this.onSelection?.(this.selectionnees());
         this.glisse = { deplacer: true, depart: acc.pt, ents: this.selectionnees(), x0: ev.clientX, y0: ev.clientY, seul: e.id };
       } else this.glisse = { boite: brut, fin: brut, x0: ev.clientX, y0: ev.clientY, ent: e };
@@ -1242,8 +1279,8 @@ export class EditeurCAD {
         if (lie && !this.attente) this.message(`${lie.id} est contrainte : elle reste sur sa référence. Retire la contrainte (à gauche) pour la bouger librement sur cet axe.`);
       } else if (gl.deplacer) {
         const ts = this.touches(this.pointEcran(ev));
-        if (ts.length > 1) { this.lequel(ts, this.pointEcran(ev)).then((e) => { if (e) { this.sel = [e.id]; this.valider(); this.onSelection?.(this.selectionnees()); } this.dessiner(); }); return; }
-        this.sel = [gl.seul]; this.valider();
+        if (ts.length > 1) { this.lequel(ts, this.pointEcran(ev)).then((e) => { if (e) { this.sel = this.avecGroupe([e.id]); this.valider(); this.onSelection?.(this.selectionnees()); } this.dessiner(); }); return; }
+        this.sel = this.avecGroupe([gl.seul]); this.valider();
       }
       if (gl.boite) {
         const [a, b] = [gl.boite, gl.fin];
@@ -1251,6 +1288,7 @@ export class EditeurCAD {
         const multi = att?.type === 'selection' && att.options.multi;
         // Maj ajoute, Ctrl enlève (comme Rhino)
         const combiner = (ids) => {
+          if (!ev.ctrlKey) ids = this.avecGroupe(ids);
           if (ev.ctrlKey) this.sel = this.sel.filter((x) => !ids.includes(x));
           else if (ev.shiftKey || multi) this.sel = [...new Set([...this.sel, ...ids])];
           else this.sel = ids;
@@ -1335,7 +1373,8 @@ export class EditeurCAD {
       const bs = src.map(G.boite), dx = Math.max(...bs.map((b) => b.x1)) - Math.min(...bs.map((b) => b.x0)) + 50;
       if (k === 'v') this.pressePapier = src.map((e) => G.transformer(e, ([x, y]) => [x + dx, y], { conserveRect: true }));
       this.memoriser();
-      this.sel = src.map((e) => this.ajouter({ ...G.transformer(e, ([x, y]) => [x + dx, y], { conserveRect: true }), calque: e.calque, ...(e.plan ? { plan: { ...e.plan } } : {}) }).id);
+      const gMap = new Map(); let gN = Math.max(0, ...this.etat.entites.map((e) => +String(e.groupe || '').slice(1) || 0), ...(this.groupesExternes?.() || [])) + 1;
+      this.sel = src.map((e) => { const n = this.ajouter({ ...G.transformer(e, ([x, y]) => [x + dx, y], { conserveRect: true }), calque: e.calque, ...(e.plan ? { plan: { ...e.plan } } : {}) }); if (e.groupe) n.groupe = gMap.get(e.groupe) || gMap.set(e.groupe, 'G' + gN++).get(e.groupe); else delete n.groupe; return n.id; });
       this.libelle = k === 'd' ? 'Dupliquer' : 'Coller';
       this.valider();
       ev.preventDefault(); return;
