@@ -1007,18 +1007,24 @@ export class EditeurCAD {
     this.memoriser();
     const r2 = (c) => c.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
     let ents = pris.map(({ g, z, entite }) => entite ? this.entite(entite) : this.ajouter({ type: 'region', contours: z.contours.map(r2), meta: { profil: true }, calque: G.calqueVoisin(g.ents, z.contours[0][0]), ...(g.plan && (g.plan.type === 'face' || g.plan.decal) ? { plan: { ...g.plan } } : {}) }));
-    // plusieurs surfaces du même plan : fusionnées en une seule (union), pour une seule extrusion
+    // plusieurs surfaces du même plan : celles qui se touchent sont fusionnées (une pièce), les autres restent séparées (une pièce chacune)
     const memePlan = ents.every((e) => G.clePlan(e.plan) === G.clePlan(ents[0].plan));
     if (ents.length > 1 && memePlan) {
       const C = await chargerClipper().catch(() => null);
       if (C) {
         const K = 1000, vers = (l) => l.map((c) => c.map(([x, y]) => ({ X: Math.round(x * K), Y: Math.round(y * K) })));
-        let res = vers(G.contoursPourExtrusion([ents[0]]));
-        for (const e of ents.slice(1)) { const c = new C.Clipper(), sol = new C.Paths(); c.AddPaths(res, C.PolyType.ptSubject, true); c.AddPaths(vers(G.contoursPourExtrusion([e])), C.PolyType.ptClip, true); c.Execute(C.ClipType.ctUnion, sol, C.PolyFillType.pftEvenOdd, C.PolyFillType.pftEvenOdd); res = sol; }
-        const contours = C.Clipper.CleanPolygons(res, 0.01 * K).filter((q) => q.length > 2).map((q) => q.map((w) => [Math.round(w.X / K * 100) / 100, Math.round(w.Y / K * 100) / 100]));
-        const temp = new Set(ents.filter((e) => e.meta?.profil).map((e) => e.id));
+        const unir = (l) => { let res = vers(G.contoursPourExtrusion([l[0]])); for (const e of l.slice(1)) { const c = new C.Clipper(), sol = new C.Paths(); c.AddPaths(res, C.PolyType.ptSubject, true); c.AddPaths(vers(G.contoursPourExtrusion([e])), C.PolyType.ptClip, true); c.Execute(C.ClipType.ctUnion, sol, C.PolyFillType.pftEvenOdd, C.PolyFillType.pftEvenOdd); res = sol; } return C.Clipper.CleanPolygons(res, 0.01 * K).filter((q) => q.length > 2).map((q) => q.map((w) => [Math.round(w.X / K * 100) / 100, Math.round(w.Y / K * 100) / 100])); };
+        const c = new C.Clipper(), arbre = new C.PolyTree();
+        for (const e of ents) c.AddPaths(vers(G.contoursPourExtrusion([e])), C.PolyType.ptSubject, true);
+        c.Execute(C.ClipType.ctUnion, arbre, C.PolyFillType.pftNonZero, C.PolyFillType.pftNonZero);
+        const iles = [], parcourir = (n) => { for (const ext of n.Childs()) { iles.push(ext.Contour()); for (const t of ext.Childs()) parcourir(t); } };
+        parcourir(arbre);
+        const groupes = iles.map((ile) => ents.filter((e) => { const p = G.contoursPourExtrusion([e])[0]?.[0]; return p && C.Clipper.PointInPolygon({ X: Math.round(p[0] * K), Y: Math.round(p[1] * K) }, ile) !== 0; })).filter((g) => g.length);
+        const garder = new Set(groupes.filter((g) => g.length === 1).map((g) => g[0].id));
+        const nouvelles = groupes.map((g) => (g.length === 1 ? g[0] : { type: 'region', contours: unir(g), meta: { profil: true }, calque: g[0].calque, ...(g[0].plan ? { plan: { ...g[0].plan } } : {}) }));
+        const temp = new Set(ents.filter((e) => e.meta?.profil && !garder.has(e.id)).map((e) => e.id));
         this.etat.entites = this.etat.entites.filter((e) => !temp.has(e.id));
-        ents = [this.ajouter({ type: 'region', contours, meta: { profil: true }, calque: ents[0].calque, ...(ents[0].plan ? { plan: { ...ents[0].plan } } : {}) })];
+        ents = nouvelles.map((n) => (n.id ? n : this.ajouter(n)));
       }
     }
     this.sel = ents.map((e) => e.id);

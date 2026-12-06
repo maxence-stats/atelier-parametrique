@@ -415,6 +415,27 @@ function activerZones(suite) {
   vue.outilZone = { groupes: groupesZones(), clic: (z, e) => suite(entiteDeZone(z), e) };
 }
 // Plusieurs surfaces (ou esquisses fermées) du même plan → une seule surface (union), cachée comme un profil
+// Plusieurs surfaces choisies : celles qui se touchent ou se chevauchent forment une seule pièce, les autres restent séparées.
+// Renvoie la liste des esquisses à extruder (l'esquisse d'origine quand elle est seule, sinon une région fusionnée).
+async function grouperSurfaces(ents) {
+  if (ents.length < 2) return ents;
+  await chargerClipper().catch(() => {});
+  const C = window.ClipperLib; if (!C) return ents;
+  const K = 1000, vers = (l) => l.map((c) => c.map(([x, y]) => ({ X: Math.round(x * K), Y: Math.round(y * K) })));
+  const c = new C.Clipper(), arbre = new C.PolyTree();
+  for (const e of ents) c.AddPaths(vers(contoursPourExtrusionCAD([e])), C.PolyType.ptSubject, true);
+  c.Execute(C.ClipType.ctUnion, arbre, C.PolyFillType.pftNonZero, C.PolyFillType.pftNonZero);
+  const iles = [], parcourir = (n) => { for (const ext of n.Childs()) { iles.push(ext.Contour()); for (const t of ext.Childs()) parcourir(t); } };
+  parcourir(arbre);
+  if (iles.length < 2) return [await unirEnSurface(ents)].filter(Boolean);
+  const res = [];
+  for (const ile of iles) {
+    const membres = ents.filter((e) => { const p = contoursPourExtrusionCAD([e])[0]?.[0]; return p && C.Clipper.PointInPolygon({ X: Math.round(p[0] * K), Y: Math.round(p[1] * K) }, ile) !== 0; });
+    if (membres.length === 1) res.push(membres[0]);
+    else if (membres.length > 1) { const r = await unirEnSurface(membres); if (r) res.push(r); }
+  }
+  return res;
+}
 async function unirEnSurface(ents) {
   if (ents.length === 1) return ents[0];
   await chargerClipper().catch(() => {});
@@ -492,7 +513,7 @@ const OUTILS3D = {
       if (!this.pris?.length) return;
       const ents = this.pris.map((id) => projet.esquisse.entites.find((x) => x.id === id)).filter(Boolean);
       this.pris = [];
-      unirEnSurface(ents).then((r) => { if (!r) return; outil3d = OUTILS3D.extruder; OUTILS3D.extruder.esquisse(r.id); });
+      grouperSurfaces(ents).then((l) => { if (!l.length) return; outil3d = OUTILS3D.extruder; OUTILS3D.extruder.esquisse(l[0].id, l.slice(1), ents); });
     },
   },
   // SolidPtOn (SP) : points de contrôle des meubles (8 coins) et des esquisses ; fenêtre ou clic pour les choisir,
@@ -715,18 +736,19 @@ const OUTILS3D = {
     debut() {
       const E = projet.esquisse.entites, pre = (cad?.sel || []).map((id) => E.find((x) => x.id === id)).filter((e) => e && !e.meta?.profil && e.type !== 'texte');
       const fermees = pre.filter((e) => contoursFermesCAD(e).length);
-      if (fermees.length > 1) return void unirEnSurface(fermees).then((r) => r && this.esquisse(r.id));
+      if (fermees.length > 1) return void grouperSurfaces(fermees).then((l) => l.length && this.esquisse(l[0].id, l.slice(1), fermees));
       if (pre.length) return this.esquisse((fermees[0] || pre[0]).id);
       panneauOutil3d('Extruder la forme', '1. <b>Clique la forme</b> à extruder : son trait, ou dedans. Elle est prise entière. Si plusieurs traits se touchent, choisis dans la liste. <br>Pour les surfaces entre les formes : bouton <b>Extruder entre</b>.');
     },
-    esquisse(id) {
+    esquisse(id, autres = [], toutes = null) {
       vue.outilZone = null; vue.apercuZone(null);
       let e = projet.esquisse.entites.find((x) => x.id === id);
       // courbe ouverte (ex. 2 droites + 2 arcs) : on joint toute seule la chaîne qui se referme, comme Rhino
       if (!contoursFermesCAD(e).length) { const j = joindreAuto(e); if (j) { e = j; id = j.id; aide('Courbes jointes en un contour fermé (' + j.id + ').'); } }
-      majEsquisse3D([id]); if (cad) cad.sel = [id];
-      const p = panneauOutil3d('Extruder', `2. Règle puis <b>Extruder</b> (esquisse ${id})`);
-      const c = carteExtrusion(e);
+      const ids = [id, ...autres.map((x) => x.id)];
+      majEsquisse3D(ids); if (cad) cad.sel = ids;
+      const p = panneauOutil3d('Extruder', autres.length ? `2. Règle puis <b>Extruder</b> : <b>${ids.length} pièces</b>, une par surface (${ids.join(', ')})` : `2. Règle puis <b>Extruder</b> (esquisse ${id})`);
+      const c = carteExtrusion(e, { autres, toutes });
       c.querySelector('.carte-titre')?.remove();
       p.appendChild(c);
       const go = c.querySelector('#xt-go');
@@ -1126,7 +1148,8 @@ document.addEventListener('keydown', (e) => {
 }, true);
 
 // Extruder une esquisse depuis la 3D : plan (sol ou face, à une hauteur ou profondeur), épaisseur, sens
-function carteExtrusion(e) {
+function carteExtrusion(e, multi = {}) {
+  const autres = multi.autres || [], toutes = multi.toutes || null;
   const pl = e.plan || { type: 'sol', decal: 0 }, ferme = contoursFermesCAD(e).length > 0, deja = meubleDe(e);
   const d = document.createElement('div');
   d.className = 'carte extrusion';
@@ -1140,7 +1163,8 @@ function carteExtrusion(e) {
     <div class="champ"><label>Épaisseur</label><div class="unite"><input type="text" inputmode="decimal" id="xt-ep" value="${String(reglagesCAD.derniereExtrusion ?? 19).replace('.', ',')}"><span>mm</span></div></div>
     <div class="champ"><label>Sens</label><div class="segment" id="xt-sens"><button data-v="1" class="${(pl.sens || 1) > 0 ? 'actif' : ''}">${{ face: '▲ Vers l’avant', cote: '▶ Vers la droite' }[pl.type] || '▲ Vers le haut'}</button><button data-v="-1" class="${(pl.sens || 1) < 0 ? 'actif' : ''}">${{ face: '▼ Vers l’arrière', cote: '◀ Vers la gauche' }[pl.type] || '▼ Vers le bas'}</button></div></div>
     <div class="champ"><label>Matériau</label><select id="xt-mat">${matsChoisissables().map(([k, v]) => `<option value="${k}">${v.nom}</option>`).join('')}</select></div>
-    <button class="btn btn-plein" id="xt-go">${deja ? 'Extruder encore' : 'Extruder'}</button>` : `<div class="note">Courbe ouverte. Si elle se referme avec d’autres courbes (droites + arcs…), « Joindre » les assemble en un contour à extruder.</div><div class="ligne-btn"><button class="btn-mini" id="xt-joindre">Joindre</button></div>`}`;
+    ${autres.length ? `<label class="champ-case"><input type="checkbox" id="xt-fusion"> Fusionner en une seule pièce</label>` : ''}
+    <button class="btn btn-plein" id="xt-go">${deja ? 'Extruder encore' : autres.length ? `Extruder les ${autres.length + 1}` : 'Extruder'}</button>` : `<div class="note">Courbe ouverte. Si elle se referme avec d’autres courbes (droites + arcs…), « Joindre » les assemble en un contour à extruder.</div><div class="ligne-btn"><button class="btn-mini" id="xt-joindre">Joindre</button></div>`}`;
   let sens = pl.sens || 1;
   const majPlan = () => { const t = d.querySelector('#xt-plan').value; e.plan = { ...(t === pl.type ? pl : {}), type: t, decal: parseFloat(d.querySelector('#xt-dec').value) || 0 }; if (t !== pl.type) delete e.plan.piece; sauver(); majEsquisse3D([e.id]); afficherInspecteur(); };
   d.querySelector('#xt-plan').onchange = majPlan;
@@ -1184,9 +1208,16 @@ function carteExtrusion(e) {
     const ep = nombreFr(d.querySelector('#xt-ep').value);
     if (!(ep > 0)) { d.querySelector('#xt-ep').focus(); return aide('Épaisseur : tape un nombre de mm plus grand que 0 (ex. 1,5 ou 19).'); }
     reglagesCAD.derniereExtrusion = ep; sauverReglagesCAD();
-    const m = creerMeubleSurCourbe(e, 'libre', { ep, orientation: { face: 'face', cote: 'cote' }[e.plan?.type] || 'plat', decal: e.plan?.decal || 0, sens, materiau: d.querySelector('#xt-mat').value });
-    esqSel = null;
-    choisir({ moduleId: m.id, pieceId: null });
+    const opts = (x) => ({ ep, orientation: { face: 'face', cote: 'cote' }[e.plan?.type] || 'plat', decal: e.plan?.decal || 0, sens, materiau: d.querySelector('#xt-mat').value });
+    const fusion = d.querySelector('#xt-fusion')?.checked;
+    const faire = (liste) => {
+      const ms = liste.map((x) => { if (x !== e && e.plan) x.plan = { ...e.plan }; return creerMeubleSurCourbe(x, 'libre', opts(x)); });
+      esqSel = null;
+      if (ms.length > 1) { choisirPlusieurs(ms.map((m) => m.id)); aide(`${ms.length} pièces extrudées (${ms.map((m) => m.id).join(', ')}), une par surface. Ctrl+Z pour revenir.`); }
+      else choisir({ moduleId: ms[0].id, pieceId: null });
+    };
+    if (fusion && toutes) return void unirEnSurface(toutes).then((r) => r && faire([r]));
+    faire([e, ...autres]);
   };
   return d;
 }
@@ -3182,21 +3213,43 @@ function panneauDessin() {
   $('#ex-or').onchange = majLab; majLab();
   $('#ex-surf').onclick = () => cad.lancer('surface');
   $('#ex-go').onclick = () => {
-    const cs = contoursPourExtrusionCAD(fermes);
-    const pts = cs.flat();
-    const x0 = Math.min(...pts.map((p) => p[0])), y0 = Math.min(...pts.map((p) => p[1]));
-    const L = Math.round(Math.max(...pts.map((p) => p[0])) - x0), H = Math.round(Math.max(...pts.map((p) => p[1])) - y0);
-    const contours = cs.map((c) => c.map(([x, y]) => [Math.round((x - x0) * 10) / 10, Math.round((y - y0) * 10) / 10]));
+    const fermes = cad.selectionnees().filter((x) => contoursFermesCAD(x).length);
+    if (!fermes.length) return;
+    // formes séparées : une pièce chacune ; formes qui se touchent ou se chevauchent : une seule pièce
+    const C = globalThis.ClipperLib, K = 1000;
+    let groupes = [fermes];
+    if (C && fermes.length > 1) {
+      const vers = (l) => l.map((c) => c.map(([x, y]) => ({ X: Math.round(x * K), Y: Math.round(y * K) })));
+      const c = new C.Clipper(), arbre = new C.PolyTree();
+      for (const e of fermes) c.AddPaths(vers(contoursPourExtrusionCAD([e])), C.PolyType.ptSubject, true);
+      c.Execute(C.ClipType.ctUnion, arbre, C.PolyFillType.pftNonZero, C.PolyFillType.pftNonZero);
+      const iles = [], parcourir = (n) => { for (const ext of n.Childs()) { iles.push(ext.Contour()); for (const t of ext.Childs()) parcourir(t); } };
+      parcourir(arbre);
+      groupes = iles.map((ile) => fermes.filter((e) => { const p = contoursPourExtrusionCAD([e])[0]?.[0]; return p && C.Clipper.PointInPolygon({ X: Math.round(p[0] * K), Y: Math.round(p[1] * K) }, ile) !== 0; })).filter((g) => g.length);
+      // une forme dans le trou d'une autre (ex. rond dans un cadre) : elle reste avec le cadre
+      if (!groupes.length) groupes = [fermes];
+    }
+    const tous = contoursPourExtrusionCAD(fermes).flat(), X0 = Math.min(...tous.map((p) => p[0])), Y0 = Math.min(...tous.map((p) => p[1]));
     const or = $('#ex-or').value, valeur = parseFloat($('#ex-ep').value) || 21;
-    const cintre = fermes.length === 1 && fermes[0].meta?.cintre ? { developpe: fermes[0].meta.developpe, ep: fermes[0].meta.ep } : null;
-    projet.compteur++;
-    const m = { id: 'M' + projet.compteur, typo: 'libre', surcharges: {}, position: [0, 0, 0],
-      params: { ...TYPOLOGIES.libre.defauts, nom: $('#ex-nom').value || 'Panneau dessiné', ep: valeur, materiau: $('#ex-mat').value, orientation: or === 'vertical' ? 'plat' : or, vertical: or === 'vertical', cintre, contours, L, H } };
     const droite = projet.modules.length ? Math.max(...projet.modules.map((x) => x.position[0] + (x.params.largeur || 0) / 2)) : 0;
-    m.position = [droite + 100 + L / 2, 0, or === 'face' || or === 'cote' ? 300 : H / 2 + 50];
-    projet.modules.push(m);
+    const crees = [];
+    for (const g of groupes) {
+      const cs = contoursPourExtrusionCAD(g);
+      const pts = cs.flat();
+      const x0 = Math.min(...pts.map((p) => p[0])), y0 = Math.min(...pts.map((p) => p[1]));
+      const L = Math.round(Math.max(...pts.map((p) => p[0])) - x0), H = Math.round(Math.max(...pts.map((p) => p[1])) - y0);
+      const contours = cs.map((c) => c.map(([x, y]) => [Math.round((x - x0) * 10) / 10, Math.round((y - y0) * 10) / 10]));
+      const cintre = g.length === 1 && g[0].meta?.cintre ? { developpe: g[0].meta.developpe, ep: g[0].meta.ep } : null;
+      projet.compteur++;
+      const m = { id: 'M' + projet.compteur, typo: 'libre', surcharges: {}, position: [0, 0, 0],
+        params: { ...TYPOLOGIES.libre.defauts, nom: $('#ex-nom').value || 'Panneau dessiné', ep: valeur, materiau: $('#ex-mat').value, orientation: or === 'vertical' ? 'plat' : or, vertical: or === 'vertical', cintre, contours, L, H } };
+      // les pièces gardent leur place les unes par rapport aux autres
+      const dx = x0 - X0, dy = y0 - Y0;
+      m.position = [droite + 100 + dx + L / 2, or === 'face' || or === 'cote' ? dy : 0, or === 'face' || or === 'cote' ? 300 : -(dy + H / 2) + 50 + (Math.max(...tous.map((p) => p[1])) - Y0)];
+      projet.modules.push(m); crees.push(m);
+    }
     recalculer(false);
-    $('#cad-invite').textContent = `${m.id} « ${m.params.nom} » créé : ouvre l’onglet Modèle 3D pour le voir et le placer.`;
+    $('#cad-invite').textContent = crees.length > 1 ? `${crees.length} pièces créées (${crees.map((m) => m.id).join(', ')}), une par surface : ouvre l’onglet Modèle 3D pour les voir.` : `${crees[0].id} « ${crees[0].params.nom} » créé : ouvre l’onglet Modèle 3D pour le voir et le placer.`;
   };
 }
 
