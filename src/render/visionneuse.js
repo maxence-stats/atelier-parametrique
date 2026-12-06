@@ -221,7 +221,7 @@ export class Visionneuse {
     });
     this.scene.add(this.gizmo.getHelper());
 
-    this.visibles = { corps: true, facade: true, fond: true, plan: true, quincaillerie: true, cotes: false };
+    this.visibles = { corps: true, facade: true, fond: true, plan: true, quincaillerie: true, cotes: true };
     this.modulesCaches = new Set();
     this.matsCaches = new Set();
     this.masques = new Set();
@@ -259,34 +259,29 @@ export class Visionneuse {
     const sel = div.querySelector('select');
     sel.onchange = () => this.setTypeVue(vue, sel.value);
     div.querySelector('.vp-titre').addEventListener('dblclick', (e) => { if (e.target.tagName !== 'SELECT') this.basculerMax(vue); });
-    div.addEventListener('dblclick', (e) => { if (e.target.closest?.('.vp-titre') || this.outilPousser || this.outilSol || this.outilPoint) return;
+    div.addEventListener('dblclick', (e) => { if (e.target.closest?.('.vp-titre') || this.outilPousser || this.outilSol) return;
       // double-clic sur une esquisse ou un meuble : ses cotes s'ouvrent ; dans le vide : agrandit la vue
       const es = this.esquisse?.visible && this.esquisse.children.length ? this.esquisseSous(e, vue, 10, true) : {};
-      const hit = e.altKey && this.viser(e, vue);
-      // seulement sur le trait : double-clic à l'intérieur d'un grand contour = agrandir la vue
-      if (es.trait) return this.onDoubleEsquisse(es.trait, e);
-      // sur un meuble : Alt+double-clic ouvre ses cotes (sinon la vue passe en grand, comme dans Rhino)
-      if (hit && e.altKey) return this.onDoubleMeuble({ moduleId: hit.object.userData.moduleId, pieceId: hit.object.userData.pieceId }, e);
+      const hit = this.viser(e, vue);
+      if (es.trait || (!hit && es.dedans)) return this.onDoubleEsquisse(es.trait || es.dedans, e);
+      if (hit) return this.onDoubleMeuble({ moduleId: hit.object.userData.moduleId, pieceId: hit.object.userData.pieceId }, e);
       this.basculerMax(vue); });
     let down = null;
     div.addEventListener('pointerenter', () => this.activerVue(vue));
     div.addEventListener('pointerdown', (e) => {
       this.activerVue(vue);
       down = [e.clientX, e.clientY];
-      if ((this.outilSol || this.outilPoint) && e.button === 0) return;
-      if (e.button === 0 && this.debutGlisserEsquisse(e, vue)) return;
+      if (this.outilSol && e.button === 0) return;
       if (this.outilPousser && e.button === 0) this.debutPousser(e, vue);
       else if (e.button === 0 && (vue.type !== 'perspective' || this.navigation === 'rhino')) this.debutFenetre(e, vue);
     });
     div.addEventListener('pointerup', (e) => {
       if (this.poussee) return this.finPousser();
-      if (this.glisseEsq) return;
       if (!down || this.enDeplacement || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
       if (this.outilSol && e.button === 0) return this.outilSol.clic(this.pointSol(e, vue), e, vue);
-      if (this.outilPoint && e.button === 0) return this.outilPoint.clic(this.pointMesure(e, vue), e, vue);
       this.clic(e, vue);
     });
-    div.addEventListener('pointermove', (e) => { if (this.poussee) this.bougerPousser(e); else if (this.outilSol) this.outilSol.survol?.(this.pointSol(e, vue), e, vue); else if (this.outilPoint) this.outilPoint.survol?.(this.pointMesure(e, vue), e, vue); });
+    div.addEventListener('pointermove', (e) => { if (this.poussee) this.bougerPousser(e); else if (this.outilSol) this.outilSol.survol?.(this.pointSol(e, vue), e, vue); });
     this.setTypeVue(vue, type);
     return vue;
   }
@@ -306,7 +301,7 @@ export class Visionneuse {
         this.controlsPersp = new OrbitControls(this.camera, vue.div);
         this.controlsPersp.enableDamping = false; // pas d'inertie : la vue s'arrête quand la souris s'arrête (comme Rhino)
         this.controlsPersp.maxPolarAngle = Math.PI * 0.495;
-      } else { this.controlsPersp.disconnect(); this.controlsPersp.domElement = vue.div; this.controlsPersp.connect(); }
+      } else this.controlsPersp.connect(vue.div);
       vue.controls = this.controlsPersp;
       this.controls = this.controlsPersp;
     } else {
@@ -358,7 +353,7 @@ export class Visionneuse {
     this.vues.forEach((v) => v.div.classList.toggle('active', v === vue));
     this.gizmo.camera = vue.camera;
     this.gizmo.disconnect();
-    this.gizmo.domElement = vue.div; this.gizmo.connect(); // three r170 : connect() ne prend pas l'élément, il faut changer domElement
+    this.gizmo.connect(vue.div);
   }
 
   redimensionner() {
@@ -648,7 +643,7 @@ export class Visionneuse {
   // ---------- Courbes de l'onglet Dessin, vues au sol (vue de dessus du dessin = sol de la pièce), sélection partagée
   // o.couleur(e) : couleur du calque · o.visible(e) : calque affiché
   setEsquisse(entites = [], sel = [], o = this.optionsEsquisse || {}) {
-    this.optionsEsquisse = o; this.selEsquisse = sel;
+    this.optionsEsquisse = o;
     if (!this.esquisse) { this.esquisse = new THREE.Group(); this.esquisse.renderOrder = 5; }
     if (this.esquisse.parent !== this.meuble) this.meuble.add(this.esquisse);
     for (const x of [...this.esquisse.children]) { this.esquisse.remove(x); x.geometry.dispose(); if (x.isMesh) { x.material.map?.dispose(); x.material.dispose(); } }
@@ -671,7 +666,7 @@ export class Visionneuse {
       for (const { pts, ferme } of G2.echantillonner(e)) {
         const v = (ferme ? [...pts, pts[0]] : pts).map(en3d);
         const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(v), on ? MAT_ESQ_SEL : matEsq(coul));
-        l.userData = { esquisse: e.id, ferme, verrou: !!o.verrou?.(e), dy: pl.type === 'face' ? 0 : 1.5 };
+        l.userData = { esquisse: e.id, ferme, verrou: !!o.verrou?.(e) };
         this.esquisse.add(l);
       }
     }
@@ -746,60 +741,6 @@ export class Visionneuse {
     const plan = new THREE.Plane(new THREE.Vector3(0, 1, 0), -hauteur * MM), q = new THREE.Vector3();
     if (Math.abs(this.raycaster.ray.direction.y) < 1e-3 || !this.raycaster.ray.intersectPlane(plan, q)) return null;
     return this.meuble.worldToLocal(q).toArray();
-  }
-  // Point sur le plan de la vue (perpendiculaire à la caméra) passant par 'origine' (mm, repère meuble)
-  pointPlanVue(e, vue, origine = [0, 0, 0]) {
-    const r = vue.div.getBoundingClientRect();
-    this.raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), vue.camera);
-    const n = new THREE.Vector3(); vue.camera.getWorldDirection(n);
-    const o = this.meuble.localToWorld(new THREE.Vector3(...origine)), q = new THREE.Vector3();
-    if (!this.raycaster.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, o), q)) return null;
-    return this.meuble.worldToLocal(q).toArray();
-  }
-  // Point de mesure (mm) : accroché à moins de 12 px aux coins des pièces et aux points des esquisses, sinon la pièce, le sol ou le plan de la vue
-  pointMesure(e, vue) {
-    let best = null, dmin = 12;
-    const tester = (pl) => { const [sx, sy] = this.versEcran(vue, pl), d = Math.hypot(sx - e.clientX, sy - e.clientY); if (d < dmin) { dmin = d; best = pl; } };
-    const v = new THREE.Vector3();
-    for (const m of Object.values(this.mesh || {})) {
-      if (!m.visible) continue;
-      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-      const { min, max } = m.geometry.boundingBox;
-      for (let i = 0; i < 8; i++) tester(this.meuble.worldToLocal(v.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).applyMatrix4(m.matrixWorld)).toArray());
-    }
-    for (const l of this.esquisse?.visible ? this.esquisse.children : []) {
-      if (l.isMesh || !l.geometry.attributes.position) continue;
-      const pos = l.geometry.attributes.position;
-      for (let i = 0; i < pos.count; i++) { const q = this.meuble.worldToLocal(v.fromBufferAttribute(pos, i).applyMatrix4(l.matrixWorld)).toArray(); q[1] -= l.userData.dy || 0; tester(q); }
-    }
-    if (best) return { p: best.map((x) => Math.round(x * 100) / 100), accroche: true };
-    const hit = this.viser(e, vue);
-    if (hit) return { p: this.meuble.worldToLocal(hit.point.clone()).toArray() };
-    const s = vue.type !== 'face' && vue.type !== 'droite' && vue.type !== 'gauche' && vue.type !== 'arriere' ? this.pointSol(e, vue) : null;
-    const q = s || this.pointPlanVue(e, vue);
-    return q && { p: q };
-  }
-  apercuMesure(a, b) {
-    if (this.traceMesure) { this.meuble.remove(this.traceMesure); this.traceMesure.geometry.dispose(); this.traceMesure = null; }
-    if (!a || !b) return;
-    this.traceMesure = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...a), new THREE.Vector3(...b)]), new THREE.LineBasicMaterial({ color: 0xd2691e, depthTest: false }));
-    this.traceMesure.renderOrder = 9;
-    this.meuble.add(this.traceMesure);
-  }
-  // Glisser une esquisse sélectionnée dans une vue orthogonale (face, côté : la monter / descendre ; dessus : la déplacer au sol)
-  debutGlisserEsquisse(e, vue) {
-    if (vue.type === 'perspective' || !this.selEsquisse?.length || this.outilActif?.() || e.shiftKey || e.ctrlKey || !this.onGlisserEsquisse) return false;
-    const es = this.esquisse?.visible ? this.esquisseSous(e, vue, 8, true) : {};
-    if (!es.trait || !this.selEsquisse.includes(es.trait)) return false;
-    const a = this.pointPlanVue(e, vue);
-    if (!a) return false;
-    const ids = [...this.selEsquisse];
-    let d = [0, 0, 0], bouge = false;
-    const mv = (ev) => { const b = this.pointPlanVue(ev, vue); if (!b) return; d = b.map((x, i) => x - a[i]); if (!bouge && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 4) return; bouge = true; this.onGlisserEsquisse(ids, d, false); };
-    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); this.glisseEsq = false; if (bouge) this.onGlisserEsquisse(ids, d, true); else this.clic(e, vue); };
-    this.glisseEsq = true;
-    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
-    return true;
   }
   // Aperçu d'un tracé au sol pendant un outil de la 3D (points [x, z] en mm)
   apercuSol(pts) {
