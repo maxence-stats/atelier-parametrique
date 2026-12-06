@@ -61,16 +61,30 @@ function preparerProjet() {
   etatMeubles();
 }
 // Calques des meubles et extrusions : même arborescence que les esquisses (couleur, caché, verrouillé, calque actif)
+// Un seul jeu de calques pour tout (comme Rhino) : esquisses ET meubles / extrusions, dans projet.esquisse.calques
 function etatMeubles() {
-  const K = (projet.calquesMeubles ||= []);
-  if (!K.length) K.push({ id: 'K0', nom: 'Calque 0', couleur: COULEURS_CALQUES[0], visible: true, verrou: false, parent: null });
-  if (!K.some((k) => k.id === projet.calqueMeublesActif)) projet.calqueMeublesActif = K[0].id;
+  const E = (projet.esquisse ||= { entites: [], compteur: 0 });
+  E.entites ||= [];
+  Calques.preparer(E);
+  // anciens calques des meubles (K…) : fusionnés dans la liste commune
+  if (projet.calquesMeubles?.length) {
+    const map = {}, num = () => Math.max(0, ...E.calques.map((k) => +String(k.id).slice(1) || 0)) + 1;
+    for (const k of projet.calquesMeubles) {
+      if (k.id === 'K0') { map.K0 = E.calques[0].id; continue; }
+      const id = 'C' + num(); map[k.id] = id;
+      E.calques.push({ ...k, id, parent: null });
+    }
+    for (const k of projet.calquesMeubles) if (k.parent && map[k.id]) { const c = E.calques.find((x) => x.id === map[k.id]); if (c && k.id !== 'K0') c.parent = map[k.parent] || null; }
+    for (const m of projet.modules || []) if (map[m.calque]) m.calque = map[m.calque];
+    delete projet.calquesMeubles; delete projet.calqueMeublesActif;
+  }
+  const K = E.calques;
   for (const m of projet.modules || []) if (!m.calque || !K.some((k) => k.id === m.calque)) {
-    m.calque = projet.calqueMeublesActif;
+    m.calque = E.calqueActif;
     // un nouveau meuble ne doit pas disparaître parce que le calque actif est caché ou verrouillé
     for (let k = K.find((x) => x.id === m.calque), n = 0; k && n < 20; k = K.find((x) => x.id === k.parent), n++) { k.visible = true; k.verrou = false; }
   }
-  return { calques: K, calqueActif: projet.calqueMeublesActif, entites: projet.modules };
+  return { calques: K, calqueActif: E.calqueActif, entites: projet.modules };
 }
 function majCalquesMeubles() {
   const E = etatMeubles();
@@ -81,6 +95,7 @@ function majCalquesMeubles() {
     if (Calques.verrouille(E, x)) vue.modulesVerrou.add(x.id);
   }
   vue.couleurModule = projet.rendu3d === 'calque' ? (x) => Calques.couleur(E, x) : null;
+  vue.couleurArete = projet.rendu3d === 'contours' ? (x) => Calques.couleur(E, x) : null;
 }
 preparerProjet();
 // Joint les courbes ouvertes qui touchent e (même plan) si elles forment un contour fermé ; renvoie le chemin créé
@@ -111,27 +126,48 @@ function joindreAuto(e) {
   cad.libelle = 'Joindre'; cad.valider();
   return n;
 }
-// Extrusion « Couper » (différence) : les formes fermées enlèvent la matière, à travers, dans les panneaux extrudés qu'elles touchent
-function couperAvec(ents) {
-  const formes = ents.filter((x) => contoursFermesCAD(x).length);
-  if (!formes.length) return aide('Couper : il faut des formes fermées (ronds, rectangles…).');
+// Extrusion « Couper » (différence) : les formes fermées enlèvent la matière dans les pièces choisies, à travers ou sur une profondeur
+function ciblesCoupe(formes) {
   const ids = new Set(formes.map((x) => x.id)), E = projet.esquisse.entites;
   const chevauche = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
-  const touches = new Set();
-  for (const m of projet.modules) {
-    if (m.typo !== 'libre' || !m.source || ids.has(m.source)) continue;
-    const s = E.find((x) => x.id === m.source); if (!s) continue;
-    const bs = boiteCAD(s), planS = s.plan?.type || 'sol';
-    const ajout = formes.filter((f) => (f.plan?.type || 'sol') === planS && chevauche(bs, boiteCAD(f))).map((f) => f.id);
-    if (!ajout.length) continue;
-    m.params.trous = [...new Set([...(m.params.trous || []), ...ajout])];
-    touches.add(m.id);
+  return projet.modules.filter((m) => {
+    if (m.typo !== 'libre' || !m.source || ids.has(m.source)) return false;
+    const s = E.find((x) => x.id === m.source); if (!s) return false;
+    return formes.some((f) => (f.plan?.type || 'sol') === (s.plan?.type || 'sol') && chevauche(boiteCAD(s), boiteCAD(f)));
+  });
+}
+// réglages de la coupe (profondeur, pièces) dans une carte ; renvoie la fonction qui lit les choix
+function champsCoupe(d, formes) {
+  const cs = ciblesCoupe(formes), dec = formes[0]?.plan?.decal || 0;
+  // par défaut : la pièce la plus proche du plan de l'esquisse
+  const dist = (m) => Math.abs((m.params.orientation === 'face' ? m.position[2] : m.position[1] + m.params.ep / 2) - dec);
+  const proche = cs.slice().sort((a, b) => dist(a) - dist(b))[0];
+  const z = document.createElement('div');
+  z.className = 'champs-coupe';
+  z.innerHTML = `<div class="champ"><label>Profondeur</label><div class="unite"><input type="text" inputmode="decimal" id="cp-prof" placeholder="à travers"><span>mm</span></div></div>
+    <div class="champ"><label>Pièces à couper</label><div>${cs.map((m) => `<label class="champ-case" style="margin:2px 0"><input type="checkbox" data-cible="${m.id}" ${m === proche ? 'checked' : ''}> ${m.id} · ${ech(m.params.nom || nomTypo(m))} (${String(m.params.ep).replace('.', ',')} mm)</label>`).join('') || '<div class="note">Aucune pièce extrudée sous cette forme.</div>'}</div></div>`;
+  z.querySelector('#cp-prof').onkeydown = (ev) => ev.stopPropagation();
+  d.appendChild(z);
+  return () => ({ prof: nombreFr(z.querySelector('#cp-prof').value), cibles: [...z.querySelectorAll('[data-cible]:checked')].map((x) => x.dataset.cible) });
+}
+function couperAvec(ents, o = {}) {
+  const formes = ents.filter((x) => contoursFermesCAD(x).length);
+  if (!formes.length) return aide('Couper : il faut des formes fermées (ronds, rectangles…).');
+  const cibles = (o.cibles ? projet.modules.filter((m) => o.cibles.includes(m.id)) : ciblesCoupe(formes));
+  if (!cibles.length) return aide('Couper : coche au moins une pièce à couper (ou extrude d’abord la plaque).');
+  const E = projet.esquisse.entites, prof = o.prof > 0 ? o.prof : 0;
+  for (const m of cibles) {
+    const s = E.find((x) => x.id === m.source), centre = m.params.orientation === 'face' ? m.position[2] : m.position[1] + m.params.ep / 2;
+    for (const f of formes) {
+      if (!prof || prof >= m.params.ep) { m.params.trous = [...new Set([...(m.params.trous || []), f.id])]; continue; }
+      const cote = (f.plan?.decal || 0) >= centre ? 'haut' : 'bas';
+      m.params.coupes = [...(m.params.coupes || []).filter((c) => c.id !== f.id), { id: f.id, prof, cote }];
+    }
   }
-  if (!touches.size) return aide('Couper : aucune pièce extrudée sous ces formes. Extrude d’abord la plaque, puis coupe avec les ronds.');
   if (outil3d) finirOutil3d();
   esqSel = null; if (cad) cad.sel = [];
   recalculer(true);
-  aide(`Coupé : ${formes.length} forme(s) enlevée(s) dans ${[...touches].join(', ')}, à travers. Les trous suivent les esquisses ; Ctrl+Z pour revenir.`);
+  aide(`Coupé : ${formes.length} forme(s) dans ${cibles.map((m) => m.id).join(', ')}, ${prof ? `profondeur ${String(prof).replace('.', ',')} mm` : 'à travers'}. Ctrl+Z pour revenir.`);
 }
 // nombre tapé à la française (virgule, espaces) ou à l'anglaise
 const nombreFr = (t) => parseFloat(String(t ?? '').replace(/\s/g, '').replace(',', '.'));
@@ -284,6 +320,7 @@ function recalculer(inspecteur = true) {
   boite = boiteTotale();
   majCalquesMeubles();
   vue.construire(plat, boite);
+  vue.setMesures(projet.mesures || []);
   majEsquisse3D();
   if (vue.ambiance !== 'studio') vue.setAmbiance(vue.ambiance, boite);
   vue.selectionner(sel);
@@ -368,6 +405,28 @@ const OUTILS3D = {
       finirOutil3d(`${m.id} percé par l’esquisse ${this.trou}. Le trou suit l’esquisse ; on le retire dans les réglages du panneau.`);
     },
   },
+  // Aligner (AL) : objets à aligner, puis le mode, puis la référence
+  aligner: {
+    nom: 'Aligner', icone: () => ICONES.aligner, aide: 'Aligner des meubles sur une référence', esquisses: false,
+    debut() {
+      if (idsSel().length) return this.modes();
+      panneauOutil3d('Aligner', '1. <b>Clique les meubles à aligner</b> (Maj+clic ou fenêtre pour plusieurs), puis <b>Entrée</b>.');
+    },
+    objet(s, e) {
+      if (this.etape === 'modes' || !s.moduleId) return;
+      const id = s.moduleId.split('.')[0], l = new Set(idsSel());
+      if (e?.shiftKey || e?.ctrlKey) { l.has(id) ? l.delete(id) : l.add(id); } else { l.clear(); l.add(id); }
+      sel = { ...sel, moduleId: [...l][0] || null, pieceId: null, multi: l.size > 1 ? [...l] : undefined }; vue.selectionner(sel);
+      panneauOutil3d('Aligner', `1. ${l.size} meuble(s) choisi(s). Clique d’autres meubles (Maj) ou <b>Entrée</b> pour continuer.`);
+    },
+    entree() { if (this.etape !== 'modes') { if (!idsSel().length) return aide('Aligner : clique d’abord au moins un meuble.'); this.modes(); } },
+    modes() {
+      this.etape = 'modes';
+      const opts = [...$('#sel-aligner').options].filter((o) => o.value);
+      const p = panneauOutil3d('Aligner', `2. <b>Comment aligner</b> ${idsSel().join(', ')} ?`, `<div class="ligne-btn" style="flex-wrap:wrap">${opts.map((o) => `<button class="btn-mini" data-al="${o.value}">${o.textContent}</button>`).join('')}</div>`);
+      p.querySelectorAll('[data-al]').forEach((b) => (b.onclick = () => { this.etape = null; finirOutil3d(); const s = $('#sel-aligner'); s.value = b.dataset.al; s.onchange({ target: s }); }));
+    },
+  },
   // Mesure : distance entre deux points (accrochés aux coins des pièces et aux points des esquisses), dans n'importe quelle vue
   mesure: {
     nom: 'Mesurer', icone: () => ICONES.echelle1d, aide: 'Distance entre deux points',
@@ -385,8 +444,13 @@ const OUTILS3D = {
       if (!q) return aide('Clique sur une pièce, une esquisse ou le sol.');
       if (!this.a) { this.a = q.p; panneauOutil3d('Mesurer', '2. <b>Clique le second point</b>.', '<div class="note" id="o3-mes"></div>'); return; }
       const res = this.texte(this.a, q.p);
-      vue.apercuMesure(this.a, q.p);
-      panneauOutil3d('Mesurer', 'Mesure faite. <b>Clique un nouveau premier point</b> pour une autre, Échap pour finir.', `<div class="note" id="o3-mes">${res}</div>`);
+      vue.apercuMesure(null);
+      // la cote reste posée (enregistrée avec le projet, Ctrl+Z la retire)
+      (projet.mesures ||= []).push({ a: this.a.map((v) => Math.round(v * 100) / 100), b: q.p.map((v) => Math.round(v * 100) / 100) });
+      vue.setMesures(projet.mesures); sauver();
+      const p = panneauOutil3d('Mesurer', 'Cote posée. <b>Clique un nouveau premier point</b> pour une autre, Échap pour finir.', `<div class="note" id="o3-mes">${res}</div><div class="ligne-btn"><button class="btn-mini" id="mes-der">Retirer la dernière</button><button class="btn-mini danger" id="mes-tout">✕ Retirer toutes les cotes</button></div>`);
+      p.querySelector('#mes-der').onclick = () => { projet.mesures.pop(); vue.setMesures(projet.mesures); sauver(); };
+      p.querySelector('#mes-tout').onclick = () => { projet.mesures = []; vue.setMesures([]); sauver(); };
       $('#aide').innerHTML = 'Mesure : ' + res.replace(/<br>/, ' · ');
       this.a = null;
     },
@@ -527,22 +591,15 @@ function initBarre3d() {
     <div class="groupe3d"><div class="icones">${b('extruder', 'Extruder', ICONES.extruder, 'Esquisse fermée du Dessin → panneau')}${b('percer', 'Percer', ICONE_PERCER, 'Enlever la forme d’une esquisse dans un panneau')}<button data-o3b="ajouter" title="Ajouter un meuble ou une brique">＋ Meuble</button></div><span class="titre">Créer</span></div>
     <div class="groupe3d"><div class="icones">${b('conge', 'Congé', ICONES.conge, 'Arrondir un angle, tous les angles ou le chant de n’importe quelle pièce')}${b('chanfrein', 'Chanfrein', ICONES.chanfrein, 'Couper un angle, tous les angles ou le chant de n’importe quelle pièce')}<button data-o3b="pousser" title="Tirer une face pour changer une cote">${ICONES.echelle}Pousser/tirer</button></div><span class="titre">Modifier</span></div>
     <div class="groupe3d"><div class="icones"><button data-o3b="deplacer" title="Déplacer le meuble sélectionné (G)">${ICONES.deplacer}Déplacer</button><button data-o3b="tourner" title="Tourner le meuble sélectionné (T)">${ICONES.rotation}Tourner</button><button data-o3b="aligner" title="Aligner sur un autre meuble">${ICONES.aligner}Aligner</button></div><span class="titre">Placer</span></div>
-    <div class="groupe3d"><div class="icones">${b('rectangle', 'Rectangle', ICONES.rectangle, 'Tracer un rectangle au sol, vu de dessus, directement dans la 3D')}${b('texte', 'Texte', ICONES.texte, 'Poser un texte au sol (nom de zone, repère)')}${b('mesure', 'Mesurer', ICONES.echelle1d, 'Distance entre deux points, pour vérifier une cote')}<button data-o3b="dessin" title="Ouvrir le Dessin pour tracer une esquisse">${ICONES.ligne}Dessin</button><button data-o3b="esq" title="Montrer / cacher les esquisses (tracés)">${ICONES.points}Afficher</button></div><span class="titre">Esquisse</span></div>
+    <div class="groupe3d"><div class="icones">${b('rectangle', 'Rectangle', ICONES.rectangle, 'Tracer un rectangle au sol, vu de dessus, directement dans la 3D')}${b('texte', 'Texte', ICONES.texte, 'Poser un texte au sol (nom de zone, repère)')}${b('mesure', 'Mesurer', ICONES.echelle1d, 'Distance entre deux points, pour vérifier une cote')}<button data-o3b="dessin" title="Ouvrir le Dessin pour tracer une esquisse">${ICONES.ligne}Dessin</button><button data-o3b="esq" id="btn-esq" title="Montrer / cacher toutes les esquisses (tracés) · raccourci : H">${ICONES.points}<span>Masquer</span></button></div><span class="titre">Esquisse</span></div>
     <div class="groupe3d"><div class="icones"><button data-o3b="zs" title="Zoom sur la sélection (Z puis S)">${ICONES.zoom || ''}Zoom sélection</button><button data-o3b="tout" title="Tout voir">⤢ Tout</button></div><span class="titre">Vue</span></div>`;
-  document.querySelectorAll('#barre3d [data-o3]').forEach((x) => (x.onclick = () => {
-    if (outil3d === OUTILS3D[x.dataset.o3]) return finirOutil3d();
-    finirOutil3d();
-    outil3d = OUTILS3D[x.dataset.o3];
-    x.classList.add('actif');
-    vue.setVisible('esquisse', true);
-    outil3d.debut();
-  }));
+  document.querySelectorAll('#barre3d [data-o3]').forEach((x) => (x.onclick = () => lancerOutil3d(x.dataset.o3)));
   const actions = {
     ajouter: () => document.querySelector('#menu-ajouter')?.closest('details')?.setAttribute('open', ''),
     pousser: () => $('#btn-pousser').click(), deplacer: () => $('#btn-deplacer').click(), tourner: () => $('#btn-tourner').click(),
-    aligner: () => { const s = $('#sel-aligner'); s.focus(); s.showPicker?.(); },
+    aligner: () => lancerOutil3d('aligner'),
     dessin: () => changerOnglet('dessin'),
-    esq: () => { vue.setVisible('esquisse', vue.visibles.esquisse === false); afficherInspecteur(); },
+    esq: () => basculerEsquisses(),
     zs: () => zoomSelection(), tout: () => boite && vue.vues.forEach((v) => vue.cadrerVue(v, boite)),
   };
   document.querySelectorAll('#barre3d [data-o3b]').forEach((x) => (x.onclick = () => actions[x.dataset.o3b]()));
@@ -590,15 +647,18 @@ function carteExtrusion(e) {
     };
   }
   d.querySelector('#xt-ep')?.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') d.querySelector('#xt-go')?.click(); });
-  let op = 'ajouter';
+  let op = 'ajouter', lireCoupe = null, zoneCoupe = null;
+  const formesCoupe = [...new Set([e, ...(cad?.selectionnees() || [])])];
   d.querySelectorAll('#xt-op button').forEach((b) => (b.onclick = () => {
     op = b.dataset.op; d.querySelectorAll('#xt-op button').forEach((x) => x.classList.toggle('actif', x === b));
+    if (op === 'couper' && !zoneCoupe) { const go = d.querySelector('#xt-go'); const t = document.createElement('div'); d.insertBefore(t, go); lireCoupe = champsCoupe(t, formesCoupe); zoneCoupe = t; }
+    if (zoneCoupe) zoneCoupe.style.display = op === 'couper' ? '' : 'none';
     d.querySelector('#xt-go').textContent = op === 'couper' ? '⊖ Couper' : deja ? 'Extruder encore' : 'Extruder';
     d.querySelector('#xt-ep').closest('.champ').style.display = op === 'couper' ? 'none' : '';
     d.querySelector('#xt-mat').closest('.champ').style.display = op === 'couper' ? 'none' : '';
   }));
   if (d.querySelector('#xt-go')) d.querySelector('#xt-go').onclick = () => {
-    if (op === 'couper') return couperAvec([...new Set([e, ...(cad?.selectionnees() || [])])]);
+    if (op === 'couper') return couperAvec(formesCoupe, lireCoupe?.());
     const ep = nombreFr(d.querySelector('#xt-ep').value);
     if (!(ep > 0)) { d.querySelector('#xt-ep').focus(); return aide('Épaisseur : tape un nombre de mm plus grand que 0 (ex. 1,5 ou 19).'); }
     reglagesCAD.derniereExtrusion = ep; sauverReglagesCAD();
@@ -619,7 +679,8 @@ function afficherInspecteur() {
       <div class="champ"><label>Calque</label><select id="ms-cal">${projet.esquisse.calques.map((k) => `<option value="${k.id}">${ech(k.nom)}</option>`).join('')}</select></div>
       <div class="ligne-btn"><button class="btn-mini" id="ms-cal-go">⇣ Mettre dans ce calque</button><button class="btn-mini danger" id="ms-del">✕ Supprimer</button></div>
       <div class="ligne-btn"><button class="btn btn-plein" id="ms-couper" title="Extrusion qui enlève de la matière, à travers les panneaux sous ces formes (comme Couper dans Fusion)">⊖ Couper (enlever la matière)</button></div>`;
-    c.querySelector('#ms-couper').onclick = () => couperAvec(cad.selectionnees());
+    let lireMs = null;
+    c.querySelector('#ms-couper').onclick = () => { if (!lireMs) { const t = document.createElement('div'); c.insertBefore(t, c.querySelector('#ms-couper').parentNode); lireMs = champsCoupe(t, cad.selectionnees()); c.querySelector('#ms-couper').textContent = '⊖ Couper maintenant'; return; } couperAvec(cad.selectionnees(), lireMs()); };
     c.querySelector('#ms-cal-go').onclick = () => { const k = c.querySelector('#ms-cal').value; cad.selectionnees().forEach((x) => (x.calque = k)); apresCalques('Changer de calque'); };
     c.querySelector('#ms-del').onclick = supprimerEsquisses;
     box.appendChild(c);
@@ -685,31 +746,12 @@ function afficherInspecteur() {
 function carteCalques() {
   const c = document.createElement('div');
   c.className = 'carte';
-  const oeil = (cache) => (cache ? '◌' : '●');
-  const t = sel.calques || 'meubles';
-  let h = `<div class="carte-titre"><h2 style="margin:0">Calques</h2><div class="segment" id="cq-onglets"><button data-t="meubles" class="${t === 'meubles' ? 'actif' : ''}">Meubles</button><button data-t="materiaux" class="${t === 'materiaux' ? 'actif' : ''}">Matériaux</button><button data-t="esquisses" class="${t === 'esquisses' ? 'actif' : ''}">Esquisses</button></div></div>
-    <div class="champ rendu3d"><label>Couleurs en 3D</label><div class="segment" id="rendu3d">${[['texture', 'Textures'], ['uni', 'Unies'], ['calque', 'Par calque']].map(([v, l]) => `<button data-r="${v}" class="${projet.rendu3d === v ? 'actif' : ''}">${l}</button>`).join('')}</div></div>`;
-  const brancher = () => {
-    c.querySelectorAll('#cq-onglets button').forEach((b) => (b.onclick = () => { sel.calques = b.dataset.t; afficherInspecteur(); }));
-    c.querySelectorAll('#rendu3d button').forEach((b) => (b.onclick = () => { projet.rendu3d = b.dataset.r; recalculer(true); }));
-  };
-  if (t === 'esquisses') {
-    c.innerHTML = h;
-    brancher();
-    const ce = carteCalquesEsquisse();
-    ce.className = 'calques-esq'; ce.querySelector('h2')?.remove();
-    c.appendChild(ce);
-    return c;
-  }
-  if (t === 'meubles') {
-    c.innerHTML = h;
-    brancher();
-    c.appendChild(arbreCalquesMeubles());
-  } else {
-    c.innerHTML = h;
-    brancher();
-    c.appendChild(listeMateriaux3d());
-  }
+  const t = sel.calques === 'materiaux' ? 'materiaux' : 'calques';
+  c.innerHTML = `<div class="carte-titre"><h2 style="margin:0">${t === 'materiaux' ? 'Matériaux' : 'Calques'}</h2><div class="segment" id="cq-onglets"><button data-t="calques" class="${t === 'calques' ? 'actif' : ''}">Calques</button><button data-t="materiaux" class="${t === 'materiaux' ? 'actif' : ''}">Matériaux</button></div></div>
+    <div class="champ rendu3d"><label>Affichage</label><div class="segment" id="rendu3d">${[['texture', 'Textures'], ['uni', 'Unies'], ['calque', 'Couleur calque'], ['contours', 'Contours']].map(([v, l]) => `<button data-r="${v}" class="${projet.rendu3d === v ? 'actif' : ''}">${l}</button>`).join('')}</div></div>`;
+  c.querySelectorAll('#cq-onglets button').forEach((b) => (b.onclick = () => { sel.calques = b.dataset.t; afficherInspecteur(); }));
+  c.querySelectorAll('#rendu3d button').forEach((b) => (b.onclick = () => { projet.rendu3d = b.dataset.r; recalculer(true); }));
+  c.appendChild(t === 'materiaux' ? listeMateriaux3d() : listeCalques());
   if (vue.masques.size) {
     const d = document.createElement('div');
     d.className = 'ligne-btn';
@@ -721,62 +763,78 @@ function carteCalques() {
 }
 // meubles choisis : sélection multiple ou meuble seul
 const meublesChoisis = () => (sel.multi || [sel.moduleId]).map((id) => projet.modules.find((m) => m.id === id)).filter(Boolean);
-function arbreCalquesMeubles() {
+// Calques façon Rhino / Photoshop : une ligne par calque (couleur, nom, œil, cadenas), ses objets en dessous (dépliables),
+// clic sur le nom = calque courant, ⇣ = y mettre la sélection, glisser un objet sur un calque = l'y passer
+const calquesOuverts = new Set();
+function listeCalques() {
   const E = etatMeubles(), K = E.calques, c = document.createElement('div');
-  c.className = 'calques-esq calques-meubles';
-  const oeil = (cache) => (cache ? '◌' : '●');
-  const n = (id) => projet.modules.filter((m) => m.calque === id).length;
-  const ligneMeuble = (x, prof) => `<div class="cq meuble ${vue.modulesCaches.has(x.id) ? 'cache' : ''} ${(sel.multi || [sel.moduleId]).includes(x.id) ? 'choisi' : ''}" data-mod="${x.id}" style="padding-left:${22 + prof * 14}px">
-      <button class="oeil" data-oeil-mod="${x.id}" title="Afficher / cacher ce meuble">${oeil(vue.modulesCaches.has(x.id))}</button>
-      <span class="pastille" style="font-family:var(--mono);font-size:10.5px;background:var(--texte);color:#fff;border-radius:4px;padding:0 4px">${x.id}</span><span class="nom-m">${nomTypo(x)}</span>
-      <small>${x.params.largeur ?? x.params.L ?? ''}×${x.params.hauteur ?? x.params.H ?? ''}</small></div>`;
-  const ligne = (k, prof) => `<div class="cq ${k.id === projet.calqueMeublesActif ? 'actif' : ''} ${k.visible === false ? 'cache' : ''}" data-c="${k.id}" style="padding-left:${4 + prof * 14}px">
-      <input type="radio" name="cqm-actif" data-a ${k.id === projet.calqueMeublesActif ? 'checked' : ''} title="Calque actif : les nouveaux meubles et extrusions y vont">
-      <button class="oeil" data-v title="Afficher / cacher le calque">${oeil(k.visible === false)}</button>
-      <button class="oeil" data-l title="${k.verrou ? 'Verrouillé : visible mais pas sélectionnable' : 'Verrouiller'}">${k.verrou ? '🔒' : '🔓'}</button>
-      <input type="color" data-col value="${k.couleur}" title="Couleur du calque (affichage « Couleur des calques »)">
-      <input type="text" class="nom" data-nom value="${ech(k.nom)}" title="Nom du calque (clique pour renommer)">
-      <small>${n(k.id)}</small>
-      <button class="btn-mini" data-m title="Mettre les meubles sélectionnés dans ce calque">⇣</button>
-      <button class="btn-mini" data-s title="Ajouter un sous-calque">＋</button>
-      <button class="btn-mini danger" data-x title="Supprimer le calque (ses meubles vont dans le calque parent)">✕</button></div>`;
-  const arbre = (parent, prof) => K.filter((k) => (k.parent || null) === parent).map((k) => ligne(k, prof) + projet.modules.filter((m) => m.calque === k.id).map((m) => ligneMeuble(m, prof)).join('') + arbre(k.id, prof + 1)).join('');
-  c.innerHTML = `<div class="ligne-btn" style="margin:0 0 4px"><button class="btn-mini" data-nouveau>＋ Calque</button></div>${projet.modules.length || K.length > 1 ? arbre(null, 0) : ''}
-    ${projet.modules.length ? '' : '<div class="note">Projet vide : menu « Ajouter », ou extrude une esquisse.</div>'}
-    <div class="note">● actif : les nouveaux meubles et extrusions y vont · ⇣ y met la sélection (${meublesChoisis().length}) · 🔒 visible mais pas cliquable.</div>`;
-  const apres = () => recalculer(true);
-  const nouveau = (parent) => {
-    const num = Math.max(0, ...K.map((k) => +String(k.id).slice(1) || 0)) + 1;
-    K.push({ id: 'K' + num, nom: parent ? `${K.find((k) => k.id === parent).nom} · ${num}` : `Calque ${num}`, couleur: COULEURS_CALQUES[num % COULEURS_CALQUES.length], visible: true, verrou: false, parent: parent || null });
-    projet.calqueMeublesActif = 'K' + num;
-    apres();
+  const ES = projet.esquisse;
+  c.className = 'calques-esq calques-rhino';
+  const objets = (id) => [...projet.modules.filter((m) => m.calque === id).map((m) => ({ t: 'm', id: m.id, nom: `${m.id} · ${nomTypo(m)}` })),
+    ...(ES.entites || []).filter((e) => e.calque === id).map((e) => ({ t: 'e', id: e.id, nom: `${e.id} · ${{ ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', arc: 'arc', courbe: 'courbe', chemin: 'contour', region: 'région', texte: 'texte' }[e.type] || e.type}` }))];
+  const choisis = new Set([...meublesChoisis().map((m) => m.id), ...(cad?.sel || [])]);
+  const ligne = (k, prof) => {
+    const ob = objets(k.id), ouvert = calquesOuverts.has(k.id);
+    return `<div class="cq ${k.id === ES.calqueActif ? 'actif' : ''} ${k.visible === false ? 'cache' : ''}" data-c="${k.id}" style="padding-left:${4 + prof * 14}px" title="Clic : calque courant (les nouveaux objets y vont)">
+      <button class="oeil plier" data-p>${ob.length ? (ouvert ? '▾' : '▸') : ' '}</button>
+      <input type="color" data-col value="${k.couleur}" title="Couleur du calque (traits et contours)">
+      <input type="text" class="nom" data-nom value="${ech(k.nom)}" title="Double-clic pour renommer" readonly>
+      <small>${ob.length}</small>
+      <button class="oeil" data-v title="Afficher / masquer">${k.visible === false ? '◌' : '👁'}</button>
+      <button class="oeil" data-l title="Verrouiller">${k.verrou ? '🔒' : '🔓'}</button>
+      <button class="btn-mini" data-m title="Mettre la sélection dans ce calque">⇣</button>
+      <button class="btn-mini danger" data-x title="Supprimer le calque (ses objets vont dans un autre)">✕</button></div>`
+      + (ouvert ? ob.map((o) => `<div class="cq objet ${choisis.has(o.id) ? 'choisi' : ''}" draggable="true" data-obj="${o.t}:${o.id}" style="padding-left:${30 + prof * 14}px"><span class="nom-m">${ech(o.nom)}</span></div>`).join('') : '');
   };
-  c.querySelector('[data-nouveau]').onclick = () => nouveau(null);
-  c.querySelectorAll('[data-mod]').forEach((d) => (d.onclick = (e) => {
-    if (e.target.closest('.oeil')) return;
-    const id = d.dataset.mod;
-    if (e.ctrlKey || e.shiftKey || e.metaKey) { const l = new Set(sel.multi || [sel.moduleId].filter(Boolean)); l.has(id) ? l.delete(id) : l.add(id); const ids = [...l]; sel = { ...sel, moduleId: ids[0] || null, pieceId: null, multi: ids.length > 1 ? ids : undefined }; vue.selectionner(sel); afficherInspecteur(); }
-    else choisir({ moduleId: id, pieceId: null });
-  }));
-  c.querySelectorAll('[data-oeil-mod]').forEach((b) => (b.onclick = () => { basculer(vue.modulesCaches, b.dataset.oeilMod); }));
+  const arbre = (parent, prof) => K.filter((k) => (k.parent || null) === parent).map((k) => ligne(k, prof) + arbre(k.id, prof + 1)).join('');
+  c.innerHTML = `<div class="ligne-btn" style="margin:0 0 4px"><button class="btn-mini" data-nouveau>＋ Nouveau calque</button></div>${arbre(null, 0)}
+    <div class="note">Clic sur un calque = calque courant · ⇣ ou glisser un objet sur un calque pour l’y passer (${choisis.size} sélectionné(s)) · la couleur colore les traits et, en « Contours », les arêtes.</div>`;
+  const apres = () => { recalculer(true); majEsquisse3D(cad?.sel); };
+  c.querySelector('[data-nouveau]').onclick = () => {
+    const num = Math.max(0, ...K.map((k) => +String(k.id).slice(1) || 0)) + 1;
+    K.push({ id: 'C' + num, nom: `Calque ${num}`, couleur: COULEURS_CALQUES[num % COULEURS_CALQUES.length], visible: true, verrou: false, parent: null });
+    ES.calqueActif = 'C' + num; apres();
+  };
+  const deplacerVers = (id, liste) => {
+    for (const o of liste) { if (o.t === 'm') { const m = projet.modules.find((x) => x.id === o.id); if (m) m.calque = id; } else { const e = ES.entites.find((x) => x.id === o.id); if (e) e.calque = id; } }
+    calquesOuverts.add(id); apres();
+  };
   c.querySelectorAll('[data-c]').forEach((row) => {
     const k = K.find((x) => x.id === row.dataset.c);
-    row.querySelector('[data-a]').onchange = () => { projet.calqueMeublesActif = k.id; apres(); };
+    row.onclick = (ev) => { if (ev.target.closest('button, input[type=color]')) return; if (ES.calqueActif !== k.id) { ES.calqueActif = k.id; apres(); } };
+    row.querySelector('[data-p]').onclick = () => { calquesOuverts.has(k.id) ? calquesOuverts.delete(k.id) : calquesOuverts.add(k.id); afficherInspecteur(); };
+    const nom = row.querySelector('[data-nom]');
+    nom.ondblclick = () => { nom.readOnly = false; nom.select(); };
+    nom.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') nom.blur(); };
+    nom.onchange = () => { k.nom = nom.value.trim() || k.nom; apres(); };
     row.querySelector('[data-v]').onclick = () => { k.visible = k.visible === false; apres(); };
     row.querySelector('[data-l]').onclick = () => { k.verrou = !k.verrou; apres(); };
     row.querySelector('[data-col]').onchange = (ev) => { k.couleur = ev.target.value; apres(); };
-    row.querySelector('[data-nom]').onchange = (ev) => { k.nom = ev.target.value.trim() || k.nom; apres(); };
-    row.querySelector('[data-nom]').onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') ev.target.blur(); };
-    row.querySelector('[data-m]').onclick = () => { const l = meublesChoisis(); if (!l.length) return aide('Sélectionne d’abord des meubles (clic, Ctrl+clic ou fenêtre), puis ⇣ sur le calque.'); l.forEach((m) => (m.calque = k.id)); apres(); };
-    row.querySelector('[data-s]').onclick = () => nouveau(k.id);
+    row.querySelector('[data-m]').onclick = () => {
+      const l = [...meublesChoisis().map((m) => ({ t: 'm', id: m.id })), ...(cad?.sel || []).map((id) => ({ t: 'e', id }))];
+      if (!l.length) return aide('Sélectionne d’abord des objets ou des tracés, puis ⇣ sur le calque.');
+      deplacerVers(k.id, l);
+    };
     row.querySelector('[data-x]').onclick = () => {
       if (K.length < 2) return aide('Il faut garder au moins un calque.');
       const dest = k.parent || K.find((x) => x.id !== k.id && x.parent !== k.id)?.id || K.find((x) => x.id !== k.id).id;
       projet.modules.forEach((m) => { if (m.calque === k.id) m.calque = dest; });
+      ES.entites.forEach((x) => { if (x.calque === k.id) x.calque = dest; });
       K.forEach((x) => { if (x.parent === k.id) x.parent = k.parent || null; });
-      projet.calquesMeubles = K.filter((x) => x !== k);
-      if (projet.calqueMeublesActif === k.id) projet.calqueMeublesActif = dest;
+      ES.calques = K.filter((x) => x !== k);
+      if (ES.calqueActif === k.id) ES.calqueActif = dest;
       apres();
+    };
+    row.ondragover = (ev) => { ev.preventDefault(); row.classList.add('survol'); };
+    row.ondragleave = () => row.classList.remove('survol');
+    row.ondrop = (ev) => { ev.preventDefault(); row.classList.remove('survol'); const [t, id] = (ev.dataTransfer.getData('text/plain') || '').split(':'); if (id) deplacerVers(k.id, [{ t, id }]); };
+  });
+  c.querySelectorAll('[data-obj]').forEach((d) => {
+    const [t, id] = d.dataset.obj.split(':');
+    d.ondragstart = (ev) => ev.dataTransfer.setData('text/plain', d.dataset.obj);
+    d.onclick = (ev) => {
+      if (t === 'm') { esqSel = null; if (cad) cad.sel = []; choisir({ moduleId: id, pieceId: null }); }
+      else { initCAD(); cad.sel = ev.shiftKey ? [...new Set([...cad.sel, id])] : [id]; esqSel = id; sel = { moduleId: null, pieceId: null, ouverts: sel.ouverts, calques: sel.calques }; vue.selectionner(sel); majEsquisse3D(cad.sel); afficherInspecteur(); }
     };
   });
   return c;
@@ -1116,6 +1174,33 @@ function supprimerEsquisses() {
 // double-clic dans la 3D : les cotes de l'esquisse ou du meuble s'ouvrent à côté de la souris
 vue.onDoubleEsquisse = (id, ev) => { vue.onEsquisse(id, {}); const e = projet.esquisse.entites.find((x) => x.id === id); if (e) editerEntite(e, ev.clientX, ev.clientY); };
 vue.onDoubleMeuble = (s, ev) => editerMeuble(s, ev.clientX, ev.clientY);
+function lancerOutil3d(nom) {
+  if (outil3d === OUTILS3D[nom]) return finirOutil3d();
+  finirOutil3d();
+  outil3d = OUTILS3D[nom];
+  document.querySelector(`#barre3d [data-o3="${nom}"]`)?.classList.add('actif');
+  if (outil3d.esquisses !== false) { vue.setVisible('esquisse', true); majBoutonEsq(); }
+  outil3d.debut();
+}
+function majBoutonEsq() { const b = $('#btn-esq span'); if (b) b.textContent = vue.visibles.esquisse === false ? 'Afficher' : 'Masquer'; }
+function basculerEsquisses() {
+  vue.setVisible('esquisse', vue.visibles.esquisse === false);
+  majBoutonEsq();
+  aide(vue.visibles.esquisse === false ? 'Esquisses masquées (H ou le bouton pour les remontrer).' : 'Esquisses affichées.');
+}
+// Ligne de commande de la 3D, comme le Dessin et Rhino : AL + Entrée, ME, EX, DE, TO, ZS…
+let commande3d = '';
+const COMMANDES3D = { al: 'aligner', aligner: 'aligner', me: 'mesure', mes: 'mesure', mesurer: 'mesure', di: 'mesure', ex: 'extruder', pe: 'percer', re: 'rectangle', rec: 'rectangle', tx: 'texte', de: 'deplacer', g: 'deplacer', to: 'tourner', ro: 'tourner', t: 'tourner', zs: 'zs', ze: 'tout', h: 'esq', co: 'conge', ch: 'chanfrein' };
+function executerCommande3d(c) {
+  const n = COMMANDES3D[c.toLowerCase()];
+  if (!n) return aide(`Commande inconnue : ${c.toUpperCase()} (AL aligner · ME mesurer · EX extruder · DE déplacer · TO tourner · ZS zoom · H esquisses)`);
+  if (n === 'deplacer') return $('#btn-deplacer').click();
+  if (n === 'tourner') return $('#btn-tourner').click();
+  if (n === 'zs') return zoomSelection();
+  if (n === 'tout') return boite && vue.vues.forEach((v) => vue.cadrerVue(v, boite));
+  if (n === 'esq') return basculerEsquisses();
+  lancerOutil3d(n);
+}
 // Glisser une esquisse en 3D : en vue de face / de côté on la monte ou la descend, en vue de dessus on la déplace au sol (pas de 1 mm)
 let glisseOrig = null;
 vue.onGlisserEsquisse = (ids, d, fin) => {
@@ -1126,7 +1211,7 @@ vue.onGlisserEsquisse = (ids, d, fin) => {
   for (const o of glisseOrig) {
     const e = E.find((x) => x.id === o.id); if (!e) continue;
     const pl = o.plan || { type: 'sol', decal: 0 }, face = pl.type === 'face';
-    const t = transformerCAD(o, ([x, y]) => [x + dx, y + (face ? dy : -dz)]);
+    const t = transformerCAD(o, ([x, y]) => [x + dx, y + (face ? dy : -dz)], { conserveRect: true });
     Object.keys(e).forEach((k) => delete e[k]); Object.assign(e, t, { plan: { ...pl, decal: (pl.decal || 0) + (face ? dz : dy) } });
   }
   majEsquisse3D(ids);
@@ -1552,8 +1637,19 @@ document.addEventListener('keydown', (e) => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && onglet === '3d' && !sel.moduleId && cad?.sel.length) { e.preventDefault(); supprimerEsquisses(); }
   if (e.key.toLowerCase() === 'd' && e.ctrlKey && sel.moduleId) { e.preventDefault(); dupliquerSel(); }
   if (e.key === 'Delete' && onglet === '3d' && sel.moduleId) supprimerSel();
-  if (e.key.toLowerCase() === 'g' && !e.ctrlKey && onglet === '3d') $('#btn-deplacer').click();
-  if (e.key.toLowerCase() === 't' && !e.ctrlKey && onglet === '3d') $('#btn-tourner').click();
+  // ligne de commande 3D : des lettres puis Entrée (ou Espace)
+  if (onglet === '3d' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (e.key.toLowerCase() === 'g' && !commande3d) { e.preventDefault(); return $('#btn-deplacer').click(); }
+    if (/^[a-zA-Z]$/.test(e.key) && !(e.key.toLowerCase() === 'z' || (e.key.toLowerCase() === 's' && !commande3d) || (e.key.toLowerCase() === 'e' && !commande3d && Date.now() - toucheZ < 1200))) {
+      commande3d += e.key.toLowerCase();
+      $('#aide').textContent = `Commande : ${commande3d.toUpperCase()} · Entrée pour lancer, Échap pour effacer`;
+      e.preventDefault(); return;
+    }
+    if ((e.key === 'Enter' || e.key === ' ') && commande3d) { const c = commande3d; commande3d = ''; e.preventDefault(); return executerCommande3d(c); }
+    if (e.key === 'Enter' && outil3d?.entree) { e.preventDefault(); return outil3d.entree(); }
+    if (e.key === 'Backspace' && commande3d) { commande3d = commande3d.slice(0, -1); e.preventDefault(); return; }
+    if (e.key === 'Escape') commande3d = '';
+  }
 });
 
 // ---------- Plans

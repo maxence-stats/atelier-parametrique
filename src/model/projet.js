@@ -238,6 +238,8 @@ export function suivreTraces(projet) {
         else cs = contoursPourExtrusion([e, ...trous]);
       }
       Object.assign(m.params, { L: b.x1 - b.x0, H: b.y1 - b.y0, contours: cs.map((c) => c.map(([x, y]) => [x - b.x0, y - b.y0])) });
+      // poches (Couper sur une profondeur) : contour de l'esquisse dans le repère du panneau
+      m.params.poches = (m.params.coupes || []).map((c) => { const s = (projet.esquisse?.entites || []).find((x) => x.id === c.id); return s && { id: c.id, prof: c.prof, cote: c.cote, contours: contoursPourExtrusion([s]).map((q) => q.map(([x, y]) => [x - b.x0, y - b.y0])) }; }).filter(Boolean);
       // vu de dessus : le centre va en x et z ; vu de face : en x et en hauteur (bas de la forme)
       d = m.params.orientation === 'face' ? [(b.x0 + b.x1) / 2, b.y0] : [(b.x0 + b.x1) / 2, -(b.y0 + b.y1) / 2];
     } else { m.params.largeur = Math.round(e.w); m.params.profondeur = Math.round(e.h); d = [e.x + e.w / 2, -(e.y + e.h / 2)]; }

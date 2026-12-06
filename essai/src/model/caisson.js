@@ -166,9 +166,9 @@ export function genererLibre(p, nomMeuble) {
       id: 'piece', nom: p.nom || 'Panneau dessiné', categorie: 'corps', materiau: p.materiau, ep: cintre ? p.cintre.ep : ep,
       longueur: cintre ? p.cintre.developpe : L, largeur: cintre ? ep : H, fil: !!cintre, chants: { L1: ch, L2: ch, l1: ch, l2: ch },
       usinages: cintre ? [`Panneau cintré : développé ${p.cintre.developpe} mm, hauteur ${ep} mm (encombrement ${L} × ${H})`]
-        : [`Contour dessiné : découpe CN (${p.contours.length} contour${p.contours.length > 1 ? 's' : ''}, périmètre ${peri} mm)`],
+        : [`Contour dessiné : découpe CN (${p.contours.length} contour${p.contours.length > 1 ? 's' : ''}, périmètre ${peri} mm)`, ...(p.poches || []).map((q) => `Poche (lamage) profondeur ${String(q.prof).replace('.', ',')} mm par ${q.cote === 'bas' ? 'dessous' : 'dessus'} (CN)`)],
       taille, centre, axeFil: o === 'cote' ? 'z' : 'x', eclate: [0, 0, 1],
-      forme: { contours: p.contours, L, H, orientation: o, profondeur: ep },
+      forme: { contours: p.contours, L, H, orientation: o, profondeur: ep, poches: (p.poches || []).filter((q) => q.prof > 0 && q.prof < ep) },
     }],
     quinc: [], objets3d: [], yEtageres: [],
     encombrement: { largeur: taille[0], hauteur: taille[1], profondeur: taille[2], y0: 0, zArriere: -taille[2] / 2, zAvant: taille[2] / 2 },

@@ -29,6 +29,7 @@ function dedans(pt, c) {
 }
 function geometrieForme(pan) {
   const f = pan.forme, ep = f.profondeur ?? pan.ep;
+  if (f.poches?.length) return geometriePoches(pan);
   const ext = f.contours.filter((c) => aireSignee(c) > 0), trous = f.contours.filter((c) => aireSignee(c) <= 0);
   const vers = (c) => c.map(([x, y]) => new THREE.Vector2(x - f.L / 2, y - f.H / 2));
   const formes = ext.map((c) => {
@@ -48,6 +49,45 @@ function geometrieForme(pan) {
   return geo;
 }
 
+// Panneau avec poches (Couper sur une profondeur) : tranches empilées, chaque tranche percée des poches assez profondes
+function geometriePoches(pan) {
+  const f = pan.forme, ep = f.profondeur ?? pan.ep, geos = [];
+  const haut = f.poches.filter((q) => q.cote !== 'bas'), bas = f.poches.filter((q) => q.cote === 'bas');
+  // niveaux le long de l'épaisseur (0 = dessous, ep = dessus)
+  const niveaux = [...new Set([0, ep, ...haut.map((q) => ep - q.prof), ...bas.map((q) => q.prof)])].filter((z) => z >= 0 && z <= ep).sort((a, b) => a - b);
+  const sgn = (c) => aireSignee(c);
+  const vers = (c) => c.map(([x, y]) => new THREE.Vector2(x - f.L / 2, y - f.H / 2));
+  const ext = f.contours.filter((c) => sgn(c) > 0), trous = f.contours.filter((c) => sgn(c) <= 0);
+  for (let i = 0; i + 1 < niveaux.length; i++) {
+    const z0 = niveaux[i], z1 = niveaux[i + 1], zm = (z0 + z1) / 2;
+    const vides = [...haut.filter((q) => zm > ep - q.prof), ...bas.filter((q) => zm < q.prof)].flatMap((q) => q.contours);
+    const formes = ext.map((c) => {
+      const s = new THREE.Shape(vers(c));
+      for (const t of [...trous, ...vides]) if (dedans(t[0], c)) s.holes.push(new THREE.Path(vers(sgn(t) > 0 ? [...t].reverse() : t)));
+      return s;
+    });
+    const g = new THREE.ExtrudeGeometry(formes, { depth: z1 - z0, bevelEnabled: false, curveSegments: 4 });
+    g.translate(0, 0, z0 - ep / 2);
+    geos.push(g.index ? g.toNonIndexed() : g);
+  }
+  const geo = fusionner(geos);
+  if (f.orientation === 'plat') geo.rotateX(-Math.PI / 2);
+  if (f.orientation === 'cote') geo.rotateY(Math.PI / 2);
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 600, uv.getY(i) / 600);
+  geo.computeVertexNormals();
+  return geo;
+}
+function fusionner(geos) {
+  const n = geos.reduce((s, g) => s + g.attributes.position.count, 0), pos = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+  let k = 0;
+  for (const g of geos) { pos.set(g.attributes.position.array, k * 3); uv.set(g.attributes.uv.array, k * 2); k += g.attributes.position.count; g.dispose(); }
+  const r = new THREE.BufferGeometry();
+  r.setAttribute('position', new THREE.BufferAttribute(pos, 3)); r.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return r;
+}
+const matsLigne = new Map();
+const matLigne = (c) => { if (!matsLigne.has(c)) matsLigne.set(c, new THREE.LineBasicMaterial({ color: c })); return matsLigne.get(c); };
 const MAT_ESQ = new THREE.LineBasicMaterial({ color: 0x2f6fb3, depthTest: false, transparent: true, opacity: 0.8 });
 const MAT_ESQ_SEL = new THREE.LineBasicMaterial({ color: 0xd2691e, depthTest: false });
 const MAT_ARETE_SEL =new THREE.LineBasicMaterial({ color: 0xd2691e });
@@ -152,7 +192,9 @@ export class Visionneuse {
     conteneur.appendChild(this.renderer.domElement);
 
     this.labels = new CSS2DRenderer();
-    Object.assign(this.labels.domElement.style, { position: 'absolute', inset: '0', pointerEvents: 'none' });
+    Object.assign(this.labels.domElement.style, { position: 'absolute', inset: '0', pointerEvents: 'none', overflow: 'hidden' });
+    // jamais de barre de défilement autour des vues : sinon elle apparaît / disparaît et les vues clignotent (boucle de redimensionnement)
+    conteneur.style.overflow = 'hidden';
     conteneur.appendChild(this.labels.domElement);
 
     this.scene = new THREE.Scene();
@@ -206,6 +248,9 @@ export class Visionneuse {
     this.gizmo.addEventListener('dragging-changed', (e) => {
       for (const v of this.vues) v.controls.enabled = !e.value;
       this.enDeplacement = e.value;
+      const ox = this.gizmo.object;
+      if (e.value && ox?.userData.esquisses) ox.userData.depart = ox.position.clone();
+      if (!e.value && ox?.userData.esquisses) { const d = ox.position.clone().sub(ox.userData.depart).toArray(); this.onGlisserEsquisse?.(ox.userData.esquisses, d, true); return; }
       if (!e.value && this.gizmo.object) {
         if (this.gizmo.mode === 'rotate') this.onTourner(this.gizmo.object.userData.moduleId, Math.round((this.gizmo.object.rotation.y * 180) / Math.PI), true);
         else this.onDeplacement(this.gizmo.object.userData.moduleId, this.gizmo.object.position.toArray(), true);
@@ -214,6 +259,7 @@ export class Visionneuse {
     this.gizmo.addEventListener('objectChange', () => {
       const o = this.gizmo.object;
       if (!o) return;
+      if (o.userData.esquisses) { if (o.userData.depart) this.onGlisserEsquisse?.(o.userData.esquisses, o.position.clone().sub(o.userData.depart).toArray(), false); return; }
       if (this.gizmo.mode === 'rotate') { this.onTourner(o.userData.moduleId, Math.round((o.rotation.y * 180) / Math.PI), false); this.majCadre(); return; }
       const p = this.onDeplacement(o.userData.moduleId, o.position.toArray(), false);
       if (p) o.position.set(...p);
@@ -221,7 +267,7 @@ export class Visionneuse {
     });
     this.scene.add(this.gizmo.getHelper());
 
-    this.visibles = { corps: true, facade: true, fond: true, plan: true, quincaillerie: true, cotes: true };
+    this.visibles = { corps: true, facade: true, fond: true, plan: true, quincaillerie: true, cotes: false };
     this.modulesCaches = new Set();
     this.matsCaches = new Set();
     this.masques = new Set();
@@ -244,7 +290,12 @@ export class Visionneuse {
     this.onTourner = () => {};
     this.setNavigation('rhino');
 
-    new ResizeObserver(() => this.redimensionner()).observe(conteneur);
+    // redimensionner une fois par image au plus, et seulement si la taille a vraiment changé (pas de boucle qui fait clignoter)
+    let attente = 0, taille = '';
+    new ResizeObserver(() => {
+      if (attente) return;
+      attente = requestAnimationFrame(() => { attente = 0; const t = conteneur.clientWidth + 'x' + conteneur.clientHeight; if (t === taille) return; taille = t; this.redimensionner(); });
+    }).observe(conteneur);
     this.redimensionner();
     this.renderer.setAnimationLoop(() => this.boucle());
   }
@@ -259,29 +310,34 @@ export class Visionneuse {
     const sel = div.querySelector('select');
     sel.onchange = () => this.setTypeVue(vue, sel.value);
     div.querySelector('.vp-titre').addEventListener('dblclick', (e) => { if (e.target.tagName !== 'SELECT') this.basculerMax(vue); });
-    div.addEventListener('dblclick', (e) => { if (e.target.closest?.('.vp-titre') || this.outilPousser || this.outilSol) return;
+    div.addEventListener('dblclick', (e) => { if (e.target.closest?.('.vp-titre') || this.outilPousser || this.outilSol || this.outilPoint) return;
       // double-clic sur une esquisse ou un meuble : ses cotes s'ouvrent ; dans le vide : agrandit la vue
       const es = this.esquisse?.visible && this.esquisse.children.length ? this.esquisseSous(e, vue, 10, true) : {};
-      const hit = this.viser(e, vue);
-      if (es.trait || (!hit && es.dedans)) return this.onDoubleEsquisse(es.trait || es.dedans, e);
-      if (hit) return this.onDoubleMeuble({ moduleId: hit.object.userData.moduleId, pieceId: hit.object.userData.pieceId }, e);
+      const hit = e.altKey && this.viser(e, vue);
+      // seulement sur le trait : double-clic à l'intérieur d'un grand contour = agrandir la vue
+      if (es.trait) return this.onDoubleEsquisse(es.trait, e);
+      // sur un meuble : Alt+double-clic ouvre ses cotes (sinon la vue passe en grand, comme dans Rhino)
+      if (hit && e.altKey) return this.onDoubleMeuble({ moduleId: hit.object.userData.moduleId, pieceId: hit.object.userData.pieceId }, e);
       this.basculerMax(vue); });
     let down = null;
     div.addEventListener('pointerenter', () => this.activerVue(vue));
     div.addEventListener('pointerdown', (e) => {
       this.activerVue(vue);
       down = [e.clientX, e.clientY];
-      if (this.outilSol && e.button === 0) return;
+      if ((this.outilSol || this.outilPoint) && e.button === 0) return;
+      if (e.button === 0 && this.debutGlisserEsquisse(e, vue)) return;
       if (this.outilPousser && e.button === 0) this.debutPousser(e, vue);
       else if (e.button === 0 && (vue.type !== 'perspective' || this.navigation === 'rhino')) this.debutFenetre(e, vue);
     });
     div.addEventListener('pointerup', (e) => {
       if (this.poussee) return this.finPousser();
+      if (this.glisseEsq) return;
       if (!down || this.enDeplacement || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
       if (this.outilSol && e.button === 0) return this.outilSol.clic(this.pointSol(e, vue), e, vue);
+      if (this.outilPoint && e.button === 0) return this.outilPoint.clic(this.pointMesure(e, vue), e, vue);
       this.clic(e, vue);
     });
-    div.addEventListener('pointermove', (e) => { if (this.poussee) this.bougerPousser(e); else if (this.outilSol) this.outilSol.survol?.(this.pointSol(e, vue), e, vue); });
+    div.addEventListener('pointermove', (e) => { if (this.poussee) this.bougerPousser(e); else if (this.outilSol) this.outilSol.survol?.(this.pointSol(e, vue), e, vue); else if (this.outilPoint) this.outilPoint.survol?.(this.pointMesure(e, vue), e, vue); });
     this.setTypeVue(vue, type);
     return vue;
   }
@@ -301,7 +357,7 @@ export class Visionneuse {
         this.controlsPersp = new OrbitControls(this.camera, vue.div);
         this.controlsPersp.enableDamping = false; // pas d'inertie : la vue s'arrête quand la souris s'arrête (comme Rhino)
         this.controlsPersp.maxPolarAngle = Math.PI * 0.495;
-      } else this.controlsPersp.connect(vue.div);
+      } else { this.controlsPersp.disconnect(); this.controlsPersp.domElement = vue.div; this.controlsPersp.connect(); }
       vue.controls = this.controlsPersp;
       this.controls = this.controlsPersp;
     } else {
@@ -353,7 +409,7 @@ export class Visionneuse {
     this.vues.forEach((v) => v.div.classList.toggle('active', v === vue));
     this.gizmo.camera = vue.camera;
     this.gizmo.disconnect();
-    this.gizmo.connect(vue.div);
+    this.gizmo.domElement = vue.div; this.gizmo.connect(); // three r170 : connect() ne prend pas l'élément, il faut changer domElement
   }
 
   redimensionner() {
@@ -375,7 +431,7 @@ export class Visionneuse {
     const vp = this.vues.find((v) => v.type === 'perspective');
     const rp = vp?.rect;
     if (rp && rp.w) {
-      Object.assign(this.labels.domElement.style, { left: rp.x + 'px', top: rp.y + 'px', width: rp.w + 'px', height: rp.h + 'px', inset: 'auto', display: '' });
+      Object.assign(this.labels.domElement.style, { left: rp.x + 'px', top: rp.y + 'px', width: rp.w + 'px', height: rp.h + 'px', inset: 'auto', overflow: 'hidden', display: this.cotes?.visible ? '' : 'none' });
       this.labels.setSize(rp.w, rp.h);
     }
   }
@@ -408,15 +464,16 @@ export class Visionneuse {
           geo = new RoundedBoxGeometry(pan.taille[0], pan.taille[1], pan.taille[2], pan.rayon ? 5 : 2, pan.rayon ?? Math.min(1.2, pan.ep / 8));
           uvSensDuFil(geo, pan.axeFil, (graine++ * 137) % 600);
         }
-        const coulCalque = this.couleurModule?.(m);
-        const matR = coulCalque ? materiauUni(coulCalque) : materiauPanneau(pan.materiau);
+        const coulCalque = this.couleurModule?.(m), coulArete = this.couleurArete?.(m);
+        // « Contours » : pièces blanches, arêtes à la couleur du calque (comme un filaire coloré de Rhino)
+        const matR = coulArete ? new THREE.MeshStandardMaterial({ color: 0xfbfaf8, roughness: 1, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }) : coulCalque ? materiauUni(coulCalque) : materiauPanneau(pan.materiau);
         const mesh = new THREE.Mesh(geo, matR);
         if (pan.rotY) mesh.rotation.y = pan.rotY;
         if (pan.rotX) mesh.rotation.x = pan.rotX;
-        mesh.userData = { moduleId: m.id, pieceId: pan.id, categorie: pan.categorie, materiau: pan.materiau, coulCalque, base: new THREE.Vector3(...pan.centre), eclate: new THREE.Vector3(...pan.eclate), matPropre: true, matRendu: matR };
+        mesh.userData = { moduleId: m.id, pieceId: pan.id, categorie: pan.categorie, materiau: pan.materiau, coulCalque, contour: !!coulArete, coulArete, base: new THREE.Vector3(...pan.centre), eclate: new THREE.Vector3(...pan.eclate), matPropre: true, matRendu: matR };
         mesh.castShadow = mesh.receiveShadow = true;
         const bx = pan.forme ? geo : new THREE.BoxGeometry(...pan.taille);
-        const aretes = new THREE.LineSegments(new THREE.EdgesGeometry(bx, 25), MAT_ARETE);
+        const aretes = new THREE.LineSegments(new THREE.EdgesGeometry(bx, 25), coulArete ? matLigne(coulArete) : MAT_ARETE);
         if (!pan.forme) bx.dispose();
         aretes.userData.arete = true;
         mesh.add(aretes);
@@ -594,7 +651,7 @@ export class Visionneuse {
         if (u.pieceId) {
           o.material = mode === 'filaire' ? MAT_INVISIBLE : mode === 'ombre' ? matOmbre(u.materiau, u.coulCalque) : u.matRendu;
           o.castShadow = o.receiveShadow = mode !== 'filaire';
-          o.children.forEach((c) => (c.visible = mode !== 'rendu'));
+          o.children.forEach((c) => (c.visible = mode !== 'rendu' || !!u.contour));
         } else {
           o.traverse((c) => { if (c.isMesh && c.userData.matRendu) c.material = mode === 'filaire' ? MAT_FIL_Q : mode === 'ombre' ? MAT_OMBRE_Q : c.userData.matRendu; });
         }
@@ -611,7 +668,7 @@ export class Visionneuse {
   setEclate(k) { this.eclate = k; this.appliquer(); }
   setMode(m) { this.mode = m; this.appliquer(); this.selectionner(this.sel); }
   setEclateSeul(v) { this.eclateSeul = v; this.appliquer(); }
-  setVisible(cat, v) { this.visibles[cat] = v; this.appliquer(); }
+  setVisible(cat, v) { this.visibles[cat] = v; if (cat === 'esquisse' && this.esquisse) this.esquisse.visible = v; this.appliquer(); }
 
   viser(e, vue) {
     const r = vue.div.getBoundingClientRect();
@@ -643,7 +700,7 @@ export class Visionneuse {
   // ---------- Courbes de l'onglet Dessin, vues au sol (vue de dessus du dessin = sol de la pièce), sélection partagée
   // o.couleur(e) : couleur du calque · o.visible(e) : calque affiché
   setEsquisse(entites = [], sel = [], o = this.optionsEsquisse || {}) {
-    this.optionsEsquisse = o;
+    this.optionsEsquisse = o; this.selEsquisse = sel;
     if (!this.esquisse) { this.esquisse = new THREE.Group(); this.esquisse.renderOrder = 5; }
     if (this.esquisse.parent !== this.meuble) this.meuble.add(this.esquisse);
     for (const x of [...this.esquisse.children]) { this.esquisse.remove(x); x.geometry.dispose(); if (x.isMesh) { x.material.map?.dispose(); x.material.dispose(); } }
@@ -666,12 +723,13 @@ export class Visionneuse {
       for (const { pts, ferme } of G2.echantillonner(e)) {
         const v = (ferme ? [...pts, pts[0]] : pts).map(en3d);
         const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(v), on ? MAT_ESQ_SEL : matEsq(coul));
-        l.userData = { esquisse: e.id, ferme, verrou: !!o.verrou?.(e) };
+        l.userData = { esquisse: e.id, ferme, verrou: !!o.verrou?.(e), dy: pl.type === 'face' ? 0 : 1.5 };
         this.esquisse.add(l);
       }
     }
     this.esquisseSel = sel;
     this.esquisse.visible = this.visibles?.esquisse !== false;
+    this.majGizmoEsquisse?.();
   }
   // point de la pièce (mm) → pixel à l'écran dans une vue
   versEcran(vue, [x, y, z]) {
@@ -741,6 +799,94 @@ export class Visionneuse {
     const plan = new THREE.Plane(new THREE.Vector3(0, 1, 0), -hauteur * MM), q = new THREE.Vector3();
     if (Math.abs(this.raycaster.ray.direction.y) < 1e-3 || !this.raycaster.ray.intersectPlane(plan, q)) return null;
     return this.meuble.worldToLocal(q).toArray();
+  }
+  // Déplacer (flèches) sur les esquisses sélectionnées : un repère au centre de la sélection, que les flèches tirent
+  majGizmoEsquisse() {
+    if (!this.gizmo || this.enDeplacement) return;
+    const ids = this.selEsquisse || [];
+    if (!(this.modeDeplacement && this.gizmo.mode === 'translate' && !this.sel?.moduleId && ids.length)) { if (this.gizmo.object?.userData.esquisses) this.gizmo.detach(); return; }
+    const b = new THREE.Box3(), v = new THREE.Vector3();
+    for (const l of this.esquisse?.children || []) if (ids.includes(l.userData.esquisse) && l.geometry.attributes.position) { const pos = l.geometry.attributes.position; for (let i = 0; i < pos.count; i++) b.expandByPoint(v.fromBufferAttribute(pos, i)); }
+    if (b.isEmpty()) return;
+    if (!this.reperEsq) this.reperEsq = new THREE.Object3D();
+    if (this.reperEsq.parent !== this.meuble) this.meuble.add(this.reperEsq);
+    b.getCenter(this.reperEsq.position);
+    this.reperEsq.userData = { esquisses: [...ids] };
+    this.gizmo.attach(this.reperEsq);
+  }
+  // Point sur le plan de la vue (perpendiculaire à la caméra) passant par 'origine' (mm, repère meuble)
+  pointPlanVue(e, vue, origine = [0, 0, 0]) {
+    const r = vue.div.getBoundingClientRect();
+    this.raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), vue.camera);
+    const n = new THREE.Vector3(); vue.camera.getWorldDirection(n);
+    const o = this.meuble.localToWorld(new THREE.Vector3(...origine)), q = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, o), q)) return null;
+    return this.meuble.worldToLocal(q).toArray();
+  }
+  // Point de mesure (mm) : accroché à moins de 12 px aux coins des pièces et aux points des esquisses, sinon la pièce, le sol ou le plan de la vue
+  pointMesure(e, vue) {
+    let best = null, dmin = 12;
+    const tester = (pl) => { const [sx, sy] = this.versEcran(vue, pl), d = Math.hypot(sx - e.clientX, sy - e.clientY); if (d < dmin) { dmin = d; best = pl; } };
+    const v = new THREE.Vector3();
+    for (const m of Object.values(this.mesh || {})) {
+      if (!m.visible) continue;
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      const { min, max } = m.geometry.boundingBox;
+      for (let i = 0; i < 8; i++) tester(this.meuble.worldToLocal(v.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).applyMatrix4(m.matrixWorld)).toArray());
+    }
+    for (const l of this.esquisse?.visible ? this.esquisse.children : []) {
+      if (l.isMesh || !l.geometry.attributes.position) continue;
+      const pos = l.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) { const q = this.meuble.worldToLocal(v.fromBufferAttribute(pos, i).applyMatrix4(l.matrixWorld)).toArray(); q[1] -= l.userData.dy || 0; tester(q); }
+    }
+    if (best) return { p: best.map((x) => Math.round(x * 100) / 100), accroche: true };
+    const hit = this.viser(e, vue);
+    if (hit) return { p: this.meuble.worldToLocal(hit.point.clone()).toArray() };
+    const s = vue.type !== 'face' && vue.type !== 'droite' && vue.type !== 'gauche' && vue.type !== 'arriere' ? this.pointSol(e, vue) : null;
+    const q = s || this.pointPlanVue(e, vue);
+    return q && { p: q };
+  }
+  // Cotes relevées avec Mesurer : un trait orange, deux petits repères et la valeur, visibles dans toutes les vues
+  setMesures(liste = []) {
+    if (!this.mesures) { this.mesures = new THREE.Group(); this.mesures.renderOrder = 9; }
+    if (this.mesures.parent !== this.meuble) this.meuble.add(this.mesures);
+    for (const o of [...this.mesures.children]) { this.mesures.remove(o); o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); }
+    const mat = new THREE.LineBasicMaterial({ color: 0xd2691e, depthTest: false });
+    for (const { a, b } of liste) {
+      const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = A.distanceTo(B);
+      const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([A, B]), mat); l.renderOrder = 9; this.mesures.add(l);
+      for (const P of [A, B]) { const s = new THREE.Mesh(new THREE.SphereGeometry(Math.max(1.5, d / 150), 8, 6), new THREE.MeshBasicMaterial({ color: 0xd2691e, depthTest: false })); s.position.copy(P); s.renderOrder = 9; this.mesures.add(s); }
+      const t = String(Math.round(d * 10) / 10).replace('.', ',') + ' mm';
+      const c = Object.assign(document.createElement('canvas'), { width: 256, height: 64 }), x = c.getContext('2d');
+      x.fillStyle = 'rgba(255,255,255,.92)'; x.fillRect(0, 8, 256, 48); x.strokeStyle = '#d2691e'; x.lineWidth = 3; x.strokeRect(1.5, 9.5, 253, 45);
+      x.fillStyle = '#b5521b'; x.font = '600 34px Inter, Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t, 128, 33);
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, sizeAttenuation: false }));
+      sp.scale.set(0.16, 0.04, 1); sp.position.copy(A).lerp(B, 0.5); sp.renderOrder = 10; sp.userData.mesure = t;
+      this.mesures.add(sp);
+    }
+  }
+  apercuMesure(a, b) {
+    if (this.traceMesure) { this.meuble.remove(this.traceMesure); this.traceMesure.geometry.dispose(); this.traceMesure = null; }
+    if (!a || !b) return;
+    this.traceMesure = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...a), new THREE.Vector3(...b)]), new THREE.LineBasicMaterial({ color: 0xd2691e, depthTest: false }));
+    this.traceMesure.renderOrder = 9;
+    this.meuble.add(this.traceMesure);
+  }
+  // Glisser une esquisse sélectionnée dans une vue orthogonale (face, côté : la monter / descendre ; dessus : la déplacer au sol)
+  debutGlisserEsquisse(e, vue) {
+    if (vue.type === 'perspective' || !this.selEsquisse?.length || this.outilActif?.() || e.shiftKey || e.ctrlKey || !this.onGlisserEsquisse) return false;
+    const es = this.esquisse?.visible ? this.esquisseSous(e, vue, 8, true) : {};
+    if (!es.trait || !this.selEsquisse.includes(es.trait)) return false;
+    const a = this.pointPlanVue(e, vue);
+    if (!a) return false;
+    const ids = [...this.selEsquisse];
+    let d = [0, 0, 0], bouge = false;
+    const mv = (ev) => { const b = this.pointPlanVue(ev, vue); if (!b) return; d = b.map((x, i) => x - a[i]); if (!bouge && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 4) return; bouge = true; this.onGlisserEsquisse(ids, d, false); };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); this.glisseEsq = false; if (bouge) this.onGlisserEsquisse(ids, d, true); else this.clic(e, vue); };
+    this.glisseEsq = true;
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    return true;
   }
   // Aperçu d'un tracé au sol pendant un outil de la 3D (points [x, z] en mm)
   apercuSol(pts) {
@@ -880,7 +1026,7 @@ export class Visionneuse {
     for (const [cle, m] of Object.entries(this.mesh || {})) {
       const on = sel.pieceId && cle === sel.moduleId + '/' + sel.pieceId;
       const mat = m.material;
-      if (mat === MAT_INVISIBLE) { m.children.forEach((c) => (c.material = on ? MAT_ARETE_SEL : MAT_ARETE)); continue; }
+      if (mat === MAT_INVISIBLE) { m.children.forEach((c) => (c.material = on ? MAT_ARETE_SEL : m.userData.coulArete ? matLigne(m.userData.coulArete) : MAT_ARETE)); continue; }
       if (mat.userData.partage) {
         // matériau partagé (mode ombré) : on donne à la pièce sélectionnée sa propre copie teintée
         if (on) { m.material = mat.clone(); m.material.userData = { copie: true }; m.material.color.set(0xe8894a); }
@@ -892,7 +1038,7 @@ export class Visionneuse {
       if (mat.emissive) { mat.emissive.set(on ? 0xb5652d : 0x000000); mat.emissiveIntensity = on ? 0.25 : 0; }
     }
     const g = sel.moduleId && this.groupes?.[sel.moduleId];
-    if (g && this.modeDeplacement) this.gizmo.attach(g); else this.gizmo.detach();
+    if (g && this.modeDeplacement) this.gizmo.attach(g); else { this.gizmo.detach(); this.majGizmoEsquisse(); }
     this.majCadre();
   }
 
