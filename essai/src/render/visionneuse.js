@@ -1041,6 +1041,34 @@ export class Visionneuse {
     this.meuble.add(this.ptsObj);
     this.gumballPts();
   }
+  // Points de contrôle d'une pièce comme SolidPtOn : coins et débuts/fins d'arcs du contour (pas chaque facette), sur les deux faces.
+  // contoursPiece(cle) → { F: plan2dPiece, contours } ; repère meuble en mm
+  pointsClesModule(id, contoursPiece) {
+    const out = [], inv = new THREE.Matrix4().copy(this.meuble.matrixWorld).invert();
+    this.meuble.updateMatrixWorld(true);
+    for (const [k, m] of Object.entries(this.mesh || {})) {
+      if (k.split('/')[0] !== id || !m.visible || !m.geometry) continue;
+      const F = contoursPiece(k); if (!F?.contours?.length) continue;
+      const sv = m.position.clone(); if (m.userData.base) m.position.copy(m.userData.base); m.updateMatrixWorld(true);
+      const M = inv.clone().multiply(m.matrixWorld); m.geometry.computeBoundingBox();
+      const axe = { face: 2, plat: 1, cote: 0 }[F.orientation || 'plat'], lo = m.geometry.boundingBox.min.getComponent(axe), hi = m.geometry.boundingBox.max.getComponent(axe);
+      const local = ([u, v], t) => F.orientation === 'face' ? [u - F.L / 2, v - F.H / 2, t] : F.orientation === 'cote' ? [t, v - F.H / 2, -(u - F.L / 2)] : [u - F.L / 2, t, -(v - F.H / 2)];
+      for (const c of F.contours) {
+        const n = c.length;
+        for (let i = 0; i < n; i++) {
+          const a = c[(i - 1 + n) % n], p = c[i], b = c[(i + 1) % n];
+          const la = Math.hypot(p[0] - a[0], p[1] - a[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+          if (la < 1e-6 || lb < 1e-6) continue;
+          const cos = ((p[0] - a[0]) * (b[0] - p[0]) + (p[1] - a[1]) * (b[1] - p[1])) / (la * lb);
+          const coin = cos < Math.cos((25 * Math.PI) / 180), bout = Math.max(la, lb) > 2.5 * Math.min(la, lb) && Math.abs(cos) < 0.9999;
+          if (!coin && !bout) continue;
+          for (const t of [lo, hi]) { const q = new THREE.Vector3(...local(p, t)).applyMatrix4(M); out.push([q.x, q.y, q.z].map((x) => Math.round(x * 10) / 10)); }
+        }
+      }
+      m.position.copy(sv); m.updateMatrixWorld(true);
+    }
+    return out;
+  }
   // Tous les sommets réels des pièces d'un module (coins, congés, trous, poches), repère meuble en mm, sans doublons
   sommetsModule(id) {
     const vu = new Map(), inv = new THREE.Matrix4().copy(this.meuble.matrixWorld).invert();

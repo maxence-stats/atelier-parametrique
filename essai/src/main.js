@@ -505,7 +505,14 @@ const OUTILS3D = {
       for (const id of (cad?.sel || [])) {
         const e = projet.esquisse.entites.find((x) => x.id === id); if (!e || e.meta?.profil) continue;
         // une esquisse qui a servi à une pièce 3D (directement, ou par la surface entre les formes) → on travaille sur la pièce
-        const lies = projet.modules.filter((m) => { if (m.source === id) return true; const src = projet.esquisse.entites.find((x) => x.id === m.source); return src && clePlanCAD(src.plan || { type: 'sol', decal: 0 }) === clePlanCAD(e.plan || { type: 'sol', decal: 0 }) && sommets2D(e).some((p) => sommets2D(src).some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.6)); });
+        const lies = projet.modules.filter((m) => {
+          if (m.source === id) return true;
+          const src = projet.esquisse.entites.find((x) => x.id === m.source);
+          if (!src || clePlanCAD(src.plan || { type: 'sol', decal: 0 }) !== clePlanCAD(e.plan || { type: 'sol', decal: 0 })) return false;
+          if (sommets2D(e).some((p) => sommets2D(src).some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.6))) return true;
+          // la forme recouvre la pièce (même plan) : c'est elle qu'on veut modifier
+          const a = boiteCAD(e), b = boiteCAD(src); return a && b && a.x0 < b.x1 - 0.5 && a.x1 > b.x0 + 0.5 && a.y0 < b.y1 - 0.5 && a.y1 > b.y0 + 0.5;
+        });
         if (lies.length) lies.forEach((m) => mods.add(m.id)); else ents.push(id);
       }
       this.mods = [...mods]; this.ents = ents; this.sens = null;
@@ -517,7 +524,8 @@ const OUTILS3D = {
     maj() {
       const pts = [];
       for (const id of this.mods) {
-        const som = vue.sommetsModule(id), b = vue.boiteModules([id]);
+        const pc = vue.pointsClesModule(id, (cle) => { const pan = panDe(cle); return pan && plan2dPiece(pan); });
+        const som = pc.length ? pc : vue.sommetsModule(id), b = vue.boiteModules([id]);
         if (som.length) som.forEach((q, c) => pts.push({ cle: `${id}:${c}`, p: q }));
         else if (b) for (let c = 0; c < 8; c++) pts.push({ cle: `${id}:${c}`, p: [c & 1 ? b.max[0] : b.min[0], c & 2 ? b.max[1] : b.min[1], c & 4 ? b.max[2] : b.min[2]] });
       }
@@ -551,9 +559,14 @@ const OUTILS3D = {
       const msgs = [], E = projet.esquisse.entites, proche = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.6;
       // bouge les sommets pris d'une esquisse, et ceux des esquisses du même plan posées aux mêmes endroits
       const bougerSurPlan = (e, pts3) => {
-        const pl = e.plan || { type: 'sol', decal: 0 }, P = plan3dCAD(pl), c2 = pts3.map((p) => P.de3d(p)), [du, dv] = P.delta(d3), test = (p) => c2.some((c) => proche(c, p));
+        const pl = e.plan || { type: 'sol', decal: 0 }, P = plan3dCAD(pl), c2 = pts3.map((p) => P.de3d(p)), [du, dv] = P.delta(d3);
+        // points pris regroupés par paquets voisins (un coin arrondi = plusieurs points) : un sommet dans la boîte d'un paquet bouge aussi
+        const paquets = [];
+        for (const c of c2) { const pq = paquets.find((g) => g.some((q) => Math.hypot(q[0] - c[0], q[1] - c[1]) < 80)); pq ? pq.push(c) : paquets.push([c]); }
+        const boites = paquets.map((g) => [Math.min(...g.map((q) => q[0])) - 0.6, Math.max(...g.map((q) => q[0])) + 0.6, Math.min(...g.map((q) => q[1])) - 0.6, Math.max(...g.map((q) => q[1])) + 0.6]);
+        const test = (p) => c2.some((c) => proche(c, p)) || boites.some(([x0, x1, y0, y1]) => p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1);
         let n = 0;
-        for (const x of E) if (x === e || (!x.meta?.profil && clePlanCAD(x.plan || { type: 'sol', decal: 0 }) === clePlanCAD(pl))) n += bougerSommets(x, test, [du, dv]) && x === e ? 1 : 0;
+        for (const x of E) if (x === e || clePlanCAD(x.plan || { type: 'sol', decal: 0 }) === clePlanCAD(pl)) n += bougerSommets(x, x === e ? test : (p) => c2.some((c) => proche(c, p)) || test(p), [du, dv]) && (x === e || projet.modules.some((m) => m.source === x.id)) ? 1 : 0;
         return n > 0;
       };
       for (const [id, qs] of par) {
