@@ -538,7 +538,7 @@ export class Visionneuse {
         const mesh = new THREE.Mesh(geo, matR);
         if (pan.rotY) mesh.rotation.y = pan.rotY;
         if (pan.rotX) mesh.rotation.x = pan.rotX;
-        mesh.userData = { moduleId: m.id, pieceId: pan.id, categorie: pan.categorie, materiau: pan.materiau, coulCalque, contour: !!coulArete, coulArete, base: new THREE.Vector3(...pan.centre), eclate: new THREE.Vector3(...pan.eclate), matPropre: true, matRendu: matR };
+        mesh.userData = { moduleId: m.id, pieceId: pan.id, categorie: pan.categorie, materiau: pan.materiau, coulCalque, contour: !!coulArete, coulArete, taille: pan.taille, base: new THREE.Vector3(...pan.centre), eclate: new THREE.Vector3(...pan.eclate), matPropre: true, matRendu: matR };
         mesh.castShadow = mesh.receiveShadow = true;
         const bx = pan.forme ? geo : new THREE.BoxGeometry(...pan.taille);
         const aretes = new THREE.LineSegments(new THREE.EdgesGeometry(bx, 25), coulArete ? matLigne(coulArete) : MAT_ARETE);
@@ -706,10 +706,11 @@ export class Visionneuse {
   appliquer() {
     const mode = this.mode || 'rendu';
     MAT_ARETE.color.set(this.sombre && (mode === 'filaire' || mode === 'ghost') ? 0xd6d1c9 : this.sombre ? 0x141517 : 0x2a2826);
+    const dEcl = this.eclate > 0 ? this.vecteursEclate() : new Map();
     for (const [mid, g] of Object.entries(this.groupes || {})) {
       const k = this.eclateSeul && this.sel.moduleId && this.sel.moduleId !== mid ? 0 : this.eclate;
       for (const o of g.children) {
-        o.position.copy(o.userData.base).addScaledVector(o.userData.eclate, k * DIST_ECLATE);
+        o.position.copy(o.userData.base).addScaledVector(dEcl.get(o) || o.userData.eclate, k * DIST_ECLATE);
         const u = o.userData;
         o.visible = this.visibles[u.categorie] !== false
           && !this.modulesCaches.has(mid)
@@ -751,6 +752,70 @@ export class Visionneuse {
     this.appliquer();
   }
   gardeCoupe(pMonde) { return !this.coupe || this.coupe.plan.distanceToPoint(pMonde) >= -1e-6; }
+  // Éclaté orthogonal : chaque pièce s'écarte sur X, Y ou Z seulement (jamais en biais).
+  // Auto : meuble à plusieurs pièces = son sens prévu ramené à l'axe dominant ; pièce seule = perpendiculaire à sa face, en s'éloignant du centre.
+  // Réglages (projet.eclate) : sens imposé par pièce / meuble ('+x' '-x' '+y' '-y' '+z' '-z' 'fixe' ; y = hauteur), niveau (× distance), groupes qui bougent ensemble.
+  vecteursEclate() {
+    const R = this.lireEclate?.() || {}, out = new Map(), infos = [];
+    const AX = { x: 0, y: 1, z: 2 };
+    const sensVec = (d) => { if (!d || d === 'auto') return null; if (d === 'fixe') return new THREE.Vector3(); const v = new THREE.Vector3(); v.setComponent(AX[d[1]], d[0] === '-' ? -1 : 1); return v; };
+    const nbPieces = {};
+    for (const o of Object.values(this.mesh || {})) nbPieces[o.userData.moduleId] = (nbPieces[o.userData.moduleId] || 0) + 1;
+    const visible = (mid) => !(this.eclateSeul && this.sel.moduleId && this.sel.moduleId !== mid) && !this.modulesCaches.has(mid);
+    for (const [mid, g] of Object.entries(this.groupes || {})) {
+      for (const o of g.children) {
+        if (!o.userData.base) continue;
+        const c = o.userData.base.clone().applyQuaternion(g.quaternion).add(g.position);
+        infos.push({ o, g, mid, cle: o.userData.pieceId ? mid + '/' + o.userData.pieceId : null, c });
+      }
+    }
+    const vis = infos.filter((i) => visible(i.mid) && i.cle);
+    const bb = new THREE.Box3(); vis.forEach((i) => bb.expandByPoint(i.c));
+    const centre = vis.length ? bb.getCenter(new THREE.Vector3()) : new THREE.Vector3();
+    const dominant = (v) => { const a = [Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)], j = a.indexOf(Math.max(...a)), r = new THREE.Vector3(); if (a[j] < 1e-6) return r; r.setComponent(j, Math.sign(v.getComponent(j)) * v.length()); return r; };
+    const auto = (i) => {
+      const u = i.o.userData;
+      if (nbPieces[i.mid] > 1 || !u.taille) return dominant(u.eclate.clone().applyQuaternion(i.g.quaternion));
+      // pièce seule : on la pousse perpendiculairement à sa plus petite cote, loin du centre de l'ensemble
+      const q = i.g.quaternion.clone().multiply(i.o.quaternion), ext = [0, 0, 0];
+      for (let a = 0; a < 3; a++) { const e = new THREE.Vector3(); e.setComponent(a, u.taille[a]); e.applyQuaternion(q); ext[0] += Math.abs(e.x); ext[1] += Math.abs(e.y); ext[2] += Math.abs(e.z); }
+      const j = ext.indexOf(Math.min(...ext)), r = new THREE.Vector3(), d = i.c.getComponent(j) - centre.getComponent(j);
+      r.setComponent(j, Math.abs(d) < 1 ? (j === 1 ? 1 : 1) : Math.sign(d));
+      return r;
+    };
+    // groupes : tous les membres prennent le même déplacement
+    const groupeDe = {};
+    for (const gr of R.groupes || []) for (const m of gr.membres || []) groupeDe[m] = gr;
+    const depGroupe = new Map();
+    const deplacementGroupe = (gr) => {
+      if (depGroupe.has(gr)) return depGroupe.get(gr);
+      let v = sensVec(gr.sens);
+      if (!v) {
+        const mb = vis.filter((i) => (gr.membres || []).includes(i.cle) || (gr.membres || []).includes(i.mid));
+        const b = new THREE.Box3(); mb.forEach((i) => b.expandByPoint(i.c));
+        const d = mb.length ? b.getCenter(new THREE.Vector3()).sub(centre) : new THREE.Vector3(0, 1, 0);
+        v = dominant(d); if (v.lengthSq() < 1e-9) v.set(0, 1, 0); v.normalize();
+      }
+      v = v.multiplyScalar(gr.niveau || 1); depGroupe.set(gr, v); return v;
+    };
+    const P = R.pieces || {};
+    for (const i of infos) {
+      let w;
+      const gr = (i.cle && groupeDe[i.cle]) || groupeDe[i.mid];
+      if (gr) w = deplacementGroupe(gr).clone();
+      else {
+        const r = (i.cle && P[i.cle]) || P[i.mid];
+        const v = sensVec(r?.sens);
+        w = v || (i.cle ? auto(i) : dominant(i.o.userData.eclate.clone().applyQuaternion(i.g.quaternion)));
+        if (!i.cle && P[i.mid]) w = (v || w).clone();
+        w.multiplyScalar(r?.niveau || 1);
+      }
+      out.set(i.o, w.applyQuaternion(i.g.quaternion.clone().invert()));
+    }
+    return out;
+  }
+  // pièces à surligner pendant le réglage de l'éclaté (clés 'M1/piece' ou 'M1')
+  setSurlignage(cles) { this.surlignerCles = cles ? new Set(cles) : null; this.majCadre(); }
   setEclate(k) { this.eclate = k; this.appliquer(); }
   setMode(m) { this.mode = m; this.appliquer(); this.selectionner(this.sel); }
   setEclateSeul(v) { this.eclateSeul = v; this.appliquer(); }
@@ -1704,12 +1769,12 @@ export class Visionneuse {
     for (const o of this.surlignes || []) { o.parent?.remove(o); o.geometry.dispose(); }
     this.surlignes = [];
     if (this.hd) return;
-    const ids = new Set([this.sel.moduleId, ...(this.sel.multi || [])].filter(Boolean));
-    if (!ids.size) return;
+    const ids = new Set([this.sel.moduleId, ...(this.sel.multi || [])].filter(Boolean)), cles = this.surlignerCles;
+    if (!ids.size && !cles?.size) return;
     this.matSurligne ||= new LineMaterial({ color: 0xe8894a, linewidth: 2.5, transparent: true, depthTest: true });
     this.matSurligne.resolution.set(this.conteneur.clientWidth, this.conteneur.clientHeight);
     for (const m of Object.values(this.mesh || {})) {
-      if (!ids.has(m.userData.moduleId)) continue;
+      if (cles ? !(cles.has(m.userData.moduleId) || cles.has(m.userData.moduleId + '/' + m.userData.pieceId)) : !ids.has(m.userData.moduleId)) continue;
       const a = m.children.find((c) => c.userData.arete);
       if (!a) continue;
       const l = new LineSegments2(new LineSegmentsGeometry().setPositions(a.geometry.attributes.position.array), this.matSurligne);
@@ -1856,10 +1921,15 @@ export class Visionneuse {
     const etat = { pos: this.camera.position.clone(), quat: this.camera.quaternion.clone(), fond: this.scene.background, fog: this.scene.fog, sol: this.sol.visible, decor: this.decor.visible, aspect: this.camera.aspect };
     const cache = Object.entries(this.groupes || {}).filter(([id, g]) => g.visible && ids && !ids.includes(id)).map(([, g]) => g);
     cache.forEach((g) => (g.visible = false));
+    // la perspective du plan : meubles assemblés (pas éclatés), sans les esquisses
+    const ecl = this.eclate, esqV = this.esquisse?.visible;
+    if (ecl) { this.eclate = 0; this.appliquer(); }
+    if (this.esquisse) this.esquisse.visible = false;
+    const remettre = () => { if (this.esquisse) this.esquisse.visible = esqV; if (ecl) { this.eclate = ecl; this.appliquer(); } };
     const b = new THREE.Box3();
     this.scene.updateMatrixWorld(true);
     for (const [id, g] of Object.entries(this.groupes || {})) if (!ids || ids.includes(id)) for (const m of g.children) if (m.visible) b.expandByObject(m);
-    if (b.isEmpty()) { cache.forEach((g) => (g.visible = true)); return null; }
+    if (b.isEmpty()) { cache.forEach((g) => (g.visible = true)); remettre(); return null; }
     this.scene.background = new THREE.Color(0xffffff); this.scene.fog = null; this.sol.visible = false; this.decor.visible = false;
     const c = b.getCenter(new THREE.Vector3()), dir = new THREE.Vector3(0.75, 0.42, 1).normalize();
     this.camera.position.copy(c).addScaledVector(dir, 10);
@@ -1881,7 +1951,7 @@ export class Visionneuse {
     const url = this.capture(largeur, hauteur);
     this.camera.position.copy(etat.pos); this.camera.quaternion.copy(etat.quat); this.camera.updateMatrixWorld();
     this.scene.background = etat.fond; this.scene.fog = etat.fog; this.sol.visible = etat.sol; this.decor.visible = etat.decor;
-    cache.forEach((g) => (g.visible = true));
+    cache.forEach((g) => (g.visible = true)); remettre();
     return { url, ratio };
   }
 

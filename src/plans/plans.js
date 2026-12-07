@@ -10,7 +10,7 @@
 import { MATERIAUX } from '../data/materiaux.js';
 
 export const FORMATS = { A4: [297, 210], A3: [420, 297] };
-const ECHELLES = [1, 2, 5, 10, 20, 50, 100, 200]; // ISO 5455 (1:15 et 1:25 restent possibles à la main)
+const ECHELLES = [1, 2, 5, 10, 15, 20, 25, 50, 100, 200]; // ISO 5455 (1:15 et 1:25 restent possibles à la main)
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const r2 = (n) => Math.round(n * 100) / 100;
 
@@ -253,12 +253,12 @@ function coteHorsTout(vue, rangH = 2, rangV = 2) {
 
 // ---------- Mise en page de la feuille
 function cadreFeuille(L, H, format) {
-  const x0 = 20, y0 = 10, x1 = L - 10, y1 = H - 10;
+  const M = 7, x0 = M, y0 = M, x1 = L - M, y1 = H - M; // cadre près du bord, mêmes marges partout : centré sur la feuille
   let s = `<rect width="${L}" height="${H}" fill="#fff"/><rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" class="cadre"/>`;
   // repères de centrage
   s += `<line x1="${L / 2}" y1="0" x2="${L / 2}" y2="${y0 + 5}" class="cadre"/><line x1="${L / 2}" y1="${H}" x2="${L / 2}" y2="${y1 - 5}" class="cadre"/>`;
   s += `<line x1="0" y1="${H / 2}" x2="${x0 + 5}" y2="${H / 2}" class="cadre"/><line x1="${L}" y1="${H / 2}" x2="${x1 - 5}" y2="${H / 2}" class="cadre"/>`;
-  s += `<text x="${x1}" y="${H - 4}" class="lab" text-anchor="end">${format}</text>`;
+  s += `<text x="${x1}" y="${H - 2.5}" class="lab" text-anchor="end">${format}</text>`;
   return { s, zone: { x0, y0, x1, y1 } };
 }
 
@@ -283,6 +283,8 @@ function cartouche(c, ca, x1, y1, echelle, format, feuille) {
     : `<text x="${x0 + S / 2}" y="${y0 + 15.5}" class="signature" text-anchor="middle">${esc(ca.signature ?? 'Maxence')}</text>`;
   rang(y0, [[112, 'TITRE', ca.designation, 'grand'], [44, 'ÉTABLISSEMENT', ca.societe]]);
   rang(y0 + 9, [[40, 'PROJET', ca.projet], [36, 'CLIENT', ca.client || '—'], [36, 'N° DE DOCUMENT', ca.numero], [18, 'INDICE', ca.indice], [26, 'FEUILLE', feuille]]);
+  // visa : la signature aussi dans la case « Dessiné »
+  if (ca.signatureImage) s += `<image href="${ca.signatureImage}" x="${x0 + S + 11}" y="${y0 + 18.6}" width="13.5" height="7.8" preserveAspectRatio="xMidYMid meet"/>`;
   rang(y0 + 18, [[25, 'DESSINÉ', ca.dessine], [25, 'VÉRIFIÉ', ca.verifie || '—'], [24, 'DATE', ca.date], [20, 'ÉCHELLE', echelle], [25, 'FORMAT', format]]);
   s += `<rect x="${x0 + S + 119}" y="${y0 + 18}" width="37" height="9" class="case"/><text x="${x0 + S + 120.2}" y="${y0 + 20.4}" class="lab">PROJECTION · COTES EN mm</text>`;
   s += symboleProjection(x0 + S + 130, y0 + 20.8);
@@ -411,7 +413,8 @@ export function genererFeuille({ plat, lignes, cartouche: ca, options }) {
   const { s: sCadre, zone } = cadreFeuille(L, H, format);
   const modPlat = options.moduleId ? plat.modules.find((m) => m.module.id === options.moduleId) : null;
   const type = modPlat && !['libre', 'panneau', 'plan-travail', 'banque', 'fauteuil'].includes(modPlat.module.typo) ? 'fabrication' : 'implantation';
-  const filtre = (p) => (!options.moduleId || p.moduleId === options.moduleId) && !(options.masques || []).includes(p.moduleId + '/' + p.id);
+  const choix = options.modules?.length ? new Set(options.modules) : null; // plusieurs meubles choisis
+  const filtre = (p) => (!options.moduleId || p.moduleId === options.moduleId) && (!choix || choix.has(p.moduleId)) && !(options.masques || []).includes(p.moduleId + '/' + p.id);
 
   const vues = type === 'fabrication' ? vuesFabrication(plat, modPlat, filtre, options) : vuesImplantation(plat, filtre, options);
 
@@ -426,7 +429,7 @@ export function genererFeuille({ plat, lignes, cartouche: ca, options }) {
       ['L1', 'L2', 'l1', 'l2'].filter((r) => l.chants[r]).join(' ') || '—']);
   } else {
     colonnes = [['REP.', 12], ['QTÉ', 9], ['DÉSIGNATION', 52], ['L × H × P', 40], ['FAÇADE', 67]];
-    lignesNom = plat.modules.map(({ module: m, gen }) => [m.id, 1, gen.nomMeuble.split(' · ')[1], `${gen.encombrement.largeur} × ${Math.round(gen.encombrement.hauteur)} × ${Math.round(gen.encombrement.profondeur)}`, m.params.porte ? (MATERIAUX[m.params.matFacade]?.nom || '') : 'Ouvert']);
+    lignesNom = plat.modules.filter(({ module: m }) => !choix || choix.has(m.id)).map(({ module: m, gen }) => [m.id, 1, gen.nomMeuble.split(' · ')[1], `${gen.encombrement.largeur} × ${Math.round(gen.encombrement.hauteur)} × ${Math.round(gen.encombrement.profondeur)}`, m.params.porte ? (MATERIAUX[m.params.matFacade]?.nom || '') : 'Ouvert']);
   }
   const maxL = Math.max(0, Math.floor((cart.haut - zone.y0 - 60) / 4.2) - 1);
   const nom = options.nomenclature === false ? { s: '', haut: cart.haut } : nomenclature(lignesNom.slice(0, maxL), colonnes, cart.gauche, cart.haut, W);
@@ -448,7 +451,7 @@ export function genererFeuille({ plat, lignes, cartouche: ca, options }) {
   }
   if (!places) { den = options.echelle || 100; places = []; }
   if (image) {
-    const ou = placeImage(places, zone, bloc, image.ratio, Math.min(170, 150 * image.ratio));
+    const ou = placeImage(places, zone, bloc, image.ratio, (zone.x1 - zone.x0) * 0.62);
     if (ou) places.push({ v: image, ...ou });
   }
   aerer(places, zone, bloc);
