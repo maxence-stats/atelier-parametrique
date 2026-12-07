@@ -138,7 +138,8 @@ const MAT_ESQ_SEL = new THREE.LineBasicMaterial({ color: 0xd2691e, depthTest: fa
 const MAT_ARETE_SEL =new THREE.LineBasicMaterial({ color: 0xd2691e });
 const MAT_PICK = new THREE.LineBasicMaterial({ visible: false });
 const matsEsq = new Map();
-const matEsq = (c) => { if (!matsEsq.has(c)) matsEsq.set(c, new THREE.LineBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: 0.85 })); return matsEsq.get(c); };
+const encreSombre = (c) => { if (!document.documentElement.classList.contains('sombre') || typeof c !== 'string' || !/^#[0-9a-f]{6}$/i.test(c)) return c; const n = parseInt(c.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 < 0.3 ? '#e2ddd5' : c; };
+const matEsq = (c0) => { const c = encreSombre(c0); if (!matsEsq.has(c)) matsEsq.set(c, new THREE.LineBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: 0.85 })); return matsEsq.get(c); };
 // Texte posé au sol : une image du texte, à la couleur de son calque, plaquée sur le cadre du texte
 function texteMesh(coins, texte, couleur) {
   const t = String(texte || ' '), cw = Math.max(64, Math.ceil(t.length * G2.LARGEUR_LETTRE * 100)), ch = 120;
@@ -681,7 +682,7 @@ export class Visionneuse {
   construireCotes(b) {
     for (const o of [...this.cotes.children]) { this.cotes.remove(o); o.traverse((c) => c.element && c.element.remove()); }
     if (!b) return;
-    const mat = new THREE.LineBasicMaterial({ color: 0x24221f });
+    const mat = new THREE.LineBasicMaterial({ color: this.sombre ? 0xd8d4cd : 0x24221f });
     const off = 90;
     const ligne = (a, c, texte, tick) => {
       const pts = [new THREE.Vector3(...a), new THREE.Vector3(...c)];
@@ -704,6 +705,7 @@ export class Visionneuse {
 
   appliquer() {
     const mode = this.mode || 'rendu';
+    MAT_ARETE.color.set(this.sombre && (mode === 'filaire' || mode === 'ghost') ? 0xd6d1c9 : this.sombre ? 0x141517 : 0x2a2826);
     for (const [mid, g] of Object.entries(this.groupes || {})) {
       const k = this.eclateSeul && this.sel.moduleId && this.sel.moduleId !== mid ? 0 : this.eclate;
       for (const o of g.children) {
@@ -805,7 +807,7 @@ export class Visionneuse {
       const P3 = G2.plan3d(pl), dA = G2.decalAffichage(pl), en3d = (q) => new THREE.Vector3(...P3.en3d(q, dA));
       if (e.type === 'texte') {
         const coins = G2.cadreTexte(e).map(en3d);
-        const m = texteMesh(coins, e.texte, on ? '#d2691e' : coul);
+        const m = texteMesh(coins, e.texte, on ? '#d2691e' : encreSombre(coul));
         m.userData = { esquisse: e.id, texteMesh: true };
         this.esquisse.add(m);
         const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([...coins, coins[0]]), on ? MAT_ESQ_SEL : MAT_PICK);
@@ -1718,6 +1720,14 @@ export class Visionneuse {
 
 
   // ---------- Ambiances de rendu : pièce (sol, murs, plinthe), lumières, fond
+  // thème de l'interface : sombre (anthracite) ou clair ; fond des vues, sol, arêtes et filaire suivent
+  setTheme(sombre) {
+    this.sombre = !!sombre;
+    const encre = this.sombre ? 0xcfcac2 : 0x2a2826;
+    MAT_FIL_Q.color.set(encre); MAT_GHOST_Q.color.set(this.sombre ? 0xb8b2a8 : 0x9a9184);
+    if (this.groupes) this.appliquer();
+    this.setAmbiance(this.ambiance || 'studio');
+  }
   setAmbiance(nom, boite) {
     this.ambiance = nom;
     this.boiteAmb = boite || this.boiteAmb;
@@ -1725,7 +1735,7 @@ export class Visionneuse {
     const b = this.boiteAmb || { x0: -300, x1: 300, y1: 800, z0: 0, z1: 600 };
     const cx = ((b.x0 + b.x1) / 2) * MM, w = (b.x1 - b.x0) * MM;
     const A = {
-      studio:   { fond: 0xe4e1dc, env: 0.9, soleil: [0xfff4e8, 1.6, [1.6, 3, 2.6]], expo: 0.95, piece: false },
+      studio:   { fond: this.sombre ? 0x2a2c30 : 0xe4e1dc, env: 0.9, soleil: [0xfff4e8, 1.6, [1.6, 3, 2.6]], expo: 0.95, piece: false },
       jour:     { fond: 0xdfe6ec, env: 0.75, soleil: [0xfff1dc, 2.6, [2.5, 2.6, 3.2]], expo: 1.0, piece: true, mur: 0xeeebe4, solMat: 'chene', fenetre: true },
       soiree:   { fond: 0x2a2724, env: 0.18, soleil: [0xffc48a, 0.35, [1.2, 2.2, 2.5]], expo: 1.1, piece: true, mur: 0xd8cfc2, solMat: 'noyer', spots: true },
       showroom: { fond: 0x1c1c1e, env: 0.35, soleil: [0xffffff, 1.2, [0.4, 3.2, 2.2]], expo: 1.0, piece: false, showroom: true, spots: true },
@@ -1736,7 +1746,7 @@ export class Visionneuse {
     this.renderer.toneMappingExposure = A.expo;
     this.soleil.color.set(A.soleil[0]); this.soleil.intensity = A.soleil[1]; this.soleil.position.set(cx + A.soleil[2][0], A.soleil[2][1], A.soleil[2][2]);
     this.soleil.target.position.set(cx, 0.5, 0.3);
-    this.sol.material.color.set(A.showroom ? 0x2b2b2e : nom === 'soiree' ? 0x5a4a3c : 0xf2eee8);
+    this.sol.material.color.set(A.showroom ? 0x2b2b2e : nom === 'soiree' ? 0x5a4a3c : this.sombre ? 0x34363b : 0xf2eee8);
     this.sol.visible = !A.piece;
     if (A.piece) {
       // sol parquet, mur du fond (z = 0) et mur de gauche, plinthe

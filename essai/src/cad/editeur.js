@@ -97,6 +97,10 @@ export const ICONES = {
 class Annule extends Error {}
 
 // ---------- Calques d'esquisse (arborescence, couleur, visible, verrouillé), comme les calques de Rhino
+// thème sombre : fond anthracite, encres trop foncées éclaircies
+const sombre = () => document.documentElement.classList.contains('sombre');
+const encre = (c) => { if (!sombre() || !/^#[0-9a-f]{6}$/i.test(c || '')) return c; const n = parseInt(c.slice(1), 16), l = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; return l < 0.3 ? '#e2ddd5' : c; };
+const fondCad = () => (sombre() ? '#1a1c1f' : '#fbfaf8');
 export const COULEURS_CALQUES = ['#2f6fb3', '#c0392b', '#3c8c4a', '#d68910', '#7a4fa0', '#16a085', '#8d6e63', '#24221f'];
 export const Calques = {
   preparer(etat) {
@@ -1416,8 +1420,8 @@ export class EditeurCAD {
     svg.setAttribute('viewBox', `${this.vue.x} ${this.vue.y} ${this.vue.w} ${this.vue.h}`);
     const k = this.mmParPx, R = this.reglages;
     const pas = [1, 5, 10, 50, 100, 500, 1000, 5000].find((p) => p / k >= 14) || 5000;
-    let s = `<defs><pattern id="cad-g" width="${pas}" height="${pas}" patternUnits="userSpaceOnUse"><path d="M ${pas} 0 L 0 0 0 ${pas}" fill="none" stroke="#e8e4dd" stroke-width="${k}"/></pattern>
-      <pattern id="cad-G" width="${pas * 10}" height="${pas * 10}" patternUnits="userSpaceOnUse"><rect width="${pas * 10}" height="${pas * 10}" fill="url(#cad-g)"/><path d="M ${pas * 10} 0 L 0 0 0 ${pas * 10}" fill="none" stroke="#d2cdc4" stroke-width="${k}"/></pattern></defs>
+    let s = `<defs><pattern id="cad-g" width="${pas}" height="${pas}" patternUnits="userSpaceOnUse"><path d="M ${pas} 0 L 0 0 0 ${pas}" fill="none" stroke="${sombre() ? '#25282c' : '#e8e4dd'}" stroke-width="${k}"/></pattern>
+      <pattern id="cad-G" width="${pas * 10}" height="${pas * 10}" patternUnits="userSpaceOnUse"><rect width="${pas * 10}" height="${pas * 10}" fill="url(#cad-g)"/><path d="M ${pas * 10} 0 L 0 0 0 ${pas * 10}" fill="none" stroke="${sombre() ? '#33373d' : '#d2cdc4'}" stroke-width="${k}"/></pattern></defs>
       <rect x="${this.vue.x - this.vue.w}" y="${this.vue.y - this.vue.h * 2}" width="${this.vue.w * 3}" height="${this.vue.h * 5}" fill="url(#cad-G)"/>
       <line x1="${this.vue.x - this.vue.w}" y1="0" x2="${this.vue.x + 2 * this.vue.w}" y2="0" stroke="#c0392b" stroke-width="${k}" opacity=".45"/><line x1="0" y1="${this.vue.y - 2 * this.vue.h}" x2="0" y2="${this.vue.y + 3 * this.vue.h}" stroke="#3c8c4a" stroke-width="${k}" opacity=".45"/>`;
     if (!this.planActif) s += this.fond?.(k) || ''; // meubles construits sur les courbes
@@ -1431,7 +1435,7 @@ export class EditeurCAD {
       s += `<g class="badge-contrainte"><rect x="${x}" y="${y - 12 * k}" width="${16 * k}" height="${14 * k}" rx="${3 * k}" fill="#7a4fa0" opacity="${on ? 1 : 0.75}"/><text x="${x + 8 * k}" y="${y - 2 * k}" font-size="${10 * k}" fill="#fff" text-anchor="middle" font-family="Inter, sans-serif">${SYMBOLE_ALIGN[c.sens]}</text></g>`;
     }
     for (const e of this.affichees()) {
-      const on = this.sel.includes(e.id), coul = Calques.couleur(this.etat, e), verrou = Calques.verrouille(this.etat, e);
+      const on = this.sel.includes(e.id), coul = encre(Calques.couleur(this.etat, e)), verrou = Calques.verrouille(this.etat, e);
       if (e.type === 'texte') {
         const a = e.angle || 0;
         s += `<text x="${e.x}" y="${-e.y}" font-size="${e.h}" font-family="Inter, sans-serif" font-weight="600" fill="${on ? '#d2691e' : coul}" ${verrou ? 'opacity=".45"' : ''} ${a ? `transform="rotate(${-a} ${e.x} ${-e.y})"` : ''} style="white-space:pre">${String(e.texte).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`;
@@ -1476,7 +1480,7 @@ export class EditeurCAD {
     if (tape) {
       const o = this.attente.options, b = o.base;
       for (const e of [].concat(this.apercu?.(tape) || [])) if (e) s += `<path d="${this.chemin(e)}" fill="none" stroke="#2f6fb3" stroke-width="${2 * k}"/>`;
-      s += `<circle cx="${tape[0]}" cy="${-tape[1]}" r="${4 * k}" fill="#2f6fb3"/><text x="${tape[0] + 10 * k}" y="${-tape[1] - 10 * k}" font-size="${13 * k}" font-weight="600" fill="#2f6fb3" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="#fbfaf8" stroke-width="${4 * k}">${b ? `${fmt(Math.hypot(tape[0] - b[0], tape[1] - b[1]))} · ${fmt(Math.atan2(tape[1] - b[1], tape[0] - b[0]) / DEG)}°` : `${fmt(tape[0])}, ${fmt(tape[1])}`}  ↵</text>`;
+      s += `<circle cx="${tape[0]}" cy="${-tape[1]}" r="${4 * k}" fill="#2f6fb3"/><text x="${tape[0] + 10 * k}" y="${-tape[1] - 10 * k}" font-size="${13 * k}" font-weight="600" fill="#2f6fb3" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="${fondCad()}" stroke-width="${4 * k}">${b ? `${fmt(Math.hypot(tape[0] - b[0], tape[1] - b[1]))} · ${fmt(Math.atan2(tape[1] - b[1], tape[0] - b[0]) / DEG)}°` : `${fmt(tape[0])}, ${fmt(tape[1])}`}  ↵</text>`;
     }
     // centres des formes survolées, pour viser le milieu d'un rond ou d'un rectangle
     for (const c of this.centresVus || []) s += `<path d="M${c[0] - 5 * k} ${-c[1]} H${c[0] + 5 * k} M${c[0]} ${-c[1] - 5 * k} V${-c[1] + 5 * k}" stroke="#2f6fb3" stroke-width="${1.2 * k}" opacity=".75"/>`;
@@ -1488,7 +1492,7 @@ export class EditeurCAD {
       if (acc.guides?.y) s += `<line x1="${acc.guides.y[0]}" y1="${-acc.guides.y[1]}" x2="${x}" y2="${-y}" stroke="#2f6fb3" stroke-width="${k}" stroke-dasharray="${4 * k} ${3 * k}"/>`;
       if (acc.type && acc.type !== 'repere') {
         s += `<rect x="${x - t}" y="${-y - t}" width="${2 * t}" height="${2 * t}" fill="none" stroke="#2f6fb3" stroke-width="${1.6 * k}"/>`;
-        s += `<text x="${x + t * 1.4}" y="${-y - t * 1.2}" font-size="${11 * k}" fill="#2f6fb3" font-family="Inter, sans-serif" paint-order="stroke" stroke="#fbfaf8" stroke-width="${3 * k}">${NOMS_ACCROCHE[acc.type] || ''}</text>`;
+        s += `<text x="${x + t * 1.4}" y="${-y - t * 1.2}" font-size="${11 * k}" fill="#2f6fb3" font-family="Inter, sans-serif" paint-order="stroke" stroke="${fondCad()}" stroke-width="${3 * k}">${NOMS_ACCROCHE[acc.type] || ''}</text>`;
       }
       const o = this.attente?.options || {}, base = gl?.deplacer ? gl.depart : o.base;
       // rotation et arc : ligne de référence et ouverture de l'angle
@@ -1499,14 +1503,14 @@ export class EditeurCAD {
       }
       // mesure en direct, à côté de la souris
       const info = this.attente?.type !== 'entite' && (o.infos ? o.infos(acc.pt) : base ? `${fmt(Math.hypot(x - base[0], y - base[1]))}  ·  ${fmt(Math.atan2(y - base[1], x - base[0]) / DEG)}°` : '');
-      if (info) s += `<text class="cad-mesure" x="${x + 14 * k}" y="${-y + 24 * k}" font-size="${13 * k}" font-weight="600" fill="#24221f" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="#fbfaf8" stroke-width="${4 * k}">${info}</text>`;
+      if (info) s += `<text class="cad-mesure" x="${x + 14 * k}" y="${-y + 24 * k}" font-size="${13 * k}" font-weight="600" fill="${encre('#24221f')}" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="${fondCad()}" stroke-width="${4 * k}">${info}</text>`;
       if (base) s += `<line x1="${base[0]}" y1="${-base[1]}" x2="${x}" y2="${-y}" stroke="#2f6fb3" stroke-width="${0.8 * k}" opacity=".5"/>`;
     }
     svg.innerHTML = s;
   }
   coteEntite(e, k) {
     const fs = 11 * k;
-    const texte = (x, y, t) => `<text pointer-events="none" x="${x}" y="${-y}" font-size="${fs}" fill="#b5652d" text-anchor="middle" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="#fbfaf8" stroke-width="${3 * k}">${t}</text>`;
+    const texte = (x, y, t) => `<text pointer-events="none" x="${x}" y="${-y}" font-size="${fs}" fill="#b5652d" text-anchor="middle" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="${fondCad()}" stroke-width="${3 * k}">${t}</text>`;
     if (e.type === 'ligne') { const m = [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2]; return texte(m[0], m[1] + 8 * k, `${fmt(Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]))}`); }
     if (e.type === 'cercle') return texte(e.cx, e.cy, `Ø${fmt(e.r * 2)}`);
     if (e.type === 'texte') return texte(e.x, e.y - 0.2 * e.h - 14 * k, `texte h ${fmt(e.h)}`);

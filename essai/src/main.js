@@ -2528,6 +2528,16 @@ $('#vue-amb').onchange = (e) => {
   if (e.target.value !== 'studio') { vue.setVisible('cotes', false); }
 };
 $('#btn-photo').onclick = () => ACTIONS.image();
+// Thème sombre « anthracite » (par défaut) / clair : bouton ◐ en haut à droite, mémorisé sur le poste
+function appliquerTheme(sombre) {
+  document.documentElement.classList.toggle('sombre', sombre);
+  try { localStorage.setItem('atelier-theme', sombre ? 'sombre' : 'clair'); } catch {}
+  $('#btn-theme').title = sombre ? 'Passer en thème clair' : 'Passer en thème sombre (anthracite)';
+  vue.setTheme(sombre);
+  if (cad) { if (onglet === 'dessin') cad.dessiner(); else majEsquisse3D(); }
+}
+$('#btn-theme').onclick = () => appliquerTheme(!document.documentElement.classList.contains('sombre'));
+vue.setTheme(document.documentElement.classList.contains('sombre'));
 $('#btn-hd').onclick = async () => {
   const on = await vue.basculerHD();
   $('#btn-hd').classList.toggle('actif', on);

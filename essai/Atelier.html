@@ -6,6 +6,7 @@
   <title>Atelier Paramétrique</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Caveat:wght@500&display=swap" rel="stylesheet">
+  <script>try{if(localStorage.getItem('atelier-theme')!=='clair')document.documentElement.classList.add('sombre')}catch(e){document.documentElement.classList.add('sombre')}</script>
   <style>
 :root {
   --fond: #eceae6;
@@ -417,6 +418,76 @@ table.edit td { vertical-align: middle; }
 
 .etiq-gumball { position: fixed; z-index: 60; background: #222; color: #fff; font: 12px var(--mono, monospace); padding: 2px 7px; border-radius: 5px; pointer-events: none; }
 .fleches-pts button[data-ax=x] { color: #d62828; } .fleches-pts button[data-ax=z] { color: #2a9d3a; } .fleches-pts button[data-ax=y] { color: #1f6fd1; }
+
+/* ================= Thème sombre « anthracite » (html.sombre) ================= */
+html.sombre {
+  --fond: #141518; --surface: #1d1f23; --carte: #24272c; --survol: #2c3036; --champ: #18191c;
+  --ligne: #33373d; --texte: #e9e6e1; --texte-2: #9b968e; --accent: #d98446; --accent-doux: #3b2a1e;
+  color-scheme: dark;
+}
+html.sombre body { background: var(--fond); color: var(--texte); }
+html.sombre .barre { background: linear-gradient(#1f2125, #1a1c1f); border-bottom-color: #2a2d32; box-shadow: 0 1px 0 rgba(255,255,255,.03); }
+html.sombre .menu[open] summary, html.sombre .menu summary:hover { background: var(--survol); }
+html.sombre .menu .liste, html.sombre .menu-cq, html.sombre .menu-choix, html.sombre .barre3d .fam-menu, html.sombre .coupe-pan {
+  background: #23262a; border-color: var(--ligne); box-shadow: 0 12px 32px rgba(0,0,0,.55); color: var(--texte);
+}
+html.sombre .onglets, html.sombre .segment { background: #121315; box-shadow: inset 0 0 0 1px #2a2d32; }
+html.sombre .onglet.actif, html.sombre .segment button.actif { background: #2e3238; color: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.05); }
+html.sombre .btn, html.sombre .btn-mini, html.sombre .replier, html.sombre .cad-osnap label, html.sombre .cad-historique button, html.sombre .cad-invite button.opt {
+  background: #272a2f; color: var(--texte); border-color: var(--ligne);
+}
+html.sombre .btn:hover, html.sombre .btn-mini:hover { border-color: var(--accent); background: #2d3036; }
+html.sombre .btn.actif, html.sombre .plans-outils .btn-mini.actif, html.sombre .cad-barre button.actif, html.sombre .barre3d button.actif,
+html.sombre .cad-osnap label.on, html.sombre .cad-historique button.ici { background: var(--accent); color: #fff; border-color: var(--accent); }
+html.sombre .btn-plein { background: var(--accent); color: #fff; border-color: var(--accent); }
+html.sombre select, html.sombre input[type=number], html.sombre input[type=text], html.sombre textarea, html.sombre .barre3d .cmd3d input {
+  background: var(--champ); color: var(--texte); border-color: var(--ligne);
+}
+html.sombre select option { background: #23262a; color: var(--texte); }
+html.sombre .carte, html.sombre .kpi, html.sombre .groupe-mat, html.sombre .etape, html.sombre .feuille-cal { background: var(--carte); border-color: var(--ligne); }
+html.sombre .carte.piece { box-shadow: 0 0 0 3px rgba(217,132,70,.18); }
+html.sombre .mod:hover, html.sombre .calque:hover, html.sombre .calques-esq .cq:hover { background: var(--survol); }
+html.sombre .mod.actif, html.sombre .calques-esq .cq.actif, html.sombre .calques-meubles .cq.meuble.choisi, html.sombre .calques-rhino .cq.objet.choisi, html.sombre #btn-coupe.actif { background: var(--accent-doux); border-color: #6b4327; }
+html.sombre .mod .pastille, html.sombre .cote-label { background: #3a3e45; color: #fff; }
+html.sombre details.groupe, html.sombre .cad-groupe, html.sombre .cad-cmd, html.sombre .cad-historique, html.sombre .barre3d .groupe3d { border-color: #2a2d32; }
+html.sombre .swatch { border-color: #2a2d32; }
+html.sombre .vue-outils, html.sombre .resume, html.sombre .vp-titre, html.sombre .vcb { background: rgba(29,31,35,.92); border-color: var(--ligne); color: var(--texte); backdrop-filter: blur(6px); }
+html.sombre .aide { background: rgba(20,21,24,.78); color: var(--texte-2); }
+html.sombre .aide.alerte { background: var(--accent); color: #fff; }
+html.sombre .vp { box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); }
+html.sombre .vp.active { box-shadow: inset 0 0 0 1.5px rgba(217,132,70,.75); }
+html.sombre .vp-titre select { color: var(--texte); }
+html.sombre .vue-plans { background: #101113; }
+html.sombre #feuille svg { box-shadow: 0 10px 40px rgba(0,0,0,.6); }
+html.sombre table.fiche th { background: #212328; }
+html.sombre table.fiche td { border-bottom-color: #2a2d32; }
+html.sombre .etape .img { background: #1a1c1f; }
+html.sombre .vue-cad { background: #1a1c1f; }
+html.sombre .cad-barre button:hover, html.sombre .barre3d button:hover, html.sombre .barre3d .fam3d.ouvert > .fam-tete { background: var(--survol); border-color: #4a4e55; }
+html.sombre .cad-barre button, html.sombre .barre3d button { color: var(--texte); }
+html.sombre .badge.gris { background: #2c2f34; color: var(--texte-2); }
+html.sombre .menu .liste button, html.sombre .menu .liste label, html.sombre .menu-cq button { color: var(--texte); }
+html.sombre .menu .liste button:hover, html.sombre .menu .liste label:hover, html.sombre .menu-cq button:hover:not(:disabled), html.sombre .menu-choix button:hover { background: var(--accent-doux); }
+html.sombre .barre3d .fam-menu kbd { background: #2c2f34; }
+html.sombre .calques-esq .cq .nom:hover, html.sombre .calques-esq .cq .nom:focus { background: var(--champ); }
+html.sombre .outil3d, html.sombre .popup-cotes { background: #1f2226; box-shadow: 0 14px 36px rgba(0,0,0,.6); }
+html.sombre .outil3d { border-color: #3f7fc4; }
+html.sombre .outil3d .tete, html.sombre .outil3d .o3-etape b, html.sombre .carte.extrusion .carte-titre b { color: #6ea8e8; }
+html.sombre .bandeau-face { background: #1b2a3c; border-color: #2f5684; color: var(--texte); }
+html.sombre .carte.controle.ok b { color: #5cc06c; } html.sombre .carte.controle.ok { border-color: #2f6b3a; }
+html.sombre .carte.controle.ko b, html.sombre .carte.controle li.erreur, html.sombre .note.alerte-courbe { color: #ef6b5f; }
+html.sombre .carte.controle.alerte b, html.sombre .carte.controle li.alerte { color: #e0a050; }
+html.sombre .carte.contraintes .contrainte b { color: #b48ee0; }
+html.sombre .etiq-gumball { background: #000; box-shadow: 0 2px 8px rgba(0,0,0,.6); }
+html.sombre ::-webkit-scrollbar { width: 10px; height: 10px; }
+html.sombre ::-webkit-scrollbar-thumb { background: #3a3e45; border-radius: 6px; border: 2px solid var(--surface); }
+html.sombre ::-webkit-scrollbar-track { background: transparent; }
+html.sombre .meuble-courbe img { background: #f4f2ee; }
+.btn-theme { display: inline-flex; align-items: center; justify-content: center; padding: 5px 8px !important; }
+.btn-theme svg { display: block; }
+html.sombre .groupe-mat h3 { background: #2a2d32; border-bottom: 1px solid var(--ligne); box-shadow: inset 3px 0 0 var(--accent); }
+html.sombre .cad-osnap label.on { background: var(--accent-doux); color: #f0b384; border-color: #7a4a2a; }
+@media print { html.sombre body { background: white; color: #24221f; } }
 </style>
   <script type="importmap">
   {
@@ -472,6 +543,7 @@ table.edit td { vertical-align: middle; }
       <button id="btn-deplacer" class="btn" title="Gumball : déplacer le meuble sélectionné (aimantation aux voisins) — touche G">✥ Déplacer</button>
       <button id="btn-tourner" class="btn" title="Gumball : tourner le meuble sélectionné autour de la verticale (pas de 15°, ou tape l'angle) — touche T">⟳ Tourner</button>
       
+      <button id="btn-theme" class="btn btn-theme" title="Thème sombre / clair"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 12.2A7 7 0 0 1 7.8 3.5a7 7 0 1 0 8.7 8.7z"/></svg></button>
       <button id="btn-hd" class="btn" title="Rendu HD (ombres de contact)">✦ HD</button>
     </div>
   </header>
@@ -4489,7 +4561,8 @@ const MAT_ESQ_SEL = new THREE.LineBasicMaterial({ color: 0xd2691e, depthTest: fa
 const MAT_ARETE_SEL =new THREE.LineBasicMaterial({ color: 0xd2691e });
 const MAT_PICK = new THREE.LineBasicMaterial({ visible: false });
 const matsEsq = new Map();
-const matEsq = (c) => { if (!matsEsq.has(c)) matsEsq.set(c, new THREE.LineBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: 0.85 })); return matsEsq.get(c); };
+const encreSombre = (c) => { if (!document.documentElement.classList.contains('sombre') || typeof c !== 'string' || !/^#[0-9a-f]{6}$/i.test(c)) return c; const n = parseInt(c.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 < 0.3 ? '#e2ddd5' : c; };
+const matEsq = (c0) => { const c = encreSombre(c0); if (!matsEsq.has(c)) matsEsq.set(c, new THREE.LineBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: 0.85 })); return matsEsq.get(c); };
 // Texte posé au sol : une image du texte, à la couleur de son calque, plaquée sur le cadre du texte
 function texteMesh(coins, texte, couleur) {
   const t = String(texte || ' '), cw = Math.max(64, Math.ceil(t.length * G2.LARGEUR_LETTRE * 100)), ch = 120;
@@ -5032,7 +5105,7 @@ class Visionneuse {
   construireCotes(b) {
     for (const o of [...this.cotes.children]) { this.cotes.remove(o); o.traverse((c) => c.element && c.element.remove()); }
     if (!b) return;
-    const mat = new THREE.LineBasicMaterial({ color: 0x24221f });
+    const mat = new THREE.LineBasicMaterial({ color: this.sombre ? 0xd8d4cd : 0x24221f });
     const off = 90;
     const ligne = (a, c, texte, tick) => {
       const pts = [new THREE.Vector3(...a), new THREE.Vector3(...c)];
@@ -5055,6 +5128,7 @@ class Visionneuse {
 
   appliquer() {
     const mode = this.mode || 'rendu';
+    MAT_ARETE.color.set(this.sombre && (mode === 'filaire' || mode === 'ghost') ? 0xd6d1c9 : this.sombre ? 0x141517 : 0x2a2826);
     for (const [mid, g] of Object.entries(this.groupes || {})) {
       const k = this.eclateSeul && this.sel.moduleId && this.sel.moduleId !== mid ? 0 : this.eclate;
       for (const o of g.children) {
@@ -5156,7 +5230,7 @@ class Visionneuse {
       const P3 = G2.plan3d(pl), dA = G2.decalAffichage(pl), en3d = (q) => new THREE.Vector3(...P3.en3d(q, dA));
       if (e.type === 'texte') {
         const coins = G2.cadreTexte(e).map(en3d);
-        const m = texteMesh(coins, e.texte, on ? '#d2691e' : coul);
+        const m = texteMesh(coins, e.texte, on ? '#d2691e' : encreSombre(coul));
         m.userData = { esquisse: e.id, texteMesh: true };
         this.esquisse.add(m);
         const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([...coins, coins[0]]), on ? MAT_ESQ_SEL : MAT_PICK);
@@ -6069,6 +6143,14 @@ class Visionneuse {
 
 
   // ---------- Ambiances de rendu : pièce (sol, murs, plinthe), lumières, fond
+  // thème de l'interface : sombre (anthracite) ou clair ; fond des vues, sol, arêtes et filaire suivent
+  setTheme(sombre) {
+    this.sombre = !!sombre;
+    const encre = this.sombre ? 0xcfcac2 : 0x2a2826;
+    MAT_FIL_Q.color.set(encre); MAT_GHOST_Q.color.set(this.sombre ? 0xb8b2a8 : 0x9a9184);
+    if (this.groupes) this.appliquer();
+    this.setAmbiance(this.ambiance || 'studio');
+  }
   setAmbiance(nom, boite) {
     this.ambiance = nom;
     this.boiteAmb = boite || this.boiteAmb;
@@ -6076,7 +6158,7 @@ class Visionneuse {
     const b = this.boiteAmb || { x0: -300, x1: 300, y1: 800, z0: 0, z1: 600 };
     const cx = ((b.x0 + b.x1) / 2) * MM, w = (b.x1 - b.x0) * MM;
     const A = {
-      studio:   { fond: 0xe4e1dc, env: 0.9, soleil: [0xfff4e8, 1.6, [1.6, 3, 2.6]], expo: 0.95, piece: false },
+      studio:   { fond: this.sombre ? 0x2a2c30 : 0xe4e1dc, env: 0.9, soleil: [0xfff4e8, 1.6, [1.6, 3, 2.6]], expo: 0.95, piece: false },
       jour:     { fond: 0xdfe6ec, env: 0.75, soleil: [0xfff1dc, 2.6, [2.5, 2.6, 3.2]], expo: 1.0, piece: true, mur: 0xeeebe4, solMat: 'chene', fenetre: true },
       soiree:   { fond: 0x2a2724, env: 0.18, soleil: [0xffc48a, 0.35, [1.2, 2.2, 2.5]], expo: 1.1, piece: true, mur: 0xd8cfc2, solMat: 'noyer', spots: true },
       showroom: { fond: 0x1c1c1e, env: 0.35, soleil: [0xffffff, 1.2, [0.4, 3.2, 2.2]], expo: 1.0, piece: false, showroom: true, spots: true },
@@ -6087,7 +6169,7 @@ class Visionneuse {
     this.renderer.toneMappingExposure = A.expo;
     this.soleil.color.set(A.soleil[0]); this.soleil.intensity = A.soleil[1]; this.soleil.position.set(cx + A.soleil[2][0], A.soleil[2][1], A.soleil[2][2]);
     this.soleil.target.position.set(cx, 0.5, 0.3);
-    this.sol.material.color.set(A.showroom ? 0x2b2b2e : nom === 'soiree' ? 0x5a4a3c : 0xf2eee8);
+    this.sol.material.color.set(A.showroom ? 0x2b2b2e : nom === 'soiree' ? 0x5a4a3c : this.sombre ? 0x34363b : 0xf2eee8);
     this.sol.visible = !A.piece;
     if (A.piece) {
       // sol parquet, mur du fond (z = 0) et mur de gauche, plinthe
@@ -6352,6 +6434,10 @@ const ICONES = {
 class Annule extends Error {}
 
 // ---------- Calques d'esquisse (arborescence, couleur, visible, verrouillé), comme les calques de Rhino
+// thème sombre : fond anthracite, encres trop foncées éclaircies
+const sombre = () => document.documentElement.classList.contains('sombre');
+const encre = (c) => { if (!sombre() || !/^#[0-9a-f]{6}$/i.test(c || '')) return c; const n = parseInt(c.slice(1), 16), l = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; return l < 0.3 ? '#e2ddd5' : c; };
+const fondCad = () => (sombre() ? '#1a1c1f' : '#fbfaf8');
 const COULEURS_CALQUES = ['#2f6fb3', '#c0392b', '#3c8c4a', '#d68910', '#7a4fa0', '#16a085', '#8d6e63', '#24221f'];
 const Calques = {
   preparer(etat) {
@@ -7671,8 +7757,8 @@ class EditeurCAD {
     svg.setAttribute('viewBox', `${this.vue.x} ${this.vue.y} ${this.vue.w} ${this.vue.h}`);
     const k = this.mmParPx, R = this.reglages;
     const pas = [1, 5, 10, 50, 100, 500, 1000, 5000].find((p) => p / k >= 14) || 5000;
-    let s = `<defs><pattern id="cad-g" width="${pas}" height="${pas}" patternUnits="userSpaceOnUse"><path d="M ${pas} 0 L 0 0 0 ${pas}" fill="none" stroke="#e8e4dd" stroke-width="${k}"/></pattern>
-      <pattern id="cad-G" width="${pas * 10}" height="${pas * 10}" patternUnits="userSpaceOnUse"><rect width="${pas * 10}" height="${pas * 10}" fill="url(#cad-g)"/><path d="M ${pas * 10} 0 L 0 0 0 ${pas * 10}" fill="none" stroke="#d2cdc4" stroke-width="${k}"/></pattern></defs>
+    let s = `<defs><pattern id="cad-g" width="${pas}" height="${pas}" patternUnits="userSpaceOnUse"><path d="M ${pas} 0 L 0 0 0 ${pas}" fill="none" stroke="${sombre() ? '#25282c' : '#e8e4dd'}" stroke-width="${k}"/></pattern>
+      <pattern id="cad-G" width="${pas * 10}" height="${pas * 10}" patternUnits="userSpaceOnUse"><rect width="${pas * 10}" height="${pas * 10}" fill="url(#cad-g)"/><path d="M ${pas * 10} 0 L 0 0 0 ${pas * 10}" fill="none" stroke="${sombre() ? '#33373d' : '#d2cdc4'}" stroke-width="${k}"/></pattern></defs>
       <rect x="${this.vue.x - this.vue.w}" y="${this.vue.y - this.vue.h * 2}" width="${this.vue.w * 3}" height="${this.vue.h * 5}" fill="url(#cad-G)"/>
       <line x1="${this.vue.x - this.vue.w}" y1="0" x2="${this.vue.x + 2 * this.vue.w}" y2="0" stroke="#c0392b" stroke-width="${k}" opacity=".45"/><line x1="0" y1="${this.vue.y - 2 * this.vue.h}" x2="0" y2="${this.vue.y + 3 * this.vue.h}" stroke="#3c8c4a" stroke-width="${k}" opacity=".45"/>`;
     if (!this.planActif) s += this.fond?.(k) || ''; // meubles construits sur les courbes
@@ -7686,7 +7772,7 @@ class EditeurCAD {
       s += `<g class="badge-contrainte"><rect x="${x}" y="${y - 12 * k}" width="${16 * k}" height="${14 * k}" rx="${3 * k}" fill="#7a4fa0" opacity="${on ? 1 : 0.75}"/><text x="${x + 8 * k}" y="${y - 2 * k}" font-size="${10 * k}" fill="#fff" text-anchor="middle" font-family="Inter, sans-serif">${SYMBOLE_ALIGN[c.sens]}</text></g>`;
     }
     for (const e of this.affichees()) {
-      const on = this.sel.includes(e.id), coul = Calques.couleur(this.etat, e), verrou = Calques.verrouille(this.etat, e);
+      const on = this.sel.includes(e.id), coul = encre(Calques.couleur(this.etat, e)), verrou = Calques.verrouille(this.etat, e);
       if (e.type === 'texte') {
         const a = e.angle || 0;
         s += `<text x="${e.x}" y="${-e.y}" font-size="${e.h}" font-family="Inter, sans-serif" font-weight="600" fill="${on ? '#d2691e' : coul}" ${verrou ? 'opacity=".45"' : ''} ${a ? `transform="rotate(${-a} ${e.x} ${-e.y})"` : ''} style="white-space:pre">${String(e.texte).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`;
@@ -7731,7 +7817,7 @@ class EditeurCAD {
     if (tape) {
       const o = this.attente.options, b = o.base;
       for (const e of [].concat(this.apercu?.(tape) || [])) if (e) s += `<path d="${this.chemin(e)}" fill="none" stroke="#2f6fb3" stroke-width="${2 * k}"/>`;
-      s += `<circle cx="${tape[0]}" cy="${-tape[1]}" r="${4 * k}" fill="#2f6fb3"/><text x="${tape[0] + 10 * k}" y="${-tape[1] - 10 * k}" font-size="${13 * k}" font-weight="600" fill="#2f6fb3" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="#fbfaf8" stroke-width="${4 * k}">${b ? `${fmt(Math.hypot(tape[0] - b[0], tape[1] - b[1]))} · ${fmt(Math.atan2(tape[1] - b[1], tape[0] - b[0]) / DEG)}°` : `${fmt(tape[0])}, ${fmt(tape[1])}`}  ↵</text>`;
+      s += `<circle cx="${tape[0]}" cy="${-tape[1]}" r="${4 * k}" fill="#2f6fb3"/><text x="${tape[0] + 10 * k}" y="${-tape[1] - 10 * k}" font-size="${13 * k}" font-weight="600" fill="#2f6fb3" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="${fondCad()}" stroke-width="${4 * k}">${b ? `${fmt(Math.hypot(tape[0] - b[0], tape[1] - b[1]))} · ${fmt(Math.atan2(tape[1] - b[1], tape[0] - b[0]) / DEG)}°` : `${fmt(tape[0])}, ${fmt(tape[1])}`}  ↵</text>`;
     }
     // centres des formes survolées, pour viser le milieu d'un rond ou d'un rectangle
     for (const c of this.centresVus || []) s += `<path d="M${c[0] - 5 * k} ${-c[1]} H${c[0] + 5 * k} M${c[0]} ${-c[1] - 5 * k} V${-c[1] + 5 * k}" stroke="#2f6fb3" stroke-width="${1.2 * k}" opacity=".75"/>`;
@@ -7743,7 +7829,7 @@ class EditeurCAD {
       if (acc.guides?.y) s += `<line x1="${acc.guides.y[0]}" y1="${-acc.guides.y[1]}" x2="${x}" y2="${-y}" stroke="#2f6fb3" stroke-width="${k}" stroke-dasharray="${4 * k} ${3 * k}"/>`;
       if (acc.type && acc.type !== 'repere') {
         s += `<rect x="${x - t}" y="${-y - t}" width="${2 * t}" height="${2 * t}" fill="none" stroke="#2f6fb3" stroke-width="${1.6 * k}"/>`;
-        s += `<text x="${x + t * 1.4}" y="${-y - t * 1.2}" font-size="${11 * k}" fill="#2f6fb3" font-family="Inter, sans-serif" paint-order="stroke" stroke="#fbfaf8" stroke-width="${3 * k}">${NOMS_ACCROCHE[acc.type] || ''}</text>`;
+        s += `<text x="${x + t * 1.4}" y="${-y - t * 1.2}" font-size="${11 * k}" fill="#2f6fb3" font-family="Inter, sans-serif" paint-order="stroke" stroke="${fondCad()}" stroke-width="${3 * k}">${NOMS_ACCROCHE[acc.type] || ''}</text>`;
       }
       const o = this.attente?.options || {}, base = gl?.deplacer ? gl.depart : o.base;
       // rotation et arc : ligne de référence et ouverture de l'angle
@@ -7754,14 +7840,14 @@ class EditeurCAD {
       }
       // mesure en direct, à côté de la souris
       const info = this.attente?.type !== 'entite' && (o.infos ? o.infos(acc.pt) : base ? `${fmt(Math.hypot(x - base[0], y - base[1]))}  ·  ${fmt(Math.atan2(y - base[1], x - base[0]) / DEG)}°` : '');
-      if (info) s += `<text class="cad-mesure" x="${x + 14 * k}" y="${-y + 24 * k}" font-size="${13 * k}" font-weight="600" fill="#24221f" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="#fbfaf8" stroke-width="${4 * k}">${info}</text>`;
+      if (info) s += `<text class="cad-mesure" x="${x + 14 * k}" y="${-y + 24 * k}" font-size="${13 * k}" font-weight="600" fill="${encre('#24221f')}" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="${fondCad()}" stroke-width="${4 * k}">${info}</text>`;
       if (base) s += `<line x1="${base[0]}" y1="${-base[1]}" x2="${x}" y2="${-y}" stroke="#2f6fb3" stroke-width="${0.8 * k}" opacity=".5"/>`;
     }
     svg.innerHTML = s;
   }
   coteEntite(e, k) {
     const fs = 11 * k;
-    const texte = (x, y, t) => `<text pointer-events="none" x="${x}" y="${-y}" font-size="${fs}" fill="#b5652d" text-anchor="middle" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="#fbfaf8" stroke-width="${3 * k}">${t}</text>`;
+    const texte = (x, y, t) => `<text pointer-events="none" x="${x}" y="${-y}" font-size="${fs}" fill="#b5652d" text-anchor="middle" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="${fondCad()}" stroke-width="${3 * k}">${t}</text>`;
     if (e.type === 'ligne') { const m = [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2]; return texte(m[0], m[1] + 8 * k, `${fmt(Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]))}`); }
     if (e.type === 'cercle') return texte(e.cx, e.cy, `Ø${fmt(e.r * 2)}`);
     if (e.type === 'texte') return texte(e.x, e.y - 0.2 * e.h - 14 * k, `texte h ${fmt(e.h)}`);
@@ -10306,6 +10392,16 @@ $('#vue-amb').onchange = (e) => {
   if (e.target.value !== 'studio') { vue.setVisible('cotes', false); }
 };
 $('#btn-photo').onclick = () => ACTIONS.image();
+// Thème sombre « anthracite » (par défaut) / clair : bouton ◐ en haut à droite, mémorisé sur le poste
+function appliquerTheme(sombre) {
+  document.documentElement.classList.toggle('sombre', sombre);
+  try { localStorage.setItem('atelier-theme', sombre ? 'sombre' : 'clair'); } catch {}
+  $('#btn-theme').title = sombre ? 'Passer en thème clair' : 'Passer en thème sombre (anthracite)';
+  vue.setTheme(sombre);
+  if (cad) { if (onglet === 'dessin') cad.dessiner(); else majEsquisse3D(); }
+}
+$('#btn-theme').onclick = () => appliquerTheme(!document.documentElement.classList.contains('sombre'));
+vue.setTheme(document.documentElement.classList.contains('sombre'));
 $('#btn-hd').onclick = async () => {
   const on = await vue.basculerHD();
   $('#btn-hd').classList.toggle('actif', on);
