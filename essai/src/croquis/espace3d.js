@@ -19,6 +19,23 @@ const HAUT = new THREE.Vector3(0, 1, 0);
 
 // styles injectés par le module lui-même : l'onglet reste correct même si le navigateur garde une ancienne feuille de style
 const CSS_CROQUIS = `
+.cq-ext { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 14px; background: rgba(255,255,255,.93); box-shadow: 0 4px 18px rgba(0,0,0,.15); color: #2b2c30; }
+html.sombre .cq-ext { background: rgba(38,40,44,.95); color: #e6e4df; }
+.cq-ext button { min-width: 48px; height: 46px; border: 0; border-radius: 10px; background: rgba(127,127,127,.14); color: inherit; font-size: 18px; cursor: pointer; }
+.cq-ext .cq-ext-v { min-width: 110px; font: 600 17px var(--mono, monospace); background: rgba(78,163,255,.16); }
+.cq-ext-l { font-size: 12px; opacity: .7; margin: 0 4px; }
+.cq-pas { display: flex; align-items: center; gap: 3px; margin: 0 4px; }
+.cq-pas button { min-width: 38px; font-size: 14px; }
+.cq-pas button.actif { background: #c8773c; color: #fff; }
+.cq-pas small { opacity: .6; margin-left: 2px; }
+.cq-ext .cq-ok { background: #c8773c; color: #fff; font-size: 15px; padding: 0 14px; }
+.cq-pave { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(3, 72px); gap: 6px; padding: 10px; border-radius: 14px; background: rgba(255,255,255,.96); box-shadow: 0 6px 22px rgba(0,0,0,.2); color: #2b2c30; z-index: 3; }
+html.sombre .cq-pave { background: rgba(38,40,44,.97); color: #e6e4df; }
+.cq-pave-v { grid-column: 1 / -1; text-align: right; font: 600 24px var(--mono, monospace); padding: 6px 10px; border-radius: 8px; background: rgba(127,127,127,.12); }
+.cq-pave button { height: 56px; border: 0; border-radius: 10px; background: rgba(127,127,127,.14); color: inherit; font-size: 20px; cursor: pointer; }
+.cq-pave .cq-pave-x { grid-column: span 1; font-size: 14px; }
+.cq-pave .cq-ok { grid-column: span 2; background: #c8773c; color: #fff; font-size: 16px; }
+
 .cq-outils { max-height: calc(100% - 24px); overflow-y: auto; scrollbar-width: none; }
 .cq-outils button { height: 54px !important; }
 .cq-outils button:disabled { opacity: .3; cursor: default; }
@@ -78,8 +95,9 @@ export function croquisVide() {
   return { plans: [{ id: 'P1', nom: 'Face', o: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0] }], actif: 'P1', traits: [], compteur: 1 };
 }
 
-export const VERSION_CROQUIS = '11/12 22:05';
+export const VERSION_CROQUIS = '11/12 22:40';
 const ICONES = {
+  extruder: '<path d="M4 15l8 4 8-4-8-4z"/><path d="M12 11V3"/><path d="M9 6l3-3 3 3"/>',
   fleche: '<path d="M6 3l12 9-5.5 1.2L16 20l-2.6 1.2-3.3-6.6L6 18z"/>',
   main: '<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10.5V4a1.5 1.5 0 0 1 3 0v6.5"/><path d="M14 10.5V5.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-.5a6 6 0 0 1-4.6-2.2L3 16.2a1.6 1.6 0 0 1 2.4-2L8 16.5V12"/>',
   tout: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="3"/>',
@@ -109,6 +127,9 @@ export class EspaceCroquis {
     this.zone.appendChild(this.renderer.domElement);
     this.groupeTraits = new THREE.Group(); this.scene.add(this.groupeTraits);
     this.groupePlan = new THREE.Group(); this.scene.add(this.groupePlan);
+    this.groupeVolumes = new THREE.Group(); this.scene.add(this.groupeVolumes);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 1.6));
+    const soleil = new THREE.DirectionalLight(0xffffff, 1.4); soleil.position.set(0.5, 1, 0.8); this.scene.add(soleil);
     this.mats = {};
     this.cache = new WeakMap();
     this.sol = new THREE.GridHelper(6000, 60, 0x000000, 0x000000);
@@ -130,6 +151,7 @@ export class EspaceCroquis {
         <button data-o="crayon" title="Crayon : dessine sur le plan">${svg('crayon')}<span>Crayon</span></button>
         <button data-o="gomme" title="Gomme : touche ou frotte un trait pour l’effacer">${svg('gomme')}<span>Gomme</span></button>
         <button data-o="arete" title="Arête : trace un trait droit, la face suivante pivote dessus">${svg('arete')}<span>Arête</span></button>
+        <button data-o="extruder" title="Extruder : touche une forme fermée puis tire">${svg('extruder')}<span>Extruder</span></button>
         <button data-o="main" title="Main : glisse le stylet pour décaler la vue">${svg('main')}<span>Décaler</span></button>
         <div class="cq-sep"></div>
         <button data-a="plans" title="Choisir le plan où dessiner">${svg('plans')}<span>Plans</span></button>
@@ -145,6 +167,18 @@ export class EspaceCroquis {
         <button data-g="-15">−15°</button><span class="cq-val">90°</span><button data-g="15">+15°</button>
         <button data-g="sens" title="Retourner la face de l’autre côté de l’arête">⇄</button>
         <button data-g="ok" class="cq-ok">OK</button>
+      </div>
+      <div class="cq-ext" hidden>
+        <span class="cq-ext-l">Épaisseur</span>
+        <button data-x="moins">−</button><button data-x="pave" class="cq-ext-v" title="Taper la valeur">0 mm</button><button data-x="plus">+</button>
+        <span class="cq-pas"><button data-pas="1">1</button><button data-pas="5" class="actif">5</button><button data-pas="10">10</button><small>mm</small></span>
+        <button data-x="sens" title="Extruder de l’autre côté">⇅</button>
+        <button data-x="ok" class="cq-ok">Valider</button>
+      </div>
+      <div class="cq-pave" hidden>
+        <div class="cq-pave-v">0</div>
+        ${['7', '8', '9', '4', '5', '6', '1', '2', '3', ',', '0', '⌫'].map((k) => `<button data-k="${k}">${k}</button>`).join('')}
+        <button data-k="annuler" class="cq-pave-x">Annuler</button><button data-k="ok" class="cq-ok">OK</button>
       </div>
       <div class="cq-zoom"><button data-z="-1" title="Zoomer">+</button><button data-z="1" title="Dézoomer">−</button></div>
       <button class="cq-diag-btn" title="Voir ce que le stylet et la molette envoient">Stylet ?</button>
@@ -164,6 +198,11 @@ export class EspaceCroquis {
     this.diag = h.querySelector('.cq-diag');
     h.querySelector('.cq-diag-btn').onclick = () => { this.diag.hidden = !this.diag.hidden; };
     this.sel = new Set();
+    this.pas = 5;
+    this.barreExt = h.querySelector('.cq-ext'); this.pave = h.querySelector('.cq-pave');
+    this.barreExt.querySelectorAll('[data-x]').forEach((b) => (b.onclick = () => this.actionExt(b.dataset.x)));
+    this.barreExt.querySelectorAll('[data-pas]').forEach((b) => (b.onclick = () => { this.pas = +b.dataset.pas; this.barreExt.querySelectorAll('[data-pas]').forEach((x) => x.classList.toggle('actif', x === b)); }));
+    this.pave.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => this.touchePave(b.dataset.k)));
     h.querySelector('[data-a="annuler"]').onclick = () => this.cbAnnuler?.();
     h.querySelector('[data-a="refaire"]').onclick = () => this.cbRefaire?.();
     this.pilule.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => this.regler(b.dataset.g)));
@@ -172,8 +211,9 @@ export class EspaceCroquis {
   choisirOutil(o) {
     this.outil = o;
     this.hote.querySelectorAll('[data-o]').forEach((b) => b.classList.toggle('actif', b.dataset.o === o));
+    if (o !== 'extruder' && this.ext) this.finirExtrusion(true);
     if (o !== 'fleche' && this.sel?.size) { this.sel.clear(); this.majChoix(); this.rafraichir(); }
-    this.message({ fleche: 'Touche un trait pour le choisir, puis Supprimer. Touche le vide pour tout lâcher.', main: 'Glisse le stylet pour décaler la vue.', crayon: 'Dessine sur le plan. Bouton du stylet : décaler · molette : zoom · boule : tourner.', gomme: 'Touche ou frotte les traits à effacer.', arete: 'Trace l’arête (un trait droit) : la face suivante va pivoter dessus.' }[o]);
+    this.message({ fleche: 'Touche un trait pour le choisir, puis Supprimer. Touche le vide pour tout lâcher.', main: 'Glisse le stylet pour décaler la vue.', crayon: 'Dessine sur le plan. Bouton du stylet : décaler · molette : zoom · boule : tourner.', gomme: 'Touche ou frotte les traits à effacer.', arete: 'Trace l’arête (un trait droit) : la face suivante va pivoter dessus.', extruder: 'Touche une forme fermée (ou un volume) puis glisse le stylet vers le haut pour lui donner de l’épaisseur.' }[o]);
   }
   message(t) { this.info.textContent = t || ''; }
 
@@ -221,7 +261,8 @@ export class EspaceCroquis {
   rafraichir() {
     const d = this.d;
     if (!d.plans.some((p) => p.id === d.actif)) d.actif = d.plans[0].id;
-    if (this.sel?.size) { for (const id of [...this.sel]) if (!d.traits.some((t) => t.id === id)) this.sel.delete(id); this.majChoix(); }
+    if (this.sel?.size) { for (const id of [...this.sel]) if (!d.traits.some((t) => t.id === id) && !(d.volumes || []).some((v) => v.id === id)) this.sel.delete(id); this.majChoix(); }
+    if (this.ext && !(d.volumes || []).some((v) => v === this.ext.v)) { this.ext = null; this.barreExt.hidden = true; this.pave.hidden = true; }
     const s = this.sombre();
     this.renderer.setClearColor(s ? 0x2a2c30 : 0xf3f1ec);
     this.sol.material.color.set(s ? 0xffffff : 0x000000); this.sol.material.opacity = s ? 0.07 : 0.1;
@@ -235,6 +276,7 @@ export class EspaceCroquis {
       const l = this.ligne(pts, mat, t.ferme); l.userData.trait = t; l.userData.pts = pts;
       this.groupeTraits.add(l);
     }
+    this.dessinerVolumes();
     this.dessinerPlan();
     if (!this.plan().parent) this.pilule.hidden = true; else if (!this.pilule.hidden) this.majPilule();
     this.rendre();
@@ -376,20 +418,30 @@ export class EspaceCroquis {
     window.addEventListener('keydown', (e) => {
       if (visible()) this.journal(e);
       if (visible() && (e.key === 'Delete' || e.key === 'Backspace') && this.sel.size && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); this.supprimerChoix(); return; }
+      if (visible() && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const k = e.key, c = e.code;
+        if (k === '+' || c === 'NumpadAdd' || k === 'PageUp') { e.preventDefault(); this.zoomer(auCentre(), -120); return; }
+        if (k === '-' || c === 'NumpadSubtract' || k === 'PageDown') { e.preventDefault(); this.zoomer(auCentre(), 120); return; }
+        if (k === ' ' || c === 'Space') { e.preventDefault(); this.espace = true; return; }
+        if (k === 'Enter' && this.ext) { e.preventDefault(); this.finirExtrusion(true); return; }
+        if (k === 'Escape') { if (this.ext) this.finirExtrusion(true); this.choisirOutil('crayon'); return; }
+      }
       if (!visible() || !(e.ctrlKey || e.metaKey)) return;
       const k = e.key, c = e.code;
       const plus = k === '+' || k === '=' || c === 'NumpadAdd' || c === 'Equal', moins = k === '-' || k === '_' || c === 'NumpadSubtract' || c === 'Minus';
       if (plus || moins) { e.preventDefault(); e.stopPropagation(); this.zoomer(auCentre(), plus ? -120 : 120); }
       else if (k === '0' || c === 'Numpad0' || c === 'Digit0') { e.preventDefault(); this.faceAuPlan(true); }
     }, { capture: true });
+    window.addEventListener('keyup', (e) => { if (e.key === ' ' || e.code === 'Space') this.espace = false; });
     el.addEventListener('pointerdown', (e) => {
       this.fermerListe();
       el.setPointerCapture(e.pointerId);
       this.journal(e);
-      if (e.button === 2 || e.button === 1 || (e.buttons & 6) || (e.button === 0 && (e.altKey || this.outil === 'main'))) { this.geste = { type: 'decaler', x: e.clientX, y: e.clientY }; return; }
+      if (e.button === 2 || e.button === 1 || (e.buttons & 6) || (e.button === 0 && (e.altKey || this.espace || this.outil === 'main'))) { this.geste = { type: 'decaler', x: e.clientX, y: e.clientY }; return; }
       if (e.button === 5 || (e.buttons & 32)) { this.geste = { type: 'gomme', effaces: new Set() }; this.gommer(e); return; } // bout gomme du stylet
       if (e.button !== 0) return;
       if (this.outil === 'fleche') { this.choisirSous(e); return; }
+      if (this.outil === 'extruder') { this.debutExtrusion(e); return; }
       if (this.outil === 'gomme') { this.geste = { type: 'gomme', effaces: new Set() }; this.gommer(e); return; }
       const X = this.surPlan(e);
       if (!X) { this.message('Ce plan est vu par la tranche : touche « Face » pour te remettre en face.'); return; }
@@ -410,6 +462,7 @@ export class EspaceCroquis {
       if (!g) return;
       if (g.type === 'decaler') { this.decaler(e.clientX - g.x, e.clientY - g.y); g.x = e.clientX; g.y = e.clientY; return; }
       if (g.type === 'gomme') { this.gommer(e); return; }
+      if (g.type === 'extruder') { this.tirerExtrusion(e); return; }
       if (g.type === 'trait') {
         const evs = e.getCoalescedEvents?.() || [e];
         for (const c of evs.length ? evs : [e]) {
@@ -426,6 +479,7 @@ export class EspaceCroquis {
       const g = this.geste; this.geste = null;
       if (!g) return;
       if (g.type === 'trait') this.finirTrait(g);
+      if (g.type === 'extruder' && g.bouge) this.changer?.('Croquis : épaisseur');
       if (g.type === 'gomme' && g.effaces.size) { this.d.traits = this.d.traits.filter((t) => !g.effaces.has(t)); this.changer?.('Croquis : effacer'); this.rafraichir(); }
       if (this.direct) { this.scene.remove(this.direct); this.direct.geometry.dispose(); this.direct = null; this.rendre(); }
     };
@@ -448,6 +502,113 @@ export class EspaceCroquis {
     this.direct = this.ligne(g.pts.map((ab) => this.versMonde(g.plan, ab, R)), this.materiau(this.outil === 'arete' ? 'arete' : 'direct'));
     this.scene.add(this.direct); this.rendre();
   }
+  // ---------- volumes (extrusions) ----------
+  formeDe(t) {
+    let pts = this.pointsLisses(t).map((q) => [q[0], q[1]]);
+    if (pts.length > 2 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.5) pts = pts.slice(0, -1);
+    return pts;
+  }
+  dessinerVolumes() {
+    this.groupeVolumes.children.forEach((o) => o.geometry?.dispose());
+    this.groupeVolumes.clear();
+    const s = this.sombre();
+    for (const v of this.d.volumes || []) {
+      const t = this.d.traits.find((x) => x.id === v.trait), p = t && this.plan(t.plan);
+      if (!p || !v.ep) continue;
+      const pts = this.formeDe(t); if (pts.length < 3) continue;
+      const forme = new THREE.Shape(pts.map(([a, b]) => new THREE.Vector2(a, b)));
+      const g = new THREE.ExtrudeGeometry(forme, { depth: Math.abs(v.ep), bevelEnabled: false, curveSegments: 1 });
+      const R = this.repere(p);
+      const m = new THREE.Matrix4().makeBasis(R.u, R.v, R.n).setPosition(R.o);
+      if (v.ep < 0) m.multiply(new THREE.Matrix4().makeTranslation(0, 0, v.ep));
+      const choisi = this.sel?.has(v.id) || this.ext?.v === v;
+      const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: choisi ? 0x9cc8ff : s ? 0xd9d4ca : 0xe9e4da, roughness: 0.85, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+      mesh.applyMatrix4(m); mesh.userData.volume = v;
+      const aretes = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: choisi ? 0x4ea3ff : s ? 0x1d1e21 : 0x3a3b3f }));
+      aretes.applyMatrix4(m);
+      this.groupeVolumes.add(mesh, aretes);
+    }
+  }
+  // toucher une forme fermée (ou un volume déjà fait) : l'extrusion démarre, on tire pour l'épaisseur
+  debutExtrusion(e) {
+    const d = this.d; d.volumes ||= [];
+    let v = this.volumeSous(e);
+    const t = v ? null : this.traitSous(e);
+    if (!v && !t) { if (this.ext) this.finirExtrusion(true); return this.message('Touche une forme fermée pour l’extruder.'); }
+    if (t?.arete) return this.message('Une arête ne s’extrude pas : touche une forme fermée.');
+    if (!v) {
+      if (this.ext && this.ext.v.trait === t.id) v = this.ext.v;
+      else {
+        v = d.volumes.find((x) => x.trait === t.id);
+        if (!v) {
+          if (!t.ferme) { t.ferme = true; this.cache.delete(t); this.message('Forme fermée automatiquement.'); }
+          v = { id: this.nouvelId('V'), trait: t.id, ep: 0 };
+          d.volumes.push(v);
+        }
+      }
+    }
+    if (this.ext && this.ext.v !== v) this.finirExtrusion(false);
+    const t2 = d.traits.find((x) => x.id === v.trait), p = this.plan(t2.plan), R = this.repere(p);
+    // on tire vers le haut = plus épais, vers le bas = moins ; côté = celui d'où l'on regarde (⇅ pour changer)
+    const c = this.formeDe(t2).reduce((s, q, i, a) => [s[0] + q[0] / a.length, s[1] + q[1] / a.length], [0, 0]);
+    const C = this.versMonde(p, c, R);
+    const sg = v.ep ? Math.sign(v.ep) : (this.camera.position.clone().sub(C).dot(R.n) >= 0 ? 1 : -1);
+    const e0 = this.versEcran(C), e1 = this.versEcran(C.clone().addScaledVector(R.n, 100)), L = Math.hypot(e1[0] - e0[0], e1[1] - e0[1]);
+    this.ext = { v, ep0: v.ep || 0 };
+    this.geste = { type: 'extruder', x0: e.clientX, y0: e.clientY, ppm: this.pixelsParMm(C), ep0: Math.abs(v.ep || 0), sg, bouge: false };
+    this.barreExt.hidden = false; this.majExt();
+    this.rafraichir();
+    // pile en face : on tourne un peu la vue pour voir l'épaisseur
+    if (L <= 15 && !this.dejaTourne) { this.dejaTourne = true; setTimeout(() => this.vueTroisQuarts(C), 0); }
+  }
+  tirerExtrusion(e) {
+    const g = this.geste, v = this.ext?.v; if (!v) return;
+    if (Math.abs(e.clientY - g.y0) > 3) g.bouge = true;
+    if (!g.bouge) return;
+    const k = -(e.clientY - g.y0) / g.ppm;
+    const ep = g.sg * Math.max(0, Math.round((g.ep0 + k) / this.pas) * this.pas);
+    if (ep !== v.ep) { v.ep = ep; this.majExt(); this.rafraichir(); }
+  }
+  majExt() { const v = this.ext?.v; if (v) this.barreExt.querySelector('.cq-ext-v').textContent = `${String(Math.abs(v.ep)).replace('.', ',')} mm`; }
+  actionExt(a) {
+    const v = this.ext?.v; if (!v) return;
+    if (a === 'ok') return this.finirExtrusion(true);
+    if (a === 'pave') { this.saisie = ''; this.pave.querySelector('.cq-pave-v').textContent = String(Math.abs(v.ep)).replace('.', ','); this.pave.hidden = false; return; }
+    const sg = v.ep < 0 ? -1 : 1;
+    if (a === 'plus') v.ep = sg * (Math.abs(v.ep) + this.pas);
+    if (a === 'moins') v.ep = sg * Math.max(0, Math.abs(v.ep) - this.pas);
+    if (a === 'sens') v.ep = -v.ep;
+    this.changer?.('Croquis : épaisseur'); this.majExt(); this.rafraichir();
+  }
+  touchePave(k) {
+    const v = this.ext?.v; if (!v) return;
+    if (k === 'annuler') { this.pave.hidden = true; return; }
+    if (k === 'ok') {
+      const n = parseFloat((this.saisie || '').replace(',', '.'));
+      if (n > 0) { v.ep = (v.ep < 0 ? -1 : 1) * Math.round(n * 10) / 10; this.changer?.('Croquis : épaisseur'); this.majExt(); this.rafraichir(); }
+      this.pave.hidden = true; return;
+    }
+    if (k === '⌫') this.saisie = (this.saisie || '').slice(0, -1);
+    else if (k === ',') { if (!(this.saisie || '').includes(',')) this.saisie = (this.saisie || '0') + ','; }
+    else if ((this.saisie || '').length < 7) this.saisie = (this.saisie || '') + k;
+    this.pave.querySelector('.cq-pave-v').textContent = this.saisie || '0';
+  }
+  finirExtrusion(cacher) {
+    const v = this.ext?.v;
+    if (v && !v.ep) { this.d.volumes = this.d.volumes.filter((x) => x !== v); }
+    this.ext = null;
+    if (cacher) { this.barreExt.hidden = true; this.pave.hidden = true; }
+    this.rafraichir();
+  }
+  vueTroisQuarts(C) {
+    const off = this.camera.position.clone().sub(this.cible), dist = off.length();
+    const q = new THREE.Quaternion().setFromAxisAngle(HAUT, -0.6);
+    const droite = new THREE.Vector3().crossVectors(this.camera.up, off).normalize();
+    const q2 = new THREE.Quaternion().setFromAxisAngle(droite, -0.4);
+    const o2 = off.clone().normalize().applyQuaternion(q).applyQuaternion(q2).multiplyScalar(dist);
+    if (o2.y < 0) o2.y = Math.abs(o2.y);
+    this.allerVers(C.clone().add(o2), C.clone(), HAUT.clone(), 450);
+  }
   // trait sous le stylet (à 12 px près), le plus proche
   traitSous(e) {
     const r = this.zone.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
@@ -464,8 +625,13 @@ export class EspaceCroquis {
     }
     return best;
   }
+  volumeSous(e) {
+    const rc = new THREE.Raycaster(); rc.ray.copy(this.rayon(e));
+    const hit = rc.intersectObjects(this.groupeVolumes.children.filter((o) => o.isMesh), false)[0];
+    return hit?.object.userData.volume || null;
+  }
   choisirSous(e) {
-    const t = this.traitSous(e);
+    const t = this.traitSous(e) || this.volumeSous(e);
     if (!t) this.sel.clear();
     else if (this.sel.has(t.id)) this.sel.delete(t.id);
     else this.sel.add(t.id);
@@ -474,7 +640,7 @@ export class EspaceCroquis {
   majChoix() {
     const b = this.hote.querySelector('[data-a="suppr"]');
     if (b) b.disabled = !this.sel.size;
-    if (this.outil === 'fleche') this.message(this.sel.size ? `${this.sel.size} trait${this.sel.size > 1 ? 's' : ''} choisi${this.sel.size > 1 ? 's' : ''} : touche Supprimer.` : 'Touche un trait pour le choisir, puis Supprimer.');
+    if (this.outil === 'fleche') this.message(this.sel.size ? `${this.sel.size} objet${this.sel.size > 1 ? 's' : ''} choisi${this.sel.size > 1 ? 's' : ''} : touche Supprimer.` : 'Touche un trait pour le choisir, puis Supprimer.');
   }
   supprimerChoix() {
     if (!this.sel.size) return;
@@ -484,12 +650,13 @@ export class EspaceCroquis {
     let encore = true;
     while (encore) { encore = false; for (const p of this.d.plans) if (p.parent && plansOtes.has(p.parent) && !plansOtes.has(p.id)) { plansOtes.add(p.id); encore = true; } }
     this.d.traits = this.d.traits.filter((t) => !ids.has(t.id) && !plansOtes.has(t.plan));
+    this.d.volumes = (this.d.volumes || []).filter((v) => !ids.has(v.id) && this.d.traits.some((t) => t.id === v.trait));
     this.d.plans = this.d.plans.filter((p) => !plansOtes.has(p.id));
     const n = ids.size;
     this.sel = new Set(); this.majChoix();
     this.changer?.('Croquis : supprimer');
     this.rafraichir();
-    this.message(`${n} trait${n > 1 ? 's' : ''} supprimé${n > 1 ? 's' : ''}.`);
+    this.message(`${n} objet${n > 1 ? 's' : ''} supprimé${n > 1 ? 's' : ''}.`);
   }
   // recadre sur tous les dessins, sans changer l'angle de vue
   toutVoir(anime = true) {
