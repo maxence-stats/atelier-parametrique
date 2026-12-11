@@ -13911,7 +13911,7 @@ function croquisVide() {
   return { plans: [{ id: 'P1', nom: 'Face', o: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0] }], actif: 'P1', traits: [], compteur: 1 };
 }
 
-const VERSION_CROQUIS = '11/12 22:40';
+const VERSION_CROQUIS = '11/12 22:45';
 const ICONES = {
   extruder: '<path d="M4 15l8 4 8-4-8-4z"/><path d="M12 11V3"/><path d="M9 6l3-3 3 3"/>',
   fleche: '<path d="M6 3l12 9-5.5 1.2L16 20l-2.6 1.2-3.3-6.6L6 18z"/>',
@@ -14029,7 +14029,7 @@ class EspaceCroquis {
     this.hote.querySelectorAll('[data-o]').forEach((b) => b.classList.toggle('actif', b.dataset.o === o));
     if (o !== 'extruder' && this.ext) this.finirExtrusion(true);
     if (o !== 'fleche' && this.sel?.size) { this.sel.clear(); this.majChoix(); this.rafraichir(); }
-    this.message({ fleche: 'Touche un trait pour le choisir, puis Supprimer. Touche le vide pour tout lâcher.', main: 'Glisse le stylet pour décaler la vue.', crayon: 'Dessine sur le plan. Bouton du stylet : décaler · molette : zoom · boule : tourner.', gomme: 'Touche ou frotte les traits à effacer.', arete: 'Trace l’arête (un trait droit) : la face suivante va pivoter dessus.', extruder: 'Touche une forme fermée (ou un volume) puis glisse le stylet vers le haut pour lui donner de l’épaisseur.' }[o]);
+    this.message({ fleche: 'Touche un trait pour le choisir, puis Supprimer. Touche le vide pour tout lâcher.', main: 'Glisse le stylet pour décaler la vue.', crayon: 'Dessine sur le plan. Bouton du bas (clic droit) ou Espace : décaler · Alt : tourner · molette : zoom.', gomme: 'Touche ou frotte les traits à effacer.', arete: 'Trace l’arête (un trait droit) : la face suivante va pivoter dessus.', extruder: 'Touche une forme fermée (ou un volume) puis glisse le stylet vers le haut pour lui donner de l’épaisseur.' }[o]);
   }
   message(t) { this.info.textContent = t || ''; }
 
@@ -14203,10 +14203,10 @@ class EspaceCroquis {
   }
   tourner(dx, dy) {
     const off = this.camera.position.clone().sub(this.cible);
-    const qy = new THREE.Quaternion().setFromAxisAngle(HAUT, -dx * 0.008);
+    const qy = new THREE.Quaternion().setFromAxisAngle(HAUT, -dx * 0.005);
     off.applyQuaternion(qy); this.camera.up.applyQuaternion(qy);
     const droite = new THREE.Vector3().crossVectors(this.camera.up, off).normalize();
-    const qx = new THREE.Quaternion().setFromAxisAngle(droite, -dy * 0.008);
+    const qx = new THREE.Quaternion().setFromAxisAngle(droite, -dy * 0.005);
     const off2 = off.clone().applyQuaternion(qx), up2 = this.camera.up.clone().applyQuaternion(qx);
     if (up2.y > 0.02) { off.copy(off2); this.camera.up.copy(up2); }
     // on redresse doucement la verticale quand on tourne en 3D libre
@@ -14234,11 +14234,13 @@ class EspaceCroquis {
     window.addEventListener('keydown', (e) => {
       if (visible()) this.journal(e);
       if (visible() && (e.key === 'Delete' || e.key === 'Backspace') && this.sel.size && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); this.supprimerChoix(); return; }
+      if (visible() && e.key === 'Alt') { e.preventDefault(); this.alt = true; return; }
       if (visible() && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const k = e.key, c = e.code;
         if (k === '+' || c === 'NumpadAdd' || k === 'PageUp') { e.preventDefault(); this.zoomer(auCentre(), -120); return; }
         if (k === '-' || c === 'NumpadSubtract' || k === 'PageDown') { e.preventDefault(); this.zoomer(auCentre(), 120); return; }
         if (k === ' ' || c === 'Space') { e.preventDefault(); this.espace = true; return; }
+        if (k === 'Alt') { e.preventDefault(); this.alt = true; return; }
         if (k === 'Enter' && this.ext) { e.preventDefault(); this.finirExtrusion(true); return; }
         if (k === 'Escape') { if (this.ext) this.finirExtrusion(true); this.choisirOutil('crayon'); return; }
       }
@@ -14248,12 +14250,17 @@ class EspaceCroquis {
       if (plus || moins) { e.preventDefault(); e.stopPropagation(); this.zoomer(auCentre(), plus ? -120 : 120); }
       else if (k === '0' || c === 'Numpad0' || c === 'Digit0') { e.preventDefault(); this.faceAuPlan(true); }
     }, { capture: true });
-    window.addEventListener('keyup', (e) => { if (e.key === ' ' || e.code === 'Space') this.espace = false; });
+    window.addEventListener('keyup', (e) => {
+      if (e.key === ' ' || e.code === 'Space') this.espace = false;
+      if (e.key === 'Alt') { this.alt = false; if (visible()) e.preventDefault(); } // pas de menu du navigateur
+    });
+    window.addEventListener('blur', () => { this.espace = false; this.alt = false; });
     el.addEventListener('pointerdown', (e) => {
       this.fermerListe();
       el.setPointerCapture(e.pointerId);
       this.journal(e);
-      if (e.button === 2 || e.button === 1 || (e.buttons & 6) || (e.button === 0 && (e.altKey || this.espace || this.outil === 'main'))) { this.geste = { type: 'decaler', x: e.clientX, y: e.clientY }; return; }
+      if (e.button === 2 || e.button === 1 || (e.buttons & 6) || (e.button === 0 && (this.espace || this.outil === 'main'))) { this.geste = { type: 'decaler', x: e.clientX, y: e.clientY }; return; }
+      if (e.button === 0 && (e.altKey || this.alt)) { this.geste = { type: 'tourner', x: e.clientX, y: e.clientY }; return; }
       if (e.button === 5 || (e.buttons & 32)) { this.geste = { type: 'gomme', effaces: new Set() }; this.gommer(e); return; } // bout gomme du stylet
       if (e.button !== 0) return;
       if (this.outil === 'fleche') { this.choisirSous(e); return; }
@@ -14267,7 +14274,7 @@ class EspaceCroquis {
     });
     el.addEventListener('pointermove', (e) => {
       const g = this.geste;
-      if (((e.buttons & 6) || (e.buttons & 1 && e.altKey)) && g?.type !== 'decaler') {
+      if ((e.buttons & 6) && g?.type !== 'decaler') {
         // bouton du stylet pressé en cours de route : on passe en décalage (le trait commencé est abandonné)
         if (this.direct) { this.scene.remove(this.direct); this.direct.geometry.dispose(); this.direct = null; }
         if (this.diagDernierBoutons !== e.buttons) this.journal(e);
@@ -14276,6 +14283,7 @@ class EspaceCroquis {
       }
       if (this.diagDernierBoutons !== e.buttons) this.journal(e);
       if (!g) return;
+      if (g.type === 'tourner') { this.tourner(e.clientX - g.x, e.clientY - g.y); g.x = e.clientX; g.y = e.clientY; return; }
       if (g.type === 'decaler') { this.decaler(e.clientX - g.x, e.clientY - g.y); g.x = e.clientX; g.y = e.clientY; return; }
       if (g.type === 'gomme') { this.gommer(e); return; }
       if (g.type === 'extruder') { this.tirerExtrusion(e); return; }
