@@ -106,7 +106,7 @@ export function croquisVide() {
   return { plans: [{ id: 'P1', nom: 'Face', o: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0] }], actif: 'P1', traits: [], compteur: 1 };
 }
 
-export const VERSION_CROQUIS = '11/12 23:40';
+export const VERSION_CROQUIS = '11/12 23:50';
 const ICONES = {
   extruder: '<path d="M4 15l8 4 8-4-8-4z"/><path d="M12 11V3"/><path d="M9 6l3-3 3 3"/>',
   libre: '<path d="M4 18c3-1 4-6 7-7s4 3 7 1"/><path d="M4 6l4-2 4 2-4 2z"/><path d="M16 4v6M13 7h6"/>',
@@ -234,10 +234,11 @@ export class EspaceCroquis {
     this.outil = o;
     this.hote.querySelectorAll('[data-o]').forEach((b) => b.classList.toggle('actif', b.dataset.o === o));
     if (o !== 'extruder' && this.ext) this.finirExtrusion(true);
+    if (o !== 'extruder' && this.survol) { this.scene.remove(this.survol); this.survol.geometry.dispose(); this.survol = null; }
     if (o !== 'persp') this.fermerAxe();
     if (this.scene) { this.dessinerCoins(); this.dessinerPlan(); this.rendre(); }
     if (o !== 'fleche' && this.sel?.size) { this.sel.clear(); this.majChoix(); this.rafraichir(); }
-    this.message({ fleche: 'Touche un trait pour le choisir, puis Supprimer. Touche le vide pour tout lâcher.', main: 'Glisse le stylet pour décaler la vue.', crayon: 'Dessine sur le plan. Bouton du bas (clic droit) ou Espace : décaler · Alt : tourner · molette : zoom.', gomme: 'Touche ou frotte les traits à effacer.', persp: 'Dessine le volume en perspective : traits droits, ils suivent X, Y ou Z et s’accrochent aux coins. Commence au sol ou sur un coin.', libre: 'Dessine dans l’espace : le trait part face à la vue, à la profondeur du trait ou du volume touché.', arete: 'Trace l’arête (un trait droit) : la face suivante va pivoter dessus.', extruder: 'Touche le bord d’une forme (forme entière) ou l’intérieur d’une zone, puis glisse vers le haut.' }[o]);
+    this.message({ fleche: 'Touche un trait pour le choisir, puis Supprimer. Touche le vide pour tout lâcher.', main: 'Glisse le stylet pour décaler la vue.', crayon: 'Dessine sur le plan. Bouton du bas (clic droit) ou Espace : décaler · Alt : tourner · molette : zoom.', gomme: 'Touche ou frotte les traits à effacer.', persp: 'Dessine le volume en perspective : traits droits, ils suivent X, Y ou Z et s’accrochent aux coins. Commence au sol ou sur un coin.', libre: 'Dessine dans l’espace : le trait part face à la vue, à la profondeur du trait ou du volume touché.', arete: 'Trace l’arête (un trait droit) : la face suivante va pivoter dessus.', extruder: 'Survole : ce qui devient vert est extrudable. Touche puis glisse : vers le haut d’un côté, vers le bas de l’autre.' }[o]);
   }
   message(t) { this.info.textContent = t || ''; }
 
@@ -536,6 +537,7 @@ export class EspaceCroquis {
         return;
       }
       if (this.diagDernierBoutons !== e.buttons) this.journal(e);
+      if (!g && this.outil === 'extruder' && !e.buttons) { this.survolExtrusion(e); return; }
       if (!g) return;
       if (g.type === 'tourner') { this.tourner(e.clientX - g.x, e.clientY - g.y); g.x = e.clientX; g.y = e.clientY; return; }
       if (g.type === 'decaler') { this.decaler(e.clientX - g.x, e.clientY - g.y); g.x = e.clientX; g.y = e.clientY; return; }
@@ -831,6 +833,7 @@ export class EspaceCroquis {
   }
   // toucher une forme fermée (ou un volume déjà fait) : l'extrusion démarre, on tire pour l'épaisseur
   debutExtrusion(e) {
+    if (this.survol) { this.scene.remove(this.survol); this.survol.geometry.dispose(); this.survol = null; }
     const d = this.d; d.volumes ||= [];
     let v = this.volumeSous(e);
     let t = v ? null : this.traitSous(e);
@@ -874,10 +877,11 @@ export class EspaceCroquis {
     if (Math.abs(e.clientY - g.y0) > 3) g.bouge = true;
     if (!g.bouge) return;
     const k = -(e.clientY - g.y0) / g.ppm;
-    const ep = g.sg * Math.max(0, Math.round((g.ep0 + k) / this.pas) * this.pas);
+    // on peut traverser le plan : en descendant sous zéro, l'épaisseur part de l'autre côté
+    const ep = g.sg * Math.round((g.ep0 + k) / this.pas) * this.pas;
     if (ep !== v.ep) { v.ep = ep; this.majExt(); this.rafraichir(); }
   }
-  majExt() { const v = this.ext?.v; if (v) this.barreExt.querySelector('.cq-ext-v').textContent = `${String(Math.abs(v.ep)).replace('.', ',')} mm`; }
+  majExt() { const v = this.ext?.v; if (v) this.barreExt.querySelector('.cq-ext-v').textContent = `${v.ep < 0 ? '− ' : ''}${String(Math.abs(v.ep)).replace('.', ',')} mm`; }
   actionExt(a) {
     const v = this.ext?.v; if (!v) return;
     if (a === 'ok') return this.finirExtrusion(true);
@@ -900,6 +904,32 @@ export class EspaceCroquis {
     else if (k === ',') { if (!(this.saisie || '').includes(',')) this.saisie = (this.saisie || '0') + ','; }
     else if ((this.saisie || '').length < 7) this.saisie = (this.saisie || '') + k;
     this.pave.querySelector('.cq-pave-v').textContent = this.saisie || '0';
+  }
+  // au survol en mode Extruder : la forme ou la zone qui sera prise se colore en vert
+  formeExtrudable(e) {
+    const v = this.volumeSous(e); if (v) return { v };
+    const t = this.traitSous(e);
+    if (t && !t.arete && !t.p3 && t.plan) return { trait: t.id, trous: [], plan: this.d.plans.find((p) => p.id === t.plan), ouverte: !t.ferme };
+    return this.zoneSous(e);
+  }
+  survolExtrusion(e) {
+    if (this.attSurvol) return;
+    this.attSurvol = requestAnimationFrame(() => {
+      this.attSurvol = 0;
+      if (this.survol) { this.scene.remove(this.survol); this.survol.geometry.dispose(); this.survol = null; }
+      const z = this.formeExtrudable(e);
+      if (z && !z.v && z.plan) {
+        const t = this.d.traits.find((x) => x.id === z.trait);
+        const forme = new THREE.Shape(this.formeDe(t).map(([a, b]) => new THREE.Vector2(a, b)));
+        for (const id of z.trous) { const h = this.d.traits.find((x) => x.id === id); if (h) forme.holes.push(new THREE.Path(this.formeDe(h).map(([a, b]) => new THREE.Vector2(a, b)))); }
+        const R = this.repere(z.plan);
+        this.survol = new THREE.Mesh(new THREE.ShapeGeometry(forme), new THREE.MeshBasicMaterial({ color: 0x4caf6a, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false, depthTest: false }));
+        this.survol.applyMatrix4(new THREE.Matrix4().makeBasis(R.u, R.v, R.n).setPosition(R.o));
+        this.survol.renderOrder = 6; this.scene.add(this.survol);
+        this.message(z.ouverte ? '✓ Extrudable (la forme sera fermée)' : z.trous.length ? `✓ Extrudable : zone avec ${z.trous.length} trou${z.trous.length > 1 ? 's' : ''}` : '✓ Extrudable');
+      } else this.message(z?.v ? '✓ Volume : tire pour changer l’épaisseur' : 'Touche une forme fermée ou l’intérieur d’une zone.');
+      this.rendre();
+    });
   }
   finirExtrusion(cacher) {
     const v = this.ext?.v;
@@ -1012,7 +1042,7 @@ export class EspaceCroquis {
     if (this.outil === 'arete') return this.creerArete(g);
     // fermeture automatique : le stylet revient près du départ
     const [x0, y0] = g.ecran[0];
-    const ferme = longEcran > 80 && Math.hypot(x1 - x0, y1 - y0) < Math.max(14, longEcran * 0.04);
+    const ferme = longEcran > 60 && Math.hypot(x1 - x0, y1 - y0) < Math.max(30, longEcran * 0.12);
     const pts = g.pts.map(([a, b]) => [r1(a), r1(b)]);
     if (ferme) pts.pop();
     const t = { id: this.nouvelId('T'), plan: g.plan.id, pts, ferme: ferme || undefined };

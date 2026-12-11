@@ -1,0 +1,20 @@
+import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
+const b = await chromium.launch({executablePath:'/usr/bin/google-chrome'});
+const p = await b.newPage({viewport:{width:1536,height:730}});
+const errs=[]; p.on('pageerror',e=>errs.push(e.message)); p.on('console',m=>{if(m.type()==='error')errs.push(m.text())});
+await p.route(/^https?:\/\/(?!localhost)/, r=>r.abort());
+await p.goto(process.argv[2]); await p.waitForTimeout(2500);
+await p.evaluate(()=>localStorage.clear()); await p.reload(); await p.waitForTimeout(2500);
+await p.click('[data-onglet="croquis"]'); await p.waitForTimeout(800);
+const z = await p.locator('#vue-croquis canvas').boundingBox(); const cx=z.x+z.width/2, cy=z.y+z.height/2;
+const trace = async (pts) => { await p.mouse.move(...pts[0]); await p.mouse.down(); for (const q of pts.slice(1)) await p.mouse.move(...q,{steps:5}); await p.mouse.up(); await p.waitForTimeout(150); };
+// fin à 25 px du départ
+await trace([[cx-200,cy-100],[cx+150,cy-100],[cx+150,cy+100],[cx-200,cy+100],[cx-205,cy-78]]);
+console.log('fermé', await p.evaluate(()=>window.__croquis3d.d.traits[0].ferme));
+await p.click('[data-o="extruder"]');
+await p.mouse.move(cx,cy,{steps:3}); await p.waitForTimeout(150);
+console.log('survol:', await p.locator('.cq-info').textContent(), !!(await p.evaluate(()=>window.__croquis3d.survol)));
+await p.mouse.down(); await p.mouse.move(cx,cy-40,{steps:5}); await p.waitForTimeout(600); await p.mouse.move(cx,cy+60,{steps:10}); await p.mouse.up(); await p.waitForTimeout(200);
+console.log('ep (vers le bas, traverse)', await p.evaluate(()=>window.__croquis3d.d.volumes[0]?.ep), await p.locator('.cq-ext-v').textContent());
+await p.screenshot({path:'/tmp/cq/x1.png'});
+console.log('erreurs', errs); await b.close();
