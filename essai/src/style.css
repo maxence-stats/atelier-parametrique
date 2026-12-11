@@ -487,3 +487,39 @@ html.sombre .cad-osnap label.on { background: var(--accent-doux); color: #f0b384
 .badge-essai { font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: .06em; color: #fff; background: #b5652d; border-radius: 4px; padding: 1px 5px; margin-left: 6px; vertical-align: middle; }
 html.sombre .badge-essai { background: #c8773c; }
 html.sombre .btn-croquis { background: #c8773c !important; border-color: #c8773c !important; }
+
+/* ---------- Croquis 3D (stylet) : espace épuré ---------- */
+.vue-croquis { position: relative; overflow: hidden; background: #f3f1ec; }
+html.sombre .vue-croquis { background: #2a2c30; }
+.cq-zone { position: absolute; inset: 0; }
+.cq-zone canvas { display: block; cursor: crosshair; }
+.cq-outils { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 16px; background: rgba(255,255,255,.82); box-shadow: 0 4px 18px rgba(0,0,0,.12); backdrop-filter: blur(6px); }
+html.sombre .cq-outils { background: rgba(38,40,44,.88); box-shadow: 0 4px 18px rgba(0,0,0,.35); }
+.cq-outils button { width: 64px; height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: 12px; background: transparent; color: #3a3b3f; cursor: pointer; font: 500 10.5px/1 var(--police, inherit); }
+html.sombre .cq-outils button { color: #d9d7d2; }
+.cq-outils button:hover { background: rgba(0,0,0,.06); }
+html.sombre .cq-outils button:hover { background: rgba(255,255,255,.07); }
+.cq-outils button.actif { background: #c8773c; color: #fff; }
+.cq-sep { height: 1px; margin: 2px 8px; background: rgba(0,0,0,.1); }
+html.sombre .cq-sep { background: rgba(255,255,255,.1); }
+.cq-liste { position: absolute; left: 100px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 14px; background: rgba(255,255,255,.95); box-shadow: 0 4px 18px rgba(0,0,0,.15); min-width: 170px; }
+html.sombre .cq-liste { background: rgba(38,40,44,.96); }
+.cq-liste button { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border: 0; border-radius: 10px; background: transparent; color: inherit; font-size: 14px; cursor: pointer; text-align: left; }
+.cq-liste button small { opacity: .55; font-size: 11px; }
+.cq-liste button.actif { background: #c8773c; color: #fff; }
+.cq-liste button:hover:not(.actif) { background: rgba(127,127,127,.12); }
+.cq-angle { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 14px; background: rgba(255,255,255,.9); box-shadow: 0 4px 18px rgba(0,0,0,.12); }
+html.sombre .cq-angle { background: rgba(38,40,44,.92); color: #e6e4df; }
+.cq-angle button { min-width: 52px; height: 44px; border: 0; border-radius: 10px; background: rgba(127,127,127,.12); color: inherit; font-size: 15px; cursor: pointer; }
+.cq-angle .cq-ok { background: #c8773c; color: #fff; }
+.cq-val { min-width: 54px; text-align: center; font: 600 16px var(--mono, monospace); }
+.cq-boule { position: absolute; right: 22px; bottom: 22px; width: 92px; height: 92px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.95), rgba(220,216,208,.9)); box-shadow: 0 4px 16px rgba(0,0,0,.18), inset 0 -4px 10px rgba(0,0,0,.08); cursor: grab; touch-action: none; }
+html.sombre .cq-boule { background: radial-gradient(circle at 35% 30%, #4a4d53, #2f3135); box-shadow: 0 4px 16px rgba(0,0,0,.45), inset 0 -4px 10px rgba(0,0,0,.25); }
+.cq-boule.actif { cursor: grabbing; outline: 2px solid #c8773c; }
+.cq-boule-in { position: absolute; inset: 30%; border-radius: 50%; border: 1.5px solid rgba(200,119,60,.7); }
+.cq-info { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); padding: 6px 12px; border-radius: 8px; font-size: 12.5px; color: #5b5c60; background: rgba(255,255,255,.7); pointer-events: none; white-space: nowrap; }
+html.sombre .cq-info { color: #bdbbb6; background: rgba(30,31,34,.7); }
+.cq-info:empty { display: none; }
+
+.onglet.onglet-croquis { color: #c8773c; font-weight: 600; }
+.onglet.onglet-croquis.actif { background: #c8773c; color: #fff; }

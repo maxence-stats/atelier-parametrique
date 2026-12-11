@@ -9,6 +9,7 @@ import { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGL
 import { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES, SENS_ALIGN, Calques, COULEURS_CALQUES } from './cad/editeur.js';
 import { chargerClipper } from './model/dessin.js';
 import { ajusterBSpline } from './croquis/ajustement.js';
+import { EspaceCroquis, croquisVide } from './croquis/espace3d.js';
 import { echantillonner as echantillonnerCAD, joindre as joindreCAD, sommetsDe as sommetsDeCAD, arrondirSommet as arrondirSommetCAD, chanfreinSommet as chanfreinSommetCAD, contoursFermes as contoursFermesCAD, zonesFermees as zonesFermeesCAD, calqueVoisin as calqueVoisinCAD, aire as aireCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD, boite as boiteCAD, transformer as transformerCAD, normAngle as normAngleCAD, balayage as balayageCAD, plan3d as plan3dCAD, clePlan as clePlanCAD, decalAffichage as decalAffichageCAD, boucles as bouclesCAD, bordExterieur as bordExterieurCAD, traitLisse as traitLisseCAD, longueurPolyligne as longueurPolyligneCAD } from './cad/geometrie.js';
 import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, plan2dPiece, versContour, typesPourCourbe, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
@@ -264,6 +265,7 @@ const histoire = {
       if (B.modules.length > A.modules.length) return `Ajouter ${B.modules[B.modules.length - 1].id}`;
       if (B.modules.length < A.modules.length) return `Supprimer ${A.modules.filter((m) => !B.modules.some((x) => x.id === m.id)).map((m) => m.id).join(', ')}`;
       if (J(A.esquisse) !== J(B.esquisse)) return 'Esquisse';
+      if (J(A.croquis) !== J(B.croquis)) return 'Croquis 3D';
       const m = B.modules.find((x, i) => J(x) !== J(A.modules[i])), o = m && A.modules.find((x) => x.id === m.id);
       if (m && o) return J(o.params) === J(m.params) && J(o.surcharges) === J(m.surcharges) ? (o.rotation !== m.rotation ? `Tourner ${m.id}` : `Déplacer ${m.id}`) : `Modifier ${m.id}`;
     } catch {}
@@ -316,6 +318,7 @@ function restaurer(p) {
     sel = { moduleId: ids[0] || null, pieceId: ids[0] === sel.moduleId ? sel.pieceId : null, multi: ids.length > 1 ? ids : undefined, ouverts: sel.ouverts, calques: sel.calques };
     recalculer(true);
     if (onglet === 'dessin' && cad) { cad.dessiner(); panneauDessin(); }
+    if (croquis3d) croquis3d.rafraichir();
   } finally {
     histoire.gele = false;
     clearTimeout(histoire.minuterie); histoire.minuterie = null; histoire.nom = null;
@@ -4029,7 +4032,21 @@ function croquisStylet() {
   initCAD();
   setTimeout(() => cad.lancer('mainlevee'), 0);
 }
-$('#btn-croquis').onclick = () => croquisStylet();
+// Croquis 3D : espace épuré au stylet (face par face)
+let croquis3d = null;
+function initCroquis3d() {
+  if (!projet.croquis) projet.croquis = croquisVide();
+  if (croquis3d) return croquis3d;
+  croquis3d = new EspaceCroquis($('#vue-croquis'), {
+    donnees: () => projet.croquis || (projet.croquis = croquisVide()),
+    changer: (nom) => { histoire.noter(nom); sauver(); },
+    annuler: () => histoire.annuler(),
+    refaire: () => histoire.refaire(),
+  });
+  window.__croquis3d = croquis3d;
+  return croquis3d;
+}
+
 function changerOnglet(o) {
   if (esquisseFace && o !== 'dessin') terminerEsquisseFace(null);
   onglet = o;
@@ -4059,6 +4076,8 @@ function changerOnglet(o) {
   $('#vue-montage').hidden = o !== 'montage';
   if (o === 'montage') afficherMontage();
   $('#vue-dessin').hidden = o !== 'dessin';
+  $('#vue-croquis').hidden = o !== 'croquis';
+  if (o === 'croquis') { initCroquis3d(); setTimeout(() => { croquis3d.redimensionner(); croquis3d.rafraichir(); }, 0); }
   $('#panneau-dessin').hidden = o !== 'dessin';
   if (o === 'dessin') { initCAD(); setTimeout(() => { cad.dessiner(); panneauDessin(); if (!cad.vuAuMoinsUneFois) { cad.zoomEtendu(); cad.vuAuMoinsUneFois = true; } $('#cad-saisie').focus(); }, 0); }
   $('#vue-chargement').hidden = o !== 'chargement';
@@ -4066,7 +4085,7 @@ function changerOnglet(o) {
   if (o === 'calepinage') { panneauCalepinage(); afficherCalepinage(); }
   if (o === 'chargement') { panneauChargement(); afficherChargement(); }
   if (o === 'materiaux') afficherMateriaux();
-  $('#espace').classList.toggle('sans-panneau', ['fiche', 'materiaux', 'montage', 'standards'].includes(o));
+  $('#espace').classList.toggle('sans-panneau', ['fiche', 'materiaux', 'montage', 'standards', 'croquis'].includes(o));
   $('#btn-deplacer').disabled = $('#btn-hd').disabled = o !== '3d';
   if (o !== 'plans' && outil) choisirOutil(null);
   if (o === 'plans') {

@@ -22,6 +22,7 @@ ORDRE = [
     "src/data/quincaillerie.js",
     "src/model/caisson.js",
     "src/croquis/ajustement.js",
+    "src/croquis/espace3d.js",
     "src/cad/geometrie.js",
     "src/cad/menu.js",
     "src/model/banque.js",

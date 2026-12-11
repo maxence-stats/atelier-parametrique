@@ -64,6 +64,7 @@
     <div class="onglets">
       <button class="onglet actif" data-onglet="3d">Modèle 3D</button>
       <button class="onglet" data-onglet="dessin">✏ Dessin</button>
+      <button class="onglet onglet-croquis" data-onglet="croquis">✎ Croquis 3D</button>
       <button class="onglet" data-onglet="plans">Plans</button>
       <button class="onglet" data-onglet="fiche">Fiche de débit</button>
       <button class="onglet" data-onglet="calepinage">Calepinage</button>
@@ -75,8 +76,6 @@
     <div class="actions">
       <button id="btn-deplacer" class="btn" title="Gumball : déplacer le meuble sélectionné (aimantation aux voisins) — touche G">✥ Déplacer</button>
       <button id="btn-tourner" class="btn" title="Gumball : tourner le meuble sélectionné autour de la verticale (pas de 15°, ou tape l'angle) — touche T">⟳ Tourner</button>
-      
-      <button id="btn-croquis" class="btn btn-croquis" title="Dessiner à main levée au stylet (commande ML) : ouvre le Dessin et lance le crayon">✎ Croquis stylet</button>
       <button id="btn-theme" class="btn btn-theme" title="Thème sombre / clair"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 12.2A7 7 0 0 1 7.8 3.5a7 7 0 1 0 8.7 8.7z"/></svg></button>
       <button id="btn-hd" class="btn" title="Rendu HD (ombres de contact)">✦ HD</button>
     </div>
@@ -141,6 +140,7 @@
     <section class="vue vue-fiche" id="vue-calepinage" hidden>
       <div id="calepinage-page" class="page-large"></div>
     </section>
+    <section class="vue vue-croquis" id="vue-croquis" hidden></section>
     <section class="vue vue-cad" id="vue-dessin" hidden>
       <div class="cad-barre" id="cad-barre"></div>
       <div class="cad-cmd cad-cmd-haut"><span id="cad-invite" class="cad-invite"></span><input id="cad-saisie" autocomplete="off" spellcheck="false" aria-label="Ligne de commande"></div>
