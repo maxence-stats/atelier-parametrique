@@ -13914,11 +13914,12 @@ function croquisVide() {
   return { plans: [{ id: 'P1', nom: 'Face', o: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0] }], actif: 'P1', traits: [], compteur: 1 };
 }
 
-const VERSION_CROQUIS = '11/12 23:05';
+const VERSION_CROQUIS = '11/12 23:20';
 const ICONES = {
   extruder: '<path d="M4 15l8 4 8-4-8-4z"/><path d="M12 11V3"/><path d="M9 6l3-3 3 3"/>',
   libre: '<path d="M4 18c3-1 4-6 7-7s4 3 7 1"/><path d="M4 6l4-2 4 2-4 2z"/><path d="M16 4v6M13 7h6"/>',
   oeil: '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/>',
+  persp: '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>',
   fleche: '<path d="M6 3l12 9-5.5 1.2L16 20l-2.6 1.2-3.3-6.6L6 18z"/>',
   main: '<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10.5V4a1.5 1.5 0 0 1 3 0v6.5"/><path d="M14 10.5V5.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-.5a6 6 0 0 1-4.6-2.2L3 16.2a1.6 1.6 0 0 1 2.4-2L8 16.5V12"/>',
   tout: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="3"/>',
@@ -13970,6 +13971,7 @@ class EspaceCroquis {
       <div class="cq-outils">
         <button data-o="fleche" title="Flèche : touche des traits pour les choisir (re-touche pour enlever)">${svg('fleche')}<span>Choisir</span></button>
         <button data-o="crayon" title="Crayon : dessine sur le plan">${svg('crayon')}<span>Crayon</span></button>
+        <button data-o="persp" title="Perspective : dessine un volume d’un coup ; chaque trait droit suit la largeur, la hauteur ou la profondeur et s’accroche aux coins">${svg('persp')}<span>Perspective</span></button>
         <button data-o="libre" title="3D libre : dessine directement dans l’espace, face à la vue (part d’un trait ou d’un volume touché)">${svg('libre')}<span>3D libre</span></button>
         <button data-o="gomme" title="Gomme : touche ou frotte un trait pour l’effacer">${svg('gomme')}<span>Gomme</span></button>
         <button data-o="arete" title="Arête : trace un trait droit, la face suivante pivote dessus">${svg('arete')}<span>Arête</span></button>
@@ -14041,7 +14043,7 @@ class EspaceCroquis {
     this.hote.querySelectorAll('[data-o]').forEach((b) => b.classList.toggle('actif', b.dataset.o === o));
     if (o !== 'extruder' && this.ext) this.finirExtrusion(true);
     if (o !== 'fleche' && this.sel?.size) { this.sel.clear(); this.majChoix(); this.rafraichir(); }
-    this.message({ fleche: 'Touche un trait pour le choisir, puis Supprimer. Touche le vide pour tout lâcher.', main: 'Glisse le stylet pour décaler la vue.', crayon: 'Dessine sur le plan. Bouton du bas (clic droit) ou Espace : décaler · Alt : tourner · molette : zoom.', gomme: 'Touche ou frotte les traits à effacer.', libre: 'Dessine dans l’espace : le trait part face à la vue, à la profondeur du trait ou du volume touché.', arete: 'Trace l’arête (un trait droit) : la face suivante va pivoter dessus.', extruder: 'Touche le bord d’une forme (forme entière) ou l’intérieur d’une zone, puis glisse vers le haut.' }[o]);
+    this.message({ fleche: 'Touche un trait pour le choisir, puis Supprimer. Touche le vide pour tout lâcher.', main: 'Glisse le stylet pour décaler la vue.', crayon: 'Dessine sur le plan. Bouton du bas (clic droit) ou Espace : décaler · Alt : tourner · molette : zoom.', gomme: 'Touche ou frotte les traits à effacer.', persp: 'Dessine le volume en perspective : traits droits, ils suivent X, Y ou Z et s’accrochent aux coins. Commence au sol ou sur un coin.', libre: 'Dessine dans l’espace : le trait part face à la vue, à la profondeur du trait ou du volume touché.', arete: 'Trace l’arête (un trait droit) : la face suivante va pivoter dessus.', extruder: 'Touche le bord d’une forme (forme entière) ou l’intérieur d’une zone, puis glisse vers le haut.' }[o]);
   }
   message(t) { this.info.textContent = t || ''; }
 
@@ -14096,9 +14098,24 @@ class EspaceCroquis {
     this.sol.material.color.set(s ? 0xffffff : 0x000000); this.sol.material.opacity = s ? 0.07 : 0.1;
     this.groupeTraits.children.forEach((o) => o.geometry.dispose());
     this.groupeTraits.clear();
+    // faces trouvées par la perspective : disparaissent si une de leurs arêtes est effacée
+    if (d.traits.some((t) => t.segs)) d.traits = d.traits.filter((t) => !t.segs || t.segs.every((id) => d.traits.some((x) => x.id === id)));
+    this.groupeFaces?.children.forEach((o) => o.geometry.dispose()); if (!this.groupeFaces) { this.groupeFaces = new THREE.Group(); this.scene.add(this.groupeFaces); } this.groupeFaces.clear();
     for (const t of d.traits) {
-      const p = this.plan(t.plan); if (!p) continue;
+      if (t.p3) {
+        const pts = t.p3.map(V);
+        const l = this.ligne(pts, this.materiau(this.sel?.has(t.id) ? 'choisi' : 'trait')); l.userData.trait = t; l.userData.pts = pts;
+        this.groupeTraits.add(l); continue;
+      }
+      const p = d.plans.find((x) => x.id === t.plan); if (!p) continue;
       const R = this.repere(p);
+      if (t.segs) {
+        // face fermée : un voile léger, pas de trait en double
+        const g = new THREE.ShapeGeometry(new THREE.Shape(t.pts.map(([a, b]) => new THREE.Vector2(a, b))));
+        const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xd98a4e, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false }));
+        m.applyMatrix4(new THREE.Matrix4().makeBasis(R.u, R.v, R.n).setPosition(R.o));
+        this.groupeFaces.add(m); continue;
+      }
       const pts = this.pointsLisses(t).map((ab) => this.versMonde(p, ab, R));
       const mat = this.materiau(this.sel?.has(t.id) ? 'choisi' : t.arete ? 'arete' : p.id === d.actif || p.libre ? 'trait' : 'autre');
       const l = this.ligne(pts, mat, t.ferme); l.userData.trait = t; l.userData.pts = pts;
@@ -14280,6 +14297,14 @@ class EspaceCroquis {
       if (this.outil === 'fleche') { this.choisirSous(e); return; }
       if (this.outil === 'extruder') { this.debutExtrusion(e); return; }
       if (this.outil === 'gomme') { this.geste = { type: 'gomme', effaces: new Set() }; this.gommer(e); return; }
+      if (this.outil === 'persp') {
+        const A = this.sommetSous(e) || this.solSous(e);
+        const pl = this.planLibre(e, A), R = this.repere(pl);
+        const X = this.rayon(e).intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(R.n, R.o), new THREE.Vector3());
+        if (!X) return;
+        this.geste = { type: 'trait', persp: true, plan: pl, pts: [this.versPlan(pl, X, R)], pr: [0.5], x0: e.clientX, y0: e.clientY, ecran: [[e.clientX, e.clientY]], A };
+        this.majDirect(); return;
+      }
       if (this.outil === 'libre') {
         const pl = this.planLibre(e), R = this.repere(pl);
         const X = this.rayon(e).intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(R.n, R.o), new THREE.Vector3());
@@ -14387,13 +14412,98 @@ class EspaceCroquis {
     }
     return best;
   }
-  // 3D libre : plan face à la vue, à la profondeur de ce qui est sous le stylet (volume, trait) sinon du centre de vue
-  planLibre(e) {
+  // ---------- perspective : traits droits sur les axes, coins partagés, faces trouvées ----------
+  sommets() {
+    const L = [];
+    for (const t of this.d.traits) if (t.p3) for (const q of t.p3) if (!L.some((x) => Math.abs(x[0] - q[0]) + Math.abs(x[1] - q[1]) + Math.abs(x[2] - q[2]) < 1)) L.push(q);
+    return L.map(V);
+  }
+  sommetSous(e, tol = 20) {
+    const r = this.zone.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    let best = null, dm = tol;
+    for (const S of this.sommets()) { const [sx, sy] = this.versEcran(S); const dd = Math.hypot(sx - x, sy - y); if (dd < dm) { dm = dd; best = S; } }
+    return best;
+  }
+  solSous(e) {
     const ray = this.rayon(e);
-    let P = null;
+    if (ray.direction.y < -0.02) return ray.intersectPlane(new THREE.Plane(HAUT.clone(), 0), new THREE.Vector3());
+    return null;
+  }
+  // point de la droite (A, w) le plus proche du rayon
+  surDroite(A, w, ray) {
+    const r = ray.direction, w0 = A.clone().sub(ray.origin);
+    const a = w.dot(w), b = w.dot(r), c = r.dot(r), d = w.dot(w0), e2 = r.dot(w0), den = a * c - b * b;
+    if (Math.abs(den) < 1e-9) return A.clone();
+    const t = (b * e2 - c * d) / den;
+    return A.clone().addScaledVector(w, t);
+  }
+  finirPerspective(g) {
+    const ec = g.ecran, s0 = { clientX: ec[0][0], clientY: ec[0][1] }, s1 = { clientX: ec[ec.length - 1][0], clientY: ec[ec.length - 1][1] };
+    if (Math.hypot(s1.clientX - s0.clientX, s1.clientY - s0.clientY) < 10) return;
+    const A = g.A || this.versMonde(g.plan, g.pts[0]);
+    const d = [s1.clientX - s0.clientX, s1.clientY - s0.clientY], ld = Math.hypot(d[0], d[1]);
+    const a0 = this.versEcran(A);
+    let axe = null, meilleur = Math.cos((22 * Math.PI) / 180);
+    for (const [nom, w] of [['x', new THREE.Vector3(1, 0, 0)], ['y', HAUT.clone()], ['z', new THREE.Vector3(0, 0, 1)]]) {
+      const a1 = this.versEcran(A.clone().addScaledVector(w, 100)), e = [a1[0] - a0[0], a1[1] - a0[1]], le = Math.hypot(e[0], e[1]);
+      if (le < 4) continue;
+      const c = Math.abs((d[0] * e[0] + d[1] * e[1]) / (ld * le));
+      if (c > meilleur) { meilleur = c; axe = { nom, w }; }
+    }
+    let B;
+    const S = this.sommetSous(s1);
+    if (axe) {
+      let colle = false;
+      if (S && S.distanceTo(A) > 1) { const k = S.clone().sub(A).dot(axe.w), P = A.clone().addScaledVector(axe.w, k); if (P.distanceTo(S) < Math.max(2, 0.04 * Math.abs(k))) { B = S.clone(); colle = true; } }
+      if (!colle) {
+        B = this.surDroite(A, axe.w, this.rayon(s1));
+        // alignement sur les coins déjà posés (même hauteur, même largeur…) à 14 px près, sinon arrondi au mm
+        let k = B.clone().sub(A).dot(axe.w), ppm = this.pixelsParMm(B), dm = 14;
+        for (const Q of this.sommets()) { if (Q.distanceTo(A) < 1) continue; const kq = Q.clone().sub(A).dot(axe.w); if (Math.abs(kq - k) * ppm < dm && Math.abs(kq) > 5) { dm = Math.abs(kq - k) * ppm; k = kq; } }
+        B = A.clone().addScaledVector(axe.w, Math.round(k * 10) / 10);
+      }
+    } else B = S || this.versMonde(g.plan, g.pts[g.pts.length - 1]);
+    if (B.distanceTo(A) < 5) return;
+    const t = { id: this.nouvelId('T'), p3: [A, B].map((q) => [r1(q.x), r1(q.y), r1(q.z)]) };
+    if (axe) t.axe = axe.nom;
+    this.d.traits.push(t);
+    this.chercherFaces(t);
+    this.changer?.('Croquis : trait en perspective');
+    this.rafraichir();
+  }
+  // un nouveau segment peut fermer une face à 4 côtés (A-B-C-D coplanaires) : elle devient une forme fermée extrudable
+  chercherFaces(t) {
+    const segs = this.d.traits.filter((x) => x.p3), cle = (q) => q.map((c) => Math.round(c)).join(',');
+    const voisins = (q) => segs.filter((x) => cle(x.p3[0]) === cle(q) || cle(x.p3[1]) === cle(q)).map((x) => ({ s: x, q: cle(x.p3[0]) === cle(q) ? x.p3[1] : x.p3[0] }));
+    const [A, B] = t.p3;
+    for (const n1 of voisins(B)) {
+      if (n1.s === t) continue;
+      for (const n2 of voisins(n1.q)) {
+        if (n2.s === n1.s || n2.s === t) continue;
+        for (const n3 of voisins(n2.q)) {
+          if (n3.s === n2.s || n3.s === n1.s || n3.s === t || cle(n3.q) !== cle(A)) continue;
+          const P = [A, B, n1.q, n2.q].map(V);
+          const N = P[1].clone().sub(P[0]).cross(P[3].clone().sub(P[0]));
+          if (N.length() < 1) continue; N.normalize();
+          if (Math.abs(P[2].clone().sub(P[0]).dot(N)) > 2) continue;
+          const ids = [t.id, n1.s.id, n2.s.id, n3.s.id].sort();
+          if (this.d.traits.some((x) => x.segs && x.segs.join() === ids.join())) continue;
+          const u = P[1].clone().sub(P[0]).normalize(), v = N.clone().cross(u).normalize();
+          let pl = this.d.plans.find((p) => { const R = this.repere(p); return Math.abs(R.n.dot(N)) > 0.9999 && Math.abs(P[0].clone().sub(R.o).dot(R.n)) < 0.5; });
+          if (!pl) { pl = { id: this.nouvelId('P'), nom: 'Face', libre: true, o: A.slice(), u: [u.x, u.y, u.z].map((c) => +c.toFixed(6)), v: [v.x, v.y, v.z].map((c) => +c.toFixed(6)) }; this.d.plans.push(pl); }
+          const R = this.repere(pl);
+          this.d.traits.push({ id: this.nouvelId('T'), plan: pl.id, pts: P.map((X) => this.versPlan(pl, X, R).map(r1)), ferme: true, segs: ids });
+        }
+      }
+    }
+  }
+  // 3D libre : plan face à la vue, à la profondeur de ce qui est sous le stylet (volume, trait) sinon du centre de vue
+  planLibre(e, force = null) {
+    const ray = this.rayon(e);
+    let P = force ? force.clone() : null;
     const rc = new THREE.Raycaster(); rc.ray.copy(ray);
-    const hit = rc.intersectObjects(this.groupeVolumes.children.filter((o) => o.isMesh), false)[0];
-    if (hit) P = hit.point.clone();
+    const hit = P ? null : rc.intersectObjects(this.groupeVolumes.children.filter((o) => o.isMesh), false)[0];
+    if (P) { /* point imposé */ } else if (hit) P = hit.point.clone();
     else {
       const t = this.traitSous(e);
       if (t) { const l = this.groupeTraits.children.find((x) => x.userData.trait === t); let dm = Infinity; for (const X of l?.userData.pts || []) { const dd = ray.distanceSqToPoint(X); if (dd < dm) { dm = dd; P = X.clone(); } } }
@@ -14449,7 +14559,8 @@ class EspaceCroquis {
   debutExtrusion(e) {
     const d = this.d; d.volumes ||= [];
     let v = this.volumeSous(e);
-    const t = v ? null : this.traitSous(e);
+    let t = v ? null : this.traitSous(e);
+    if (t?.p3) t = null;
     if (!v && !t) {
       // touché à l'intérieur : la zone sous le stylet (forme entière, forme intérieure, ou l'entre-deux)
       const z = this.zoneSous(e);
@@ -14584,7 +14695,7 @@ class EspaceCroquis {
   // recadre sur tous les dessins, sans changer l'angle de vue
   toutVoir(anime = true) {
     const pts = [];
-    for (const t of this.d.traits) { const p = this.plan(t.plan); if (p) { const R = this.repere(p); t.pts.forEach((ab) => pts.push(this.versMonde(p, ab, R))); } }
+    for (const t of this.d.traits) { if (t.p3) { t.p3.forEach((q) => pts.push(V(q))); continue; } const p = this.d.plans.find((x) => x.id === t.plan); if (p) { const R = this.repere(p); t.pts.forEach((ab) => pts.push(this.versMonde(p, ab, R))); } }
     if (!pts.length) return this.faceAuPlan(anime);
     const boite = new THREE.Box3().setFromPoints(pts), sph = boite.getBoundingSphere(new THREE.Sphere());
     const rayon = Math.max(300, sph.radius * 1.25);
@@ -14622,6 +14733,7 @@ class EspaceCroquis {
     const [x1, y1] = g.ecran[g.ecran.length - 1];
     const longEcran = g.ecran.reduce((s, q, i) => s + (i ? Math.hypot(q[0] - g.ecran[i - 1][0], q[1] - g.ecran[i - 1][1]) : 0), 0);
     if (longEcran < 6) return; // simple touche
+    if (g.persp) return this.finirPerspective(g);
     if (g.plan.libre && !this.d.plans.includes(g.plan)) { g.plan.id = this.nouvelId('P'); this.d.plans.push(g.plan); }
     if (this.outil === 'arete') return this.creerArete(g);
     // fermeture automatique : le stylet revient près du départ
