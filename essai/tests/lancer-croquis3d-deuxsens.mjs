@@ -15,6 +15,6 @@ await p.click('[data-o="extruder"]');
 await p.mouse.move(cx,cy,{steps:3}); await p.waitForTimeout(150);
 console.log('survol:', await p.locator('.cq-info').textContent(), !!(await p.evaluate(()=>window.__croquis3d.survol)));
 await p.mouse.down(); await p.mouse.move(cx,cy-40,{steps:5}); await p.waitForTimeout(600); await p.mouse.move(cx,cy+60,{steps:10}); await p.mouse.up(); await p.waitForTimeout(200);
-console.log('ep (vers le bas, traverse)', await p.evaluate(()=>window.__croquis3d.d.volumes[0]?.ep), await p.locator('.cq-ext-v').textContent());
+console.log('ep (vers le bas, traverse)', await p.evaluate(()=>window.__croquis3d.d.volumes[0]?.ep), await p.locator('.cq-ext .cq-ext-v').textContent());
 await p.screenshot({path:'/tmp/cq/x1.png'});
 console.log('erreurs', errs); await b.close();

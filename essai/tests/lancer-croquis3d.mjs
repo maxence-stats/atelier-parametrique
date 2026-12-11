@@ -45,7 +45,7 @@ await p.click('[data-a="face"]'); await p.waitForTimeout(700);
 await p.click('[data-o="gomme"]');
 const avant = await p.evaluate(()=>window.__croquis3d.d.traits.length);
 // trouver un point écran d'un trait du plan actif
-const pt = await p.evaluate(()=>{const c=window.__croquis3d; const l=c.groupeTraits.children.find(l=>l.userData.trait.plan===c.d.actif && !l.userData.trait.arete); const [x,y]=c.versEcran(l.userData.pts[5]); const r=c.zone.getBoundingClientRect(); return [r.left+x,r.top+y]});
+const pt = await p.evaluate(()=>{const c=window.__croquis3d; const l=c.groupeTraits.children.find(l=>l.userData.trait.plan===c.d.actif && !l.userData.trait.arete); const [x,y]=c.versEcran(l.userData.pts[1]); const r=c.zone.getBoundingClientRect(); return [r.left+x,r.top+y]});
 await p.mouse.click(pt[0],pt[1]); await p.waitForTimeout(300);
 console.log('gomme', avant, '→', await p.evaluate(()=>window.__croquis3d.d.traits.length));
 // plans list

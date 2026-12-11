@@ -18,7 +18,7 @@ console.log('volume après tirer', JSON.stringify(v1));
 await p.screenshot({path:'/tmp/cq/e1.png'});
 // pas 1 + bouton +
 await p.click('[data-pas="1"]'); await p.click('[data-x="plus"]');
-console.log('après +1', await p.evaluate(()=>window.__croquis3d.d.volumes[0].ep), await p.locator('.cq-ext-v').textContent());
+console.log('après +1', await p.evaluate(()=>window.__croquis3d.d.volumes[0].ep), await p.locator('.cq-ext .cq-ext-v').textContent());
 // pavé : 19
 await p.click('[data-x="pave"]'); await p.click('[data-k="1"]'); await p.click('[data-k="9"]'); await p.click('[data-k="ok"]');
 console.log('pavé 19', await p.evaluate(()=>window.__croquis3d.d.volumes[0].ep));

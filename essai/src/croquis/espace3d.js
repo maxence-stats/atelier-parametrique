@@ -19,6 +19,17 @@ const HAUT = new THREE.Vector3(0, 1, 0);
 
 // styles injectés par le module lui-même : l'onglet reste correct même si le navigateur garde une ancienne feuille de style
 const CSS_CROQUIS = `
+.cq-copie, .cq-decal { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 14px; background: rgba(255,255,255,.93); box-shadow: 0 4px 18px rgba(0,0,0,.15); color: #2b2c30; }
+.cq-prof { position: absolute; top: 12px; left: 172px; display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 12px; background: rgba(255,255,255,.88); box-shadow: 0 3px 12px rgba(0,0,0,.12); color: #2b2c30; }
+html.sombre .cq-copie, html.sombre .cq-decal, html.sombre .cq-prof { background: rgba(38,40,44,.95); color: #e6e4df; }
+.cq-copie button, .cq-decal button, .cq-prof button { min-width: 46px; height: 42px; padding: 0 10px; border: 0; border-radius: 10px; background: rgba(127,127,127,.14); color: inherit; font-size: 15px; cursor: pointer; }
+.cq-decal .ax-x { color: #e0574f; } .cq-decal .ax-y { color: #4caf6a; } .cq-decal .ax-z { color: #4ea3ff; }
+.cq-axes { display: flex; gap: 3px; }
+.cq-axes button.actif { outline: 2px solid currentColor; background: rgba(127,127,127,.24); }
+.cq-copie .cq-ok, .cq-decal .cq-ok { background: #c8773c; color: #fff; }
+.cq-prof-n { font-weight: 600; font-size: 13px; margin: 0 2px 0 4px; }
+.cq-decal .cq-ext-v, .cq-prof .cq-ext-v { min-width: 96px; font: 600 15px var(--mono, monospace); background: rgba(78,163,255,.16); }
+
 .cq-vues { position: absolute; top: 12px; right: 14px; display: flex; gap: 2px; padding: 4px; border-radius: 12px; background: rgba(255,255,255,.88); box-shadow: 0 3px 12px rgba(0,0,0,.12); }
 html.sombre .cq-vues { background: rgba(38,40,44,.92); }
 .cq-vues button { height: 40px; min-width: 56px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: #3a3b3f; font: 500 13px var(--police, sans-serif); cursor: pointer; }
@@ -111,16 +122,73 @@ function injecterStyle() {
   const st = document.createElement('style'); st.id = 'croquis3d-style'; st.textContent = CSS_CROQUIS; document.head.appendChild(st);
 }
 
+// Aide au dessin droit : si le trait est fait de quelques segments presque droits, on garde ses coins et on redresse
+// les côtés presque horizontaux / verticaux (10°) ; un rectangle tracé à main levée devient un vrai rectangle.
+function dpSimplifier(P, tol) {
+  if (P.length < 3) return [0, P.length - 1];
+  const a = P[0], b = P[P.length - 1], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+  let im = 0, dm = 0;
+  for (let i = 1; i < P.length - 1; i++) { const dd = Math.abs((P[i][0] - a[0]) * dy - (P[i][1] - a[1]) * dx) / L; if (dd > dm) { dm = dd; im = i; } }
+  if (dm <= tol) return [0, P.length - 1];
+  const g = dpSimplifier(P.slice(0, im + 1), tol), d = dpSimplifier(P.slice(im), tol).map((i) => i + im);
+  return [...g, ...d.slice(1)];
+}
+export function redresser(pts, ferme) {
+  if (pts.length < 4) return null;
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const diag = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  if (diag < 20) return null;
+  const tol = Math.max(2, diag * 0.045);
+  let P = pts, idx;
+  if (ferme) {
+    // départ au point le plus loin du premier, pour ne pas couper un côté en deux
+    let im = 0, dm = 0; pts.forEach((p, i) => { const dd = Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]); if (dd > dm) { dm = dd; im = i; } });
+    P = [...pts, pts[0]];
+    const g = dpSimplifier(P.slice(0, im + 1), tol), d = dpSimplifier(P.slice(im), tol).map((i) => i + im);
+    idx = [...g, ...d.slice(1)];
+  } else idx = dpSimplifier(P, tol);
+  const nSeg = idx.length - 1;
+  if (nSeg < 1 || nSeg > (ferme ? 8 : 6) || (ferme && nSeg < 3)) return null;
+  // une droite par côté (moindres carrés), angle accroché à 0° / 90° si proche
+  const lignes = [];
+  for (let s = 0; s < nSeg; s++) {
+    const Q = P.slice(idx[s], idx[s + 1] + 1), n = Q.length;
+    const m = Q.reduce((acc, q) => [acc[0] + q[0] / n, acc[1] + q[1] / n], [0, 0]);
+    let sxx = 0, sxy = 0, syy = 0; for (const q of Q) { sxx += (q[0] - m[0]) ** 2; sxy += (q[0] - m[0]) * (q[1] - m[1]); syy += (q[1] - m[1]) ** 2; }
+    let ang = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    // côté vraiment droit ? (sinon c'est une courbe : on n'y touche pas)
+    const c0 = Math.cos(ang), s0 = Math.sin(ang), lg = Math.hypot(Q[n - 1][0] - Q[0][0], Q[n - 1][1] - Q[0][1]) || 1;
+    const ecartMax = Math.max(...Q.map((q) => Math.abs((q[0] - m[0]) * s0 - (q[1] - m[1]) * c0)));
+    if (ecartMax / lg > 0.05) return null;
+    const k = Math.round(ang / (Math.PI / 2)) * (Math.PI / 2);
+    if (Math.abs(ang - k) < (10 * Math.PI) / 180) ang = k;
+    lignes.push({ m, d: [Math.cos(ang), Math.sin(ang)] });
+  }
+  const inter = (l1, l2) => {
+    const den = l1.d[0] * l2.d[1] - l1.d[1] * l2.d[0];
+    if (Math.abs(den) < 0.05) return [(l1.m[0] + l2.m[0]) / 2, (l1.m[1] + l2.m[1]) / 2];
+    const t = ((l2.m[0] - l1.m[0]) * l2.d[1] - (l2.m[1] - l1.m[1]) * l2.d[0]) / den;
+    return [l1.m[0] + l1.d[0] * t, l1.m[1] + l1.d[1] * t];
+  };
+  const proj = (l, q) => { const t = (q[0] - l.m[0]) * l.d[0] + (q[1] - l.m[1]) * l.d[1]; return [l.m[0] + l.d[0] * t, l.m[1] + l.d[1] * t]; };
+  if (ferme) return lignes.map((l, i) => inter(lignes[(i + nSeg - 1) % nSeg], l));
+  const out = [proj(lignes[0], P[0])];
+  for (let i = 1; i < nSeg; i++) out.push(inter(lignes[i - 1], lignes[i]));
+  out.push(proj(lignes[nSeg - 1], P[P.length - 1]));
+  return out;
+}
+
 export function croquisVide() {
   return { plans: [{ id: 'P1', nom: 'Face', o: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0] }], actif: 'P1', traits: [], compteur: 1 };
 }
 
-export const VERSION_CROQUIS = '11/12 23:55';
+export const VERSION_CROQUIS = '12/12 00:15';
 const ICONES = {
   extruder: '<path d="M4 15l8 4 8-4-8-4z"/><path d="M12 11V3"/><path d="M9 6l3-3 3 3"/>',
   libre: '<path d="M4 18c3-1 4-6 7-7s4 3 7 1"/><path d="M4 6l4-2 4 2-4 2z"/><path d="M16 4v6M13 7h6"/>',
   oeil: '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/>',
   persp: '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>',
+  droit: '<rect x="5" y="7" width="14" height="10"/><path d="M3 4c2 1 3-1 5 0" opacity=".5"/>',
   fleche: '<path d="M6 3l12 9-5.5 1.2L16 20l-2.6 1.2-3.3-6.6L6 18z"/>',
   main: '<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10.5V4a1.5 1.5 0 0 1 3 0v6.5"/><path d="M14 10.5V5.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-.5a6 6 0 0 1-4.6-2.2L3 16.2a1.6 1.6 0 0 1 2.4-2L8 16.5V12"/>',
   tout: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="3"/>',
@@ -180,6 +248,7 @@ export class EspaceCroquis {
         <button data-o="main" title="Main : glisse le stylet pour décaler la vue">${svg('main')}<span>Décaler</span></button>
         <div class="cq-sep"></div>
         <button data-a="plans" title="Choisir le plan où dessiner">${svg('plans')}<span>Plans</span></button>
+        <button data-a="droit" title="Aide au dessin droit : rectangles et traits presque droits se redressent">${svg('droit')}<span>Droit</span></button>
         <button data-a="plansvis" title="Montrer / cacher les plans orange">${svg('oeil')}<span>Plans vus</span></button>
         <button data-a="tout" title="Tout voir : recadre sur tous les dessins">${svg('tout')}<span>Tout voir</span></button>
         <button data-a="face" title="Se mettre face au plan">${svg('face')}<span>Face</span></button>
@@ -201,9 +270,22 @@ export class EspaceCroquis {
         <button data-x="sens" title="Extruder de l’autre côté">⇅</button>
         <button data-x="ok" class="cq-ok">Valider</button>
       </div>
+      <div class="cq-copie" hidden>
+        <button data-c="dup" class="cq-ok">Dupliquer</button><button data-c="dep">Déplacer</button>
+      </div>
+      <div class="cq-decal" hidden>
+        <span class="cq-ext-l">Décaler</span>
+        <span class="cq-axes">${[['n', 'Profondeur'], ['x', 'X'], ['y', 'Y'], ['z', 'Z']].map(([k, l]) => `<button data-d="${k}" class="ax-${k}">${l}</button>`).join('')}</span>
+        <button data-dv="moins">−</button><button data-dv="pave" class="cq-ext-v">0 mm</button><button data-dv="plus">+</button>
+        <button data-dv="ok" class="cq-ok">OK</button><button data-dv="annuler">✕</button>
+      </div>
+      <div class="cq-prof" hidden>
+        <span class="cq-prof-n">Devant</span><span class="cq-ext-l">profondeur</span>
+        <button data-pf="moins">−</button><button data-pf="pave" class="cq-ext-v">0 mm</button><button data-pf="plus">+</button>
+      </div>
       <div class="cq-pave" hidden>
         <div class="cq-pave-v">0</div>
-        ${['7', '8', '9', '4', '5', '6', '1', '2', '3', ',', '0', '⌫'].map((k) => `<button data-k="${k}">${k}</button>`).join('')}
+        ${['7', '8', '9', '4', '5', '6', '1', '2', '3', ',', '0', '⌫', '−'].map((k) => `<button data-k="${k}">${k}</button>`).join('')}
         <button data-k="annuler" class="cq-pave-x">Annuler</button><button data-k="ok" class="cq-ok">OK</button>
       </div>
       <div class="cq-zoom"><button data-z="-1" title="Zoomer">+</button><button data-z="1" title="Dézoomer">−</button></div>
@@ -225,6 +307,15 @@ export class EspaceCroquis {
     majPv();
     bpv.onclick = () => { this.plansVisibles = !this.plansVisibles; try { localStorage.setItem('croquis-plans', this.plansVisibles ? 'oui' : 'non'); } catch {} majPv(); this.dessinerPlan(); this.rendre(); };
     h.querySelectorAll('[data-vue]').forEach((b) => (b.onclick = () => this.vueStandard(b.dataset.vue)));
+    this.aideDroit = localStorage.getItem('croquis-droit') !== 'non';
+    const bd = h.querySelector('[data-a="droit"]');
+    const majD = () => { bd.classList.toggle('eteint', !this.aideDroit); bd.querySelector('span').textContent = this.aideDroit ? 'Droit' : 'Droit (non)'; };
+    majD();
+    bd.onclick = () => { this.aideDroit = !this.aideDroit; try { localStorage.setItem('croquis-droit', this.aideDroit ? 'oui' : 'non'); } catch {} majD(); };
+    h.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => this.commencerDecalage(b.dataset.c === 'dup')));
+    h.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { if (this.dec) { this.dec.axe = b.dataset.d; this.appliquerDecalage(); } }));
+    h.querySelectorAll('[data-dv]').forEach((b) => (b.onclick = () => this.actionDecalage(b.dataset.dv)));
+    h.querySelectorAll('[data-pf]').forEach((b) => (b.onclick = () => this.actionProfondeur(b.dataset.pf)));
     h.querySelector('[data-a="tout"]').onclick = () => this.toutVoir(true);
     h.querySelector('[data-a="suppr"]').onclick = () => this.supprimerChoix();
     h.querySelectorAll('[data-z]').forEach((b) => (b.onclick = () => { const r = this.zone.getBoundingClientRect(); this.zoomer({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }, +b.dataset.z * 250); }));
@@ -247,6 +338,9 @@ export class EspaceCroquis {
     if (o !== 'extruder' && this.ext) this.finirExtrusion(true);
     if (o !== 'extruder' && this.survol) { this.scene.remove(this.survol); this.survol.geometry.dispose(); this.survol = null; }
     if (o !== 'persp') this.fermerAxe();
+    if (this.dec) this.actionDecalage('ok');
+    this.majProfondeur?.();
+    const cp = this.hote.querySelector('.cq-copie'); if (cp) cp.hidden = o !== 'fleche' || !this.sel?.size;
     if (this.scene) { this.dessinerCoins(); this.dessinerPlan(); this.rendre(); }
     if (o !== 'fleche' && this.sel?.size) { this.sel.clear(); this.majChoix(); this.rafraichir(); }
     this.message({ fleche: 'Touche un trait pour le choisir, puis Supprimer. Touche le vide pour tout lâcher.', main: 'Glisse le stylet pour décaler la vue.', crayon: 'Dessine sur le plan. Bouton du bas (clic droit) ou Espace : décaler · Alt : tourner · molette : zoom.', gomme: 'Touche ou frotte les traits à effacer.', persp: 'Dessine le volume en perspective : traits droits, ils suivent X, Y ou Z et s’accrochent aux coins. Commence au sol ou sur un coin.', libre: 'Dessine dans l’espace : le trait part face à la vue, à la profondeur du trait ou du volume touché.', arete: 'Trace l’arête (un trait droit) : la face suivante va pivoter dessus.', extruder: 'Survole : ce qui devient vert est extrudable. Touche puis glisse : vers le haut d’un côté, vers le bas de l’autre.' }[o]);
@@ -287,7 +381,7 @@ export class EspaceCroquis {
   }
   pointsLisses(t) {
     let c = this.cache.get(t);
-    if (!c) { c = t.arete || t.pts.length < 3 ? t.pts : lisser(t.pts, 30, !!t.ferme); this.cache.set(t, c); }
+    if (!c) { c = t.arete || t.droit || t.pts.length < 3 ? t.pts : lisser(t.pts, 30, !!t.ferme); this.cache.set(t, c); }
     return c;
   }
   ligne(pts3, mat, ferme) {
@@ -334,6 +428,7 @@ export class EspaceCroquis {
     this.dessinerVolumes();
     this.dessinerCoins();
     this.dessinerPlan();
+    this.majProfondeur();
     if (!this.plan().parent) this.pilule.hidden = true; else if (!this.pilule.hidden) this.majPilule();
     this.rendre();
   }
@@ -505,6 +600,7 @@ export class EspaceCroquis {
       if (e.button === 0 && (e.altKey || this.alt)) { this.geste = { type: 'tourner', x: e.clientX, y: e.clientY }; return; }
       if (e.button === 5 || (e.buttons & 32)) { this.geste = { type: 'gomme', effaces: new Set() }; this.gommer(e); return; } // bout gomme du stylet
       if (e.button !== 0) return;
+      if (this.dec) { this.geste = { type: 'decal', x0: e.clientX, y0: e.clientY, v0: this.dec.dist }; return; }
       if (this.outil === 'fleche') { this.choisirSous(e); return; }
       if (this.outil === 'extruder') { this.debutExtrusion(e); return; }
       if (this.outil === 'gomme') { this.geste = { type: 'gomme', effaces: new Set() }; this.gommer(e); return; }
@@ -554,6 +650,7 @@ export class EspaceCroquis {
       if (g.type === 'decaler') { this.decaler(e.clientX - g.x, e.clientY - g.y); g.x = e.clientX; g.y = e.clientY; return; }
       if (g.type === 'gomme') { this.gommer(e); return; }
       if (g.type === 'extruder') { this.tirerExtrusion(e); return; }
+      if (g.type === 'decal') { this.tirerDecalage(e, g); return; }
       if (g.type === 'trait') {
         const evs = e.getCoalescedEvents?.() || [e];
         for (const c of evs.length ? evs : [e]) {
@@ -626,6 +723,110 @@ export class EspaceCroquis {
     }
     return best;
   }
+  // ---------- profondeur du plan de dessin ----------
+  // même orientation, autre profondeur : on prend (ou crée) le plan parallèle, les dessins existants ne bougent pas
+  planParallele(p, prof) {
+    const R = this.repere(p);
+    const ok = (q) => { const S = this.repere(q); return S.u.dot(R.u) > 0.9999 && S.v.dot(R.v) > 0.9999 && Math.abs(S.o.dot(R.n) - prof) < 0.05; };
+    let q = this.d.plans.find(ok);
+    if (!q) {
+      const o = R.o.clone().addScaledVector(R.n, prof - R.o.dot(R.n));
+      q = { id: this.nouvelId('P'), nom: p.nom, o: A(o), u: p.u.slice(), v: p.v.slice() };
+      if (p.libre) q.libre = true;
+      this.d.plans.push(q);
+    }
+    return q;
+  }
+  majProfondeur() {
+    const b = this.hote.querySelector('.cq-prof'); if (!b) return;
+    const p = this.plan(), vis = ['crayon', 'arete'].includes(this.outil) && !p.libre && !this.dec;
+    b.hidden = !vis; if (!vis) return;
+    const R = this.repere(p);
+    b.querySelector('.cq-prof-n').textContent = this.nomAuto(p);
+    b.querySelector('.cq-ext-v').textContent = `${String(r1(R.o.dot(R.n))).replace('.', ',')} mm`;
+  }
+  actionProfondeur(a) {
+    const p = this.plan(), R = this.repere(p), prof = R.o.dot(R.n);
+    const aller = (v) => { const q = this.planParallele(p, Math.round(v * 10) / 10); this.d.actif = q.id; this.pilule.hidden = true; this.changer?.('Croquis : profondeur du plan'); this.rafraichir(); };
+    if (a === 'plus') aller(prof + this.pas * 2);
+    else if (a === 'moins') aller(prof - this.pas * 2);
+    else if (a === 'pave') this.ouvrirPave(r1(prof), aller);
+  }
+
+  // ---------- dupliquer / déplacer en 3D ----------
+  // ce qui bouge : les traits choisis, plus les traits des volumes choisis ; les volumes suivent leurs traits
+  commencerDecalage(copie) {
+    const d = this.d; d.volumes ||= [];
+    const ids = new Set();
+    for (const id of this.sel) { const v = d.volumes.find((x) => x.id === id); if (v) { ids.add(v.trait); (v.trous || []).forEach((h) => ids.add(h)); } else ids.add(id); }
+    let traits = d.traits.filter((t) => ids.has(t.id) && !t.segs);
+    if (!traits.length) return;
+    if (copie) {
+      const map = new Map();
+      const neufs = traits.map((t) => { const n = JSON.parse(JSON.stringify(t)); n.id = this.nouvelId('T'); map.set(t.id, n.id); return n; });
+      d.traits.push(...neufs);
+      for (const v of d.volumes.slice()) if (map.has(v.trait) && (v.trous || []).every((h) => map.has(h))) { const nv = JSON.parse(JSON.stringify(v)); nv.id = this.nouvelId('V'); nv.trait = map.get(v.trait); if (nv.trous) nv.trous = nv.trous.map((h) => map.get(h)); d.volumes.push(nv); }
+      traits = neufs;
+      this.sel = new Set(neufs.map((t) => t.id));
+    }
+    const t0 = traits.find((t) => !t.p3);
+    this.dec = { traits, orig: traits.map((t) => JSON.parse(JSON.stringify(t))), copie, axe: t0 ? 'n' : 'x', dist: 0, n: t0 ? this.repere(this.plan(t0.plan)).n : new THREE.Vector3(0, 0, 1) };
+    this.hote.querySelector('.cq-copie').hidden = true;
+    this.hote.querySelector('.cq-decal').hidden = false;
+    this.majProfondeur();
+    this.appliquerDecalage();
+    this.message('Glisse le stylet pour décaler, ou tape la distance.');
+  }
+  vecteurDecal() {
+    const k = this.dec.axe;
+    return k === 'n' ? this.dec.n.clone() : k === 'x' ? new THREE.Vector3(1, 0, 0) : k === 'y' ? HAUT.clone() : new THREE.Vector3(0, 0, 1);
+  }
+  // aperçu : les objets bougent à l'écran ; les données changent à la validation
+  appliquerDecalage() {
+    const dec = this.dec; if (!dec) return;
+    this.hote.querySelectorAll('[data-d]').forEach((b) => b.classList.toggle('actif', b.dataset.d === dec.axe));
+    this.hote.querySelector('[data-dv="pave"]').textContent = `${String(r1(dec.dist)).replace('.', ',')} mm`;
+    this.rafraichir();
+    const D = this.vecteurDecal().multiplyScalar(dec.dist), ids = new Set(dec.traits.map((t) => t.id));
+    for (const o of this.groupeTraits.children) if (ids.has(o.userData.trait?.id)) o.position.add(D);
+    for (const o of this.groupeVolumes.children) { const v = o.userData.volume; if (v && ids.has(v.trait)) o.position.add(D); }
+    this.rendre();
+  }
+  tirerDecalage(e, g) {
+    const dec = this.dec, w = this.vecteurDecal();
+    const C = this.cible.clone(), a = this.versEcran(C), b = this.versEcran(C.clone().addScaledVector(w, 100));
+    let dir = [b[0] - a[0], b[1] - a[1]], L = Math.hypot(dir[0], dir[1]);
+    let k;
+    if (L > 8) k = ((e.clientX - g.x0) * dir[0] + (e.clientY - g.y0) * dir[1]) / L / (L / 100);
+    else k = -(e.clientY - g.y0) / this.pixelsParMm(C); // l'axe pointe vers soi : on glisse vers le haut
+    dec.dist = Math.round((g.v0 + k) / this.pas) * this.pas;
+    this.appliquerDecalage();
+  }
+  actionDecalage(a) {
+    const dec = this.dec; if (!dec) return;
+    if (a === 'plus') { dec.dist += this.pas * 2; return this.appliquerDecalage(); }
+    if (a === 'moins') { dec.dist -= this.pas * 2; return this.appliquerDecalage(); }
+    if (a === 'pave') return this.ouvrirPave(r1(dec.dist), (n) => { dec.dist = n; this.appliquerDecalage(); });
+    if (a === 'annuler') {
+      if (dec.copie) { const ids = new Set(dec.traits.map((t) => t.id)); this.d.traits = this.d.traits.filter((t) => !ids.has(t.id)); this.d.volumes = (this.d.volumes || []).filter((v) => !ids.has(v.trait)); this.sel.clear(); }
+      this.dec = null;
+    } else {
+      // valider : chaque trait passe sur le plan décalé (ou ses points bougent dans le plan)
+      const D = this.vecteurDecal().multiplyScalar(dec.dist);
+      if (dec.dist) for (const t of dec.traits) {
+        if (t.p3) { t.p3 = t.p3.map((q) => [r1(q[0] + D.x), r1(q[1] + D.y), r1(q[2] + D.z)]); continue; }
+        const p = this.plan(t.plan), R = this.repere(p), dn = D.dot(R.n), du = D.dot(R.u), dv = D.dot(R.v);
+        if (Math.abs(dn) > 0.01) t.plan = this.planParallele(p, R.o.dot(R.n) + dn).id;
+        if (Math.abs(du) > 0.01 || Math.abs(dv) > 0.01) { t.pts = t.pts.map(([x, y]) => [r1(x + du), r1(y + dv)]); this.cache.delete(t); }
+      }
+      this.dec = null;
+      if (dec.copie || dec.dist) this.changer?.(dec.copie ? 'Croquis : dupliquer' : 'Croquis : déplacer');
+    }
+    this.hote.querySelector('.cq-decal').hidden = true;
+    this.pave.hidden = true;
+    this.majChoix(); this.rafraichir();
+  }
+
   // ---------- perspective : traits droits sur les axes, coins partagés, faces trouvées ----------
   sommets() {
     const L = [];
@@ -838,7 +1039,7 @@ export class EspaceCroquis {
       const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: choisi ? 0x9cc8ff : s ? 0xd9d4ca : 0xe9e4da, roughness: 0.85, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
       mesh.applyMatrix4(m); mesh.userData.volume = v;
       const aretes = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: choisi ? 0x4ea3ff : s ? 0x1d1e21 : 0x3a3b3f }));
-      aretes.applyMatrix4(m);
+      aretes.applyMatrix4(m); aretes.userData.volume = v;
       this.groupeVolumes.add(mesh, aretes);
     }
   }
@@ -896,21 +1097,25 @@ export class EspaceCroquis {
   actionExt(a) {
     const v = this.ext?.v; if (!v) return;
     if (a === 'ok') return this.finirExtrusion(true);
-    if (a === 'pave') { this.saisie = ''; this.pave.querySelector('.cq-pave-v').textContent = String(Math.abs(v.ep)).replace('.', ','); this.pave.hidden = false; return; }
+    if (a === 'pave') { this.paveCible = null; this.saisie = ''; this.pave.querySelector('.cq-pave-v').textContent = String(Math.abs(v.ep)).replace('.', ','); this.pave.hidden = false; return; }
     const sg = v.ep < 0 ? -1 : 1;
     if (a === 'plus') v.ep = sg * (Math.abs(v.ep) + this.pas);
     if (a === 'moins') v.ep = sg * Math.max(0, Math.abs(v.ep) - this.pas);
     if (a === 'sens') v.ep = -v.ep;
     this.changer?.('Croquis : épaisseur'); this.majExt(); this.rafraichir();
   }
+  ouvrirPave(valeur, cible) { this.saisie = ''; this.paveCible = cible; this.pave.querySelector('.cq-pave-v').textContent = String(valeur).replace('.', ','); this.pave.hidden = false; }
   touchePave(k) {
-    const v = this.ext?.v; if (!v) return;
     if (k === 'annuler') { this.pave.hidden = true; return; }
     if (k === 'ok') {
-      const n = parseFloat((this.saisie || '').replace(',', '.'));
-      if (n > 0) { v.ep = (v.ep < 0 ? -1 : 1) * Math.round(n * 10) / 10; this.changer?.('Croquis : épaisseur'); this.majExt(); this.rafraichir(); }
-      this.pave.hidden = true; return;
+      const txt = (this.saisie || '').replace(',', '.'), n = parseFloat(txt);
+      this.pave.hidden = true;
+      if (this.paveCible) { if (Number.isFinite(n)) this.paveCible(n); return; }
+      const v = this.ext?.v;
+      if (v && n > 0) { v.ep = (v.ep < 0 ? -1 : 1) * Math.round(n * 10) / 10; this.changer?.('Croquis : épaisseur'); this.majExt(); this.rafraichir(); }
+      return;
     }
+    if (k === '−') { this.saisie = (this.saisie || '').startsWith('-') ? this.saisie.slice(1) : '-' + (this.saisie || ''); this.pave.querySelector('.cq-pave-v').textContent = this.saisie; return; }
     if (k === '⌫') this.saisie = (this.saisie || '').slice(0, -1);
     else if (k === ',') { if (!(this.saisie || '').includes(',')) this.saisie = (this.saisie || '0') + ','; }
     else if ((this.saisie || '').length < 7) this.saisie = (this.saisie || '') + k;
@@ -989,6 +1194,7 @@ export class EspaceCroquis {
   majChoix() {
     const b = this.hote.querySelector('[data-a="suppr"]');
     if (b) b.disabled = !this.sel.size;
+    const c = this.hote.querySelector('.cq-copie'); if (c) c.hidden = !this.sel.size || !!this.dec || this.outil !== 'fleche';
     if (this.outil === 'fleche') this.message(this.sel.size ? `${this.sel.size} objet${this.sel.size > 1 ? 's' : ''} choisi${this.sel.size > 1 ? 's' : ''} : touche Supprimer.` : 'Touche un trait pour le choisir, puis Supprimer.');
   }
   supprimerChoix() {
@@ -1077,9 +1283,12 @@ export class EspaceCroquis {
     // fermeture automatique : le stylet revient près du départ
     const [x0, y0] = g.ecran[0];
     const ferme = longEcran > 60 && Math.hypot(x1 - x0, y1 - y0) < Math.max(30, longEcran * 0.12);
-    const pts = g.pts.map(([a, b]) => [r1(a), r1(b)]);
+    let pts = g.pts.map(([a, b]) => [r1(a), r1(b)]);
     if (ferme) pts.pop();
+    const droit = this.aideDroit ? redresser(pts, ferme) : null;
+    if (droit) pts = droit.map(([a, b]) => [r1(a), r1(b)]);
     const t = { id: this.nouvelId('T'), plan: g.plan.id, pts, ferme: ferme || undefined };
+    if (droit) t.droit = true;
     if (g.pr.some((p) => Math.abs(p - g.pr[0]) > 0.02)) t.pr = g.pr.map((p) => Math.round(p * 100) / 100).slice(0, pts.length);
     this.d.traits.push(t);
     this.changer?.('Croquis : trait');
