@@ -479,3 +479,11 @@ html.sombre .meuble-courbe img { background: #f4f2ee; }
 html.sombre .groupe-mat h3 { background: #2a2d32; border-bottom: 1px solid var(--ligne); box-shadow: inset 3px 0 0 var(--accent); }
 html.sombre .cad-osnap label.on { background: var(--accent-doux); color: #f0b384; border-color: #7a4a2a; }
 @media print { html.sombre body { background: white; color: #24221f; } }
+
+/* Croquis au stylet (prototype 1) : accès bien visible */
+.btn-croquis { background: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important; font-weight: 600; }
+.btn-croquis:hover { filter: brightness(1.1); }
+.ds-vues .btn-croquis { margin-left: 8px; }
+.badge-essai { font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: .06em; color: #fff; background: #b5652d; border-radius: 4px; padding: 1px 5px; margin-left: 6px; vertical-align: middle; }
+html.sombre .badge-essai { background: #c8773c; }
+html.sombre .btn-croquis { background: #c8773c !important; border-color: #c8773c !important; }

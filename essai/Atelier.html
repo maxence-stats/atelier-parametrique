@@ -598,12 +598,20 @@ html.sombre .meuble-courbe img { background: #f4f2ee; }
 html.sombre .groupe-mat h3 { background: #2a2d32; border-bottom: 1px solid var(--ligne); box-shadow: inset 3px 0 0 var(--accent); }
 html.sombre .cad-osnap label.on { background: var(--accent-doux); color: #f0b384; border-color: #7a4a2a; }
 @media print { html.sombre body { background: white; color: #24221f; } }
+
+/* Croquis au stylet (prototype 1) : accès bien visible */
+.btn-croquis { background: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important; font-weight: 600; }
+.btn-croquis:hover { filter: brightness(1.1); }
+.ds-vues .btn-croquis { margin-left: 8px; }
+.badge-essai { font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: .06em; color: #fff; background: #b5652d; border-radius: 4px; padding: 1px 5px; margin-left: 6px; vertical-align: middle; }
+html.sombre .badge-essai { background: #c8773c; }
+html.sombre .btn-croquis { background: #c8773c !important; border-color: #c8773c !important; }
 </style>
 </head>
 <body>
   <header class="barre">
     <div class="gauche">
-      <div class="marque"><span class="logo">▣</span> Atelier <span class="version">V5</span></div>
+      <div class="marque"><span class="logo">▣</span> Atelier <span class="version">V5</span> <span class="badge-essai" title="Version d’essai : nouveautés à valider">ESSAI</span></div>
       <span id="nom-fichier" class="nom-fichier" title="Ctrl+S"></span>
       <nav class="menus">
         <details class="menu">
@@ -645,6 +653,7 @@ html.sombre .cad-osnap label.on { background: var(--accent-doux); color: #f0b384
       <button id="btn-deplacer" class="btn" title="Gumball : déplacer le meuble sélectionné (aimantation aux voisins) — touche G">✥ Déplacer</button>
       <button id="btn-tourner" class="btn" title="Gumball : tourner le meuble sélectionné autour de la verticale (pas de 15°, ou tape l'angle) — touche T">⟳ Tourner</button>
       
+      <button id="btn-croquis" class="btn btn-croquis" title="Dessiner à main levée au stylet (commande ML) : ouvre le Dessin et lance le crayon">✎ Croquis stylet</button>
       <button id="btn-theme" class="btn btn-theme" title="Thème sombre / clair"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 12.2A7 7 0 0 1 7.8 3.5a7 7 0 1 0 8.7 8.7z"/></svg></button>
       <button id="btn-hd" class="btn" title="Rendu HD (ombres de contact)">✦ HD</button>
     </div>
@@ -24028,9 +24037,10 @@ function initCAD() {
   // vues du Dessin : dessus (par défaut), face, arrière, côtés ; ou une face d'objet choisie dans la 3D
   const bv = document.createElement('div');
   bv.className = 'ds-vues'; bv.id = 'ds-vues';
-  bv.innerHTML = `<span>Vue du dessin :</span><div class="segment">${[['dessus', 'Dessus'], ['avant', 'Face'], ['arriere', 'Arrière'], ['droite', 'Côté droit'], ['gauche', 'Côté gauche']].map(([k, t]) => `<button data-vd="${k}" class="${k === 'dessus' ? 'actif' : ''}">${t}</button>`).join('')}</div><button class="btn-mini" data-vd="objet" title="Clique la face d’un objet dans la 3D : le Dessin s’ouvre face à elle">◧ Face d’un objet…</button>`;
+  bv.innerHTML = `<span>Vue du dessin :</span><div class="segment">${[['dessus', 'Dessus'], ['avant', 'Face'], ['arriere', 'Arrière'], ['droite', 'Côté droit'], ['gauche', 'Côté gauche']].map(([k, t]) => `<button data-vd="${k}" class="${k === 'dessus' ? 'actif' : ''}">${t}</button>`).join('')}</div><button class="btn-mini" data-vd="objet" title="Clique la face d’un objet dans la 3D : le Dessin s’ouvre face à elle">◧ Face d’un objet…</button><button class="btn-mini btn-croquis" id="ds-croquis" title="Crayon à main levée (commande ML) : dessine au stylet, Échap pour finir">✎ Main levée (stylet)</button>`;
   $('#cad-barre').after(bv);
   bv.querySelectorAll('[data-vd]').forEach((x) => (x.onclick = () => vueDessin(x.dataset.vd)));
+  bv.querySelector('#ds-croquis').onclick = () => croquisStylet();
   // barre d'icônes groupées (comme Fusion 360) ; survol = nom + raccourci clavier
   const bouton = (c) => `<button data-cmd="${c}" title="${COMMANDES[c][0]}  ·  tape « ${COMMANDES[c][1]} »">${ICONES[c] || COMMANDES[c][0]}<span>${COMMANDES[c][0]}</span></button>`;
   $('#cad-barre').innerHTML = BARRE.map(([t, cs]) => `<div class="cad-groupe"><div class="icones">${cs.map(bouton).join('')}</div>${t ? `<span class="titre">${t}</span>` : ''}</div>`).join('')
@@ -24836,6 +24846,13 @@ function terminerEsquisseFace(versOnglet = '3d') {
   majEsquisse3D(ids); afficherInspecteur();
   aide(ids.length ? `Esquisse sur la face terminée (${ids.join(', ')}). Extruder : un nouveau volume, ou Couper la pièce (à travers ou sur une profondeur).` : 'Esquisse sur la face terminée (rien de dessiné).');
 }
+// bouton « Croquis stylet » : ouvre le Dessin et lance la main levée
+function croquisStylet() {
+  if (onglet !== 'dessin') changerOnglet('dessin');
+  initCAD();
+  setTimeout(() => cad.lancer('mainlevee'), 0);
+}
+$('#btn-croquis').onclick = () => croquisStylet();
 function changerOnglet(o) {
   if (esquisseFace && o !== 'dessin') terminerEsquisseFace(null);
   onglet = o;

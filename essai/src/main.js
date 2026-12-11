@@ -3214,9 +3214,10 @@ function initCAD() {
   // vues du Dessin : dessus (par défaut), face, arrière, côtés ; ou une face d'objet choisie dans la 3D
   const bv = document.createElement('div');
   bv.className = 'ds-vues'; bv.id = 'ds-vues';
-  bv.innerHTML = `<span>Vue du dessin :</span><div class="segment">${[['dessus', 'Dessus'], ['avant', 'Face'], ['arriere', 'Arrière'], ['droite', 'Côté droit'], ['gauche', 'Côté gauche']].map(([k, t]) => `<button data-vd="${k}" class="${k === 'dessus' ? 'actif' : ''}">${t}</button>`).join('')}</div><button class="btn-mini" data-vd="objet" title="Clique la face d’un objet dans la 3D : le Dessin s’ouvre face à elle">◧ Face d’un objet…</button>`;
+  bv.innerHTML = `<span>Vue du dessin :</span><div class="segment">${[['dessus', 'Dessus'], ['avant', 'Face'], ['arriere', 'Arrière'], ['droite', 'Côté droit'], ['gauche', 'Côté gauche']].map(([k, t]) => `<button data-vd="${k}" class="${k === 'dessus' ? 'actif' : ''}">${t}</button>`).join('')}</div><button class="btn-mini" data-vd="objet" title="Clique la face d’un objet dans la 3D : le Dessin s’ouvre face à elle">◧ Face d’un objet…</button><button class="btn-mini btn-croquis" id="ds-croquis" title="Crayon à main levée (commande ML) : dessine au stylet, Échap pour finir">✎ Main levée (stylet)</button>`;
   $('#cad-barre').after(bv);
   bv.querySelectorAll('[data-vd]').forEach((x) => (x.onclick = () => vueDessin(x.dataset.vd)));
+  bv.querySelector('#ds-croquis').onclick = () => croquisStylet();
   // barre d'icônes groupées (comme Fusion 360) ; survol = nom + raccourci clavier
   const bouton = (c) => `<button data-cmd="${c}" title="${COMMANDES[c][0]}  ·  tape « ${COMMANDES[c][1]} »">${ICONES[c] || COMMANDES[c][0]}<span>${COMMANDES[c][0]}</span></button>`;
   $('#cad-barre').innerHTML = BARRE.map(([t, cs]) => `<div class="cad-groupe"><div class="icones">${cs.map(bouton).join('')}</div>${t ? `<span class="titre">${t}</span>` : ''}</div>`).join('')
@@ -4022,6 +4023,13 @@ function terminerEsquisseFace(versOnglet = '3d') {
   majEsquisse3D(ids); afficherInspecteur();
   aide(ids.length ? `Esquisse sur la face terminée (${ids.join(', ')}). Extruder : un nouveau volume, ou Couper la pièce (à travers ou sur une profondeur).` : 'Esquisse sur la face terminée (rien de dessiné).');
 }
+// bouton « Croquis stylet » : ouvre le Dessin et lance la main levée
+function croquisStylet() {
+  if (onglet !== 'dessin') changerOnglet('dessin');
+  initCAD();
+  setTimeout(() => cad.lancer('mainlevee'), 0);
+}
+$('#btn-croquis').onclick = () => croquisStylet();
 function changerOnglet(o) {
   if (esquisseFace && o !== 'dessin') terminerEsquisseFace(null);
   onglet = o;
