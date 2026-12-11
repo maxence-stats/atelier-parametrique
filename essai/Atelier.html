@@ -13835,6 +13835,9 @@ const HAUT = new THREE.Vector3(0, 1, 0);
 
 // styles injectés par le module lui-même : l'onglet reste correct même si le navigateur garde une ancienne feuille de style
 const CSS_CROQUIS = `
+@media (max-height: 860px) { .cq-outils { display: grid !important; grid-template-columns: repeat(2, 60px); } .cq-outils button { width: 60px !important; height: 52px !important; } .cq-sep { grid-column: 1 / -1; } }
+.cq-outils button.eteint { opacity: .45; }
+
 .cq-ext { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 14px; background: rgba(255,255,255,.93); box-shadow: 0 4px 18px rgba(0,0,0,.15); color: #2b2c30; }
 html.sombre .cq-ext { background: rgba(38,40,44,.95); color: #e6e4df; }
 .cq-ext button { min-width: 48px; height: 46px; border: 0; border-radius: 10px; background: rgba(127,127,127,.14); color: inherit; font-size: 18px; cursor: pointer; }
@@ -13911,9 +13914,11 @@ function croquisVide() {
   return { plans: [{ id: 'P1', nom: 'Face', o: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0] }], actif: 'P1', traits: [], compteur: 1 };
 }
 
-const VERSION_CROQUIS = '11/12 23:00';
+const VERSION_CROQUIS = '11/12 23:05';
 const ICONES = {
   extruder: '<path d="M4 15l8 4 8-4-8-4z"/><path d="M12 11V3"/><path d="M9 6l3-3 3 3"/>',
+  libre: '<path d="M4 18c3-1 4-6 7-7s4 3 7 1"/><path d="M4 6l4-2 4 2-4 2z"/><path d="M16 4v6M13 7h6"/>',
+  oeil: '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/>',
   fleche: '<path d="M6 3l12 9-5.5 1.2L16 20l-2.6 1.2-3.3-6.6L6 18z"/>',
   main: '<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10.5V4a1.5 1.5 0 0 1 3 0v6.5"/><path d="M14 10.5V5.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-.5a6 6 0 0 1-4.6-2.2L3 16.2a1.6 1.6 0 0 1 2.4-2L8 16.5V12"/>',
   tout: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="3"/>',
@@ -13965,12 +13970,14 @@ class EspaceCroquis {
       <div class="cq-outils">
         <button data-o="fleche" title="Flèche : touche des traits pour les choisir (re-touche pour enlever)">${svg('fleche')}<span>Choisir</span></button>
         <button data-o="crayon" title="Crayon : dessine sur le plan">${svg('crayon')}<span>Crayon</span></button>
+        <button data-o="libre" title="3D libre : dessine directement dans l’espace, face à la vue (part d’un trait ou d’un volume touché)">${svg('libre')}<span>3D libre</span></button>
         <button data-o="gomme" title="Gomme : touche ou frotte un trait pour l’effacer">${svg('gomme')}<span>Gomme</span></button>
         <button data-o="arete" title="Arête : trace un trait droit, la face suivante pivote dessus">${svg('arete')}<span>Arête</span></button>
         <button data-o="extruder" title="Extruder : touche une forme fermée puis tire">${svg('extruder')}<span>Extruder</span></button>
         <button data-o="main" title="Main : glisse le stylet pour décaler la vue">${svg('main')}<span>Décaler</span></button>
         <div class="cq-sep"></div>
         <button data-a="plans" title="Choisir le plan où dessiner">${svg('plans')}<span>Plans</span></button>
+        <button data-a="plansvis" title="Montrer / cacher les plans orange">${svg('oeil')}<span>Plans vus</span></button>
         <button data-a="tout" title="Tout voir : recadre sur tous les dessins">${svg('tout')}<span>Tout voir</span></button>
         <button data-a="face" title="Se mettre face au plan">${svg('face')}<span>Face</span></button>
         <div class="cq-sep"></div>
@@ -14008,6 +14015,11 @@ class EspaceCroquis {
     h.querySelectorAll('[data-o]').forEach((b) => (b.onclick = () => this.choisirOutil(b.dataset.o)));
     h.querySelector('[data-a="plans"]').onclick = () => this.ouvrirListe();
     h.querySelector('[data-a="face"]').onclick = () => this.faceAuPlan(true);
+    this.plansVisibles = localStorage.getItem('croquis-plans') !== 'non';
+    const bpv = h.querySelector('[data-a="plansvis"]');
+    const majPv = () => { bpv.classList.toggle('eteint', !this.plansVisibles); bpv.querySelector('span').textContent = this.plansVisibles ? 'Plans vus' : 'Plans cachés'; };
+    majPv();
+    bpv.onclick = () => { this.plansVisibles = !this.plansVisibles; try { localStorage.setItem('croquis-plans', this.plansVisibles ? 'oui' : 'non'); } catch {} majPv(); this.dessinerPlan(); this.rendre(); };
     h.querySelector('[data-a="tout"]').onclick = () => this.toutVoir(true);
     h.querySelector('[data-a="suppr"]').onclick = () => this.supprimerChoix();
     h.querySelectorAll('[data-z]').forEach((b) => (b.onclick = () => { const r = this.zone.getBoundingClientRect(); this.zoomer({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }, +b.dataset.z * 250); }));
@@ -14029,7 +14041,7 @@ class EspaceCroquis {
     this.hote.querySelectorAll('[data-o]').forEach((b) => b.classList.toggle('actif', b.dataset.o === o));
     if (o !== 'extruder' && this.ext) this.finirExtrusion(true);
     if (o !== 'fleche' && this.sel?.size) { this.sel.clear(); this.majChoix(); this.rafraichir(); }
-    this.message({ fleche: 'Touche un trait pour le choisir, puis Supprimer. Touche le vide pour tout lâcher.', main: 'Glisse le stylet pour décaler la vue.', crayon: 'Dessine sur le plan. Bouton du bas (clic droit) ou Espace : décaler · Alt : tourner · molette : zoom.', gomme: 'Touche ou frotte les traits à effacer.', arete: 'Trace l’arête (un trait droit) : la face suivante va pivoter dessus.', extruder: 'Touche le bord d’une forme (forme entière) ou l’intérieur d’une zone, puis glisse vers le haut.' }[o]);
+    this.message({ fleche: 'Touche un trait pour le choisir, puis Supprimer. Touche le vide pour tout lâcher.', main: 'Glisse le stylet pour décaler la vue.', crayon: 'Dessine sur le plan. Bouton du bas (clic droit) ou Espace : décaler · Alt : tourner · molette : zoom.', gomme: 'Touche ou frotte les traits à effacer.', libre: 'Dessine dans l’espace : le trait part face à la vue, à la profondeur du trait ou du volume touché.', arete: 'Trace l’arête (un trait droit) : la face suivante va pivoter dessus.', extruder: 'Touche le bord d’une forme (forme entière) ou l’intérieur d’une zone, puis glisse vers le haut.' }[o]);
   }
   message(t) { this.info.textContent = t || ''; }
 
@@ -14088,7 +14100,7 @@ class EspaceCroquis {
       const p = this.plan(t.plan); if (!p) continue;
       const R = this.repere(p);
       const pts = this.pointsLisses(t).map((ab) => this.versMonde(p, ab, R));
-      const mat = this.materiau(this.sel?.has(t.id) ? 'choisi' : t.arete ? 'arete' : p.id === d.actif ? 'trait' : 'autre');
+      const mat = this.materiau(this.sel?.has(t.id) ? 'choisi' : t.arete ? 'arete' : p.id === d.actif || p.libre ? 'trait' : 'autre');
       const l = this.ligne(pts, mat, t.ferme); l.userData.trait = t; l.userData.pts = pts;
       this.groupeTraits.add(l);
     }
@@ -14101,6 +14113,7 @@ class EspaceCroquis {
   dessinerPlan() {
     this.groupePlan.children.forEach((o) => { o.geometry?.dispose(); });
     this.groupePlan.clear();
+    if (this.plansVisibles === false) return;
     const p = this.plan(), R = this.repere(p), s = this.sombre();
     let a0 = -1200, a1 = 1200, b0 = -200, b1 = 1600;
     for (const t of this.d.traits) if (t.plan === p.id) for (const [a, b] of t.pts) { a0 = Math.min(a0, a - 300); a1 = Math.max(a1, a + 300); b0 = Math.min(b0, b - 300); b1 = Math.max(b1, b + 300); }
@@ -14267,6 +14280,13 @@ class EspaceCroquis {
       if (this.outil === 'fleche') { this.choisirSous(e); return; }
       if (this.outil === 'extruder') { this.debutExtrusion(e); return; }
       if (this.outil === 'gomme') { this.geste = { type: 'gomme', effaces: new Set() }; this.gommer(e); return; }
+      if (this.outil === 'libre') {
+        const pl = this.planLibre(e), R = this.repere(pl);
+        const X = this.rayon(e).intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(R.n, R.o), new THREE.Vector3());
+        if (!X) return;
+        this.geste = { type: 'trait', plan: pl, pts: [this.versPlan(pl, X, R)], pr: [e.pressure || 0.5], x0: e.clientX, y0: e.clientY, ecran: [[e.clientX, e.clientY]] };
+        this.majDirect(); return;
+      }
       if (this.outil === 'crayon' || this.outil === 'arete') {
         const rc = new THREE.Raycaster(); rc.ray.copy(this.rayon(e));
         const hit = rc.intersectObjects(this.groupeVolumes.children.filter((o) => o.isMesh), false)[0];
@@ -14301,7 +14321,7 @@ class EspaceCroquis {
         for (const c of evs.length ? evs : [e]) {
           const [lx, ly] = g.ecran[g.ecran.length - 1];
           if (Math.hypot(c.clientX - lx, c.clientY - ly) < 0.4) continue;
-          const X = this.surPlan(c); if (!X) continue;
+          const X = g.plan.libre ? this.rayon(c).intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(this.repere(g.plan).n, V(g.plan.o)), new THREE.Vector3()) : this.surPlan(c); if (!X) continue;
           g.pts.push(this.versPlan(g.plan, X)); g.pr.push(c.pressure || 0.5); g.ecran.push([c.clientX, c.clientY]);
         }
         this.majDirect();
@@ -14366,6 +14386,23 @@ class EspaceCroquis {
       if (z && dd < dm) { dm = dd; best = z; }
     }
     return best;
+  }
+  // 3D libre : plan face à la vue, à la profondeur de ce qui est sous le stylet (volume, trait) sinon du centre de vue
+  planLibre(e) {
+    const ray = this.rayon(e);
+    let P = null;
+    const rc = new THREE.Raycaster(); rc.ray.copy(ray);
+    const hit = rc.intersectObjects(this.groupeVolumes.children.filter((o) => o.isMesh), false)[0];
+    if (hit) P = hit.point.clone();
+    else {
+      const t = this.traitSous(e);
+      if (t) { const l = this.groupeTraits.children.find((x) => x.userData.trait === t); let dm = Infinity; for (const X of l?.userData.pts || []) { const dd = ray.distanceSqToPoint(X); if (dd < dm) { dm = dd; P = X.clone(); } } }
+    }
+    if (!P) { const dir = this.cible.clone().sub(this.camera.position); P = ray.at(dir.dot(ray.direction), new THREE.Vector3()); }
+    const N = this.camera.position.clone().sub(this.cible).normalize();
+    const v = this.camera.up.clone().sub(N.clone().multiplyScalar(N.dot(this.camera.up))).normalize();
+    const u = new THREE.Vector3().crossVectors(v, N).normalize();
+    return { id: '_libre', nom: 'Libre', libre: true, o: A(P), u: A(u), v: A(v) };
   }
   // plan posé sur la face d'un volume touchée (réutilise un plan existant s'il est le même)
   planSurFace(hit) {
@@ -14585,6 +14622,7 @@ class EspaceCroquis {
     const [x1, y1] = g.ecran[g.ecran.length - 1];
     const longEcran = g.ecran.reduce((s, q, i) => s + (i ? Math.hypot(q[0] - g.ecran[i - 1][0], q[1] - g.ecran[i - 1][1]) : 0), 0);
     if (longEcran < 6) return; // simple touche
+    if (g.plan.libre && !this.d.plans.includes(g.plan)) { g.plan.id = this.nouvelId('P'); this.d.plans.push(g.plan); }
     if (this.outil === 'arete') return this.creerArete(g);
     // fermeture automatique : le stylet revient près du départ
     const [x0, y0] = g.ecran[0];
@@ -14693,7 +14731,7 @@ class EspaceCroquis {
   ouvrirListe() {
     if (!this.liste.hidden) return this.fermerListe();
     const d = this.d;
-    this.liste.innerHTML = d.plans.map((p) => `<button data-p="${p.id}" class="${p.id === d.actif ? 'actif' : ''}">${p.nom || p.id}<small>${d.traits.filter((t) => t.plan === p.id && !t.arete).length} traits</small></button>`).join('')
+    this.liste.innerHTML = d.plans.filter((p) => !p.libre).map((p) => `<button data-p="${p.id}" class="${p.id === d.actif ? 'actif' : ''}">${p.nom || p.id}<small>${d.traits.filter((t) => t.plan === p.id && !t.arete).length} traits</small></button>`).join('')
       + '<button data-p="+sol">+ Sol</button><button data-p="+face">+ Face</button>';
     this.liste.hidden = false;
     this.liste.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => {
