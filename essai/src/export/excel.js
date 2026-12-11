@@ -2,18 +2,14 @@
 // Onglets : Fiche de débit (groupée par matériau) · Récap matières · Chants · Quincaillerie.
 import { CHANTS } from '../data/materiaux.js';
 import { totaux } from '../model/debit.js';
+import { chargerScript } from '../model/dessin.js';
 
-const URL_EXCELJS = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
+// Bibliothèque embarquée (lib/exceljs.min.js, déjà dans Atelier.html) ; Internet seulement en dernier recours.
+const URLS_EXCELJS = ['lib/exceljs.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'];
 let chargement;
 function chargerExcelJS() {
   if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
-  chargement = chargement || new Promise((ok, ko) => {
-    const s = document.createElement('script');
-    s.src = URL_EXCELJS;
-    s.onload = () => ok(window.ExcelJS);
-    s.onerror = () => ko(new Error('Impossible de charger ExcelJS (connexion Internet ?)'));
-    document.head.appendChild(s);
-  });
+  chargement ||= chargerScript(URLS_EXCELJS, 'ExcelJS').catch(() => { chargement = null; throw new Error('Impossible de charger ExcelJS (dossier lib/ absent ?)'); });
   return chargement;
 }
 

@@ -4,15 +4,29 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Atelier Paramétrique</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Caveat:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="lib/polices.css">
   <script>try{if(localStorage.getItem('atelier-theme')!=='clair')document.documentElement.classList.add('sombre')}catch(e){document.documentElement.classList.add('sombre')}</script>
   <link rel="stylesheet" href="src/style.css">
   <script type="importmap">
   {
     "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      "three": "./lib/three-atelier.module.js",
+      "three/addons/controls/OrbitControls.js": "./lib/three-atelier.module.js",
+      "three/addons/controls/TransformControls.js": "./lib/three-atelier.module.js",
+      "three/addons/geometries/RoundedBoxGeometry.js": "./lib/three-atelier.module.js",
+      "three/addons/lines/Line2.js": "./lib/three-atelier.module.js",
+      "three/addons/lines/LineGeometry.js": "./lib/three-atelier.module.js",
+      "three/addons/lines/LineMaterial.js": "./lib/three-atelier.module.js",
+      "three/addons/lines/LineSegments2.js": "./lib/three-atelier.module.js",
+      "three/addons/lines/LineSegmentsGeometry.js": "./lib/three-atelier.module.js",
+      "three/addons/loaders/GLTFLoader.js": "./lib/three-atelier.module.js",
+      "three/addons/loaders/OBJLoader.js": "./lib/three-atelier.module.js",
+      "three/addons/loaders/STLLoader.js": "./lib/three-atelier.module.js",
+      "three/addons/postprocessing/EffectComposer.js": "./lib/three-atelier.module.js",
+      "three/addons/postprocessing/GTAOPass.js": "./lib/three-atelier.module.js",
+      "three/addons/postprocessing/OutputPass.js": "./lib/three-atelier.module.js",
+      "three/addons/postprocessing/RenderPass.js": "./lib/three-atelier.module.js",
+      "three/addons/renderers/CSS2DRenderer.js": "./lib/three-atelier.module.js"
     }
   }
   </script>

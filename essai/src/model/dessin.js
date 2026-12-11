@@ -1,19 +1,23 @@
-﻿// Dessin 2D paramétrique (inspiré des outils Rhino les plus utilisés) :
+// Dessin 2D paramétrique (inspiré des outils Rhino les plus utilisés) :
 // Rectangle, Cercle, Polyligne · Décaler (Offset) · Union / Différence / Intersection (CurveBoolean) · Aligner.
 // Les formes « rect » et « cercle » restent paramétriques (cotes modifiables) ; un résultat d'opération devient un contour libre.
 // Unités : mm, repère y vers le haut.
 
-const URL_CLIPPER = 'https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js';
+// Bibliothèque embarquée (lib/clipper.js, déjà dans Atelier.html) ; Internet seulement en dernier recours.
+const URLS_CLIPPER = ['lib/clipper.js', 'https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js'];
 let promesse;
+export function chargerScript(urls, global) {
+  return urls.reduce((p, url) => p.catch(() => new Promise((ok, ko) => {
+    const s = document.createElement('script');
+    s.src = url;
+    s.onload = () => (window[global] ? ok(window[global]) : ko(new Error(url)));
+    s.onerror = () => { s.remove(); ko(new Error(url)); };
+    document.head.appendChild(s);
+  })), Promise.reject(new Error('aucune source')));
+}
 export function chargerClipper() {
   if (window.ClipperLib) return Promise.resolve(window.ClipperLib);
-  promesse ||= new Promise((ok, ko) => {
-    const s = document.createElement('script');
-    s.src = URL_CLIPPER;
-    s.onload = () => ok(window.ClipperLib);
-    s.onerror = () => ko(new Error('Impossible de charger la bibliothèque de géométrie (connexion Internet ?)'));
-    document.head.appendChild(s);
-  });
+  promesse ||= chargerScript(URLS_CLIPPER, 'ClipperLib').catch(() => { promesse = null; throw new Error('Impossible de charger la bibliothèque de géométrie (dossier lib/ absent ?)'); });
   return promesse;
 }
 

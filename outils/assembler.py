@@ -3,12 +3,20 @@
 Chaque module de src/ est enfermé dans sa propre portée (fonction), ses exports sont renvoyés dans un objet,
 et ses imports locaux deviennent des lectures dans ces objets : deux modules peuvent donc utiliser les mêmes noms.
 Les imports de bibliothèques (three, etc.) sont conservés une seule fois en tête.
-Usage : python outils/assembler.py
+Hors ligne : si le dossier lib/ existe (Three.js, ExcelJS, Clipper, polices), tout est recopié DANS Atelier.html,
+qui marche alors sans Internet. Sinon, les bibliothèques restent chargées en ligne comme avant.
+Usage : python outils/assembler.py            (dossier de l'appli = celui qui contient outils/)
+        python outils/assembler.py essai      (assemble essai/Atelier.html depuis essai/src)
 """
 import re
+import sys
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
+if len(sys.argv) > 1:
+    RACINE = (RACINE / sys.argv[1]).resolve()
+LIB = RACINE / "lib"
+HORS_LIGNE = (LIB / "three-atelier.js").exists()
 ORDRE = [
     "src/data/materiaux.js",
     "src/data/quincaillerie.js",
@@ -69,6 +77,10 @@ for chemin in ORDRE:
                     else:
                         paires.append(n)
                 lignes.append(f"const {{ {', '.join(paires)} }} = {nom_module(cible)};")
+            elif HORS_LIGNE and (source == "three" or source.startswith("three/addons/")):
+                # Three.js embarqué : toutes ses classes sont dans window.__THREE_ATELIER
+                etoile = re.match(r"\*\s+as\s+(\w+)$", quoi)
+                lignes.append(f"const {etoile.group(1)} = window.__THREE_ATELIER;" if etoile else f"const {quoi.replace(' as ', ': ')} = window.__THREE_ATELIER;")
             elif ligne.strip() not in imports_ext:
                 imports_ext.append(ligne.strip())
             continue
@@ -83,7 +95,13 @@ for chemin in ORDRE:
 html = (RACINE / "index.html").read_text(encoding="utf-8")
 css = (RACINE / "src/style.css").read_text(encoding="utf-8")
 html = html.replace('<link rel="stylesheet" href="src/style.css">', "<style>\n" + css + "</style>")
-script = '<script type="module">\n' + "\n".join(imports_ext) + "\n\n" + "\n".join(blocs) + "</script>"
+avant = ""
+if HORS_LIGNE:
+    lire = lambda nom: (LIB / nom).read_text(encoding="utf-8-sig").replace("</script", "<\\/script")
+    html = re.sub(r'\s*<link rel="stylesheet" href="lib/polices.css">', "\n<style>\n" + lire("polices.css") + "</style>", html)
+    html = re.sub(r'\s*<script type="importmap">.*?</script>', "", html, flags=re.S)
+    avant = "".join(f"<script>/* lib/{nom} */\n{lire(nom)}\n</script>\n" for nom in ["three-atelier.js", "clipper.js", "exceljs.min.js"] if (LIB / nom).exists())
+script = avant + '<script type="module">\n' + "\n".join(imports_ext) + "\n\n" + "\n".join(blocs) + "</script>"
 html = html.replace('<script type="module" src="src/main.js"></script>', script)
 (RACINE / "Atelier.html").write_text(html, encoding="utf-8")
-print("Atelier.html assemblé :", len(html), "caractères")
+print("Atelier.html assemblé :", len(html), "caractères", "(hors ligne)" if HORS_LIGNE else "(bibliothèques en ligne)")

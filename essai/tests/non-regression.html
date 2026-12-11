@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Atelier · non-régression</title>
+<style>body{font:14px system-ui;margin:24px;background:#1f2023;color:#eee}h1{font-size:18px}.ok{color:#7c7}.ko{color:#f77}pre{white-space:pre-wrap;font-size:12px;background:#2a2c30;padding:8px}button{margin-right:8px}</style>
+<script src="../lib/clipper.js"></script>
+</head><body>
+<h1>Non-régression : fiches de débit, poids, quincaillerie, contrôle, calepinage</h1>
+<div id="res">Calcul…</div>
+<p><button id="dl">Télécharger les valeurs actuelles comme nouvelle référence</button></p>
+<script type="module">
+import { toutCalculer, ecarts } from './non-regression.js';
+const res = document.getElementById('res');
+const actuel = toutCalculer();
+window.__actuel = actuel;
+let ref = null;
+try { ref = await (await fetch('references.json', { cache: 'no-store' })).json(); } catch { }
+if (!ref) { res.innerHTML = '<p class="ko">Pas de references.json : télécharge les valeurs actuelles pour en créer une.</p>'; window.__resultat = { ok: false, sansReference: true }; }
+else {
+  const lignes = [], details = {};
+  for (const nom of new Set([...Object.keys(ref), ...Object.keys(actuel)])) {
+    const e = ecarts(actuel[nom], ref[nom], '');
+    details[nom] = e;
+    lignes.push(`<p class="${e.length ? 'ko' : 'ok'}">${e.length ? '✗' : '✓'} ${nom} : ${e.length ? e.length + ' écart(s)' : 'identique'}</p>` + (e.length ? `<pre>${e.slice(0, 40).join('\n')}</pre>` : ''));
+  }
+  res.innerHTML = lignes.join('');
+  window.__resultat = { ok: Object.values(details).every((e) => !e.length), details };
+}
+document.getElementById('dl').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(actuel, null, 1)], { type: 'application/json' }));
+  a.download = 'references.json'; a.click();
+};
+</script>
+</body></html>
