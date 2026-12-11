@@ -95,7 +95,7 @@ export function croquisVide() {
   return { plans: [{ id: 'P1', nom: 'Face', o: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0] }], actif: 'P1', traits: [], compteur: 1 };
 }
 
-export const VERSION_CROQUIS = '11/12 22:45';
+export const VERSION_CROQUIS = '11/12 22:55';
 const ICONES = {
   extruder: '<path d="M4 15l8 4 8-4-8-4z"/><path d="M12 11V3"/><path d="M9 6l3-3 3 3"/>',
   fleche: '<path d="M6 3l12 9-5.5 1.2L16 20l-2.6 1.2-3.3-6.6L6 18z"/>',
@@ -417,7 +417,7 @@ export class EspaceCroquis {
     }, { passive: false, capture: true });
     window.addEventListener('keydown', (e) => {
       if (visible()) this.journal(e);
-      if (visible() && (e.key === 'Delete' || e.key === 'Backspace') && this.sel.size && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); this.supprimerChoix(); return; }
+      if (visible() && (e.key === 'Delete' || e.key === 'Backspace') && this.sel.size && !(/INPUT|TEXTAREA/.test(e.target.tagName) && e.target.value)) { e.preventDefault(); e.stopImmediatePropagation(); this.supprimerChoix(); return; }
       if (visible() && e.key === 'Alt') { e.preventDefault(); this.alt = true; return; }
       if (visible() && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const k = e.key, c = e.code;
@@ -440,6 +440,7 @@ export class EspaceCroquis {
     });
     window.addEventListener('blur', () => { this.espace = false; this.alt = false; });
     el.addEventListener('pointerdown', (e) => {
+      if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
       this.fermerListe();
       el.setPointerCapture(e.pointerId);
       this.journal(e);
@@ -664,7 +665,7 @@ export class EspaceCroquis {
     this.sel = new Set(); this.majChoix();
     this.changer?.('Croquis : supprimer');
     this.rafraichir();
-    this.message(`${n} objet${n > 1 ? 's' : ''} supprimé${n > 1 ? 's' : ''}.`);
+    this.message('');
   }
   // recadre sur tous les dessins, sans changer l'angle de vue
   toutVoir(anime = true) {

@@ -331,7 +331,8 @@ document.addEventListener('keydown', (e) => {
   if (k !== 'z' && k !== 'y') return;
   const t = e.target;
   // un texte en cours de frappe garde son propre Ctrl+Z
-  if (t.matches?.('textarea, input[type=text], input:not([type])') && !['cad-saisie', 'vcb-val', 'pt-pas'].includes(t.id)) return;
+  if (t.matches?.('textarea, input[type=text], input:not([type])') && !['cad-saisie', 'vcb-val', 'pt-pas', 'cmd3d'].includes(t.id) && t.value) return;
+  if (t.id === 'cmd3d' && t.value) return;
   if (['cad-saisie', 'vcb-val'].includes(t.id) && t.value) return;
   if (t.matches?.('input, select')) t.blur();
   e.preventDefault(); e.stopPropagation();
@@ -2060,7 +2061,7 @@ function supprimerSel() {
   ids.forEach((id) => supprimer(projet, id));
   if (esqs.length) { projet.esquisse.entites = projet.esquisse.entites.filter((x) => !esqs.includes(x.id)); cad.etat = projet.esquisse; cad.sel = []; esqSel = null; majEsquisse3D([]); }
   choisir({ moduleId: null, pieceId: null });
-  aide(`${[...ids, ...esqs].join(', ')} supprimé(s) · Ctrl+Z pour revenir`);
+  aide('');
 }
 let esqSel = null; // esquisse cliquée dans la 3D
 function supprimerEsquisses() {
@@ -2069,7 +2070,7 @@ function supprimerEsquisses() {
   cad.sel = []; esqSel = null;
   cad.libelle = ids.length > 1 ? `Supprimer ${ids.length} esquisses` : `Supprimer ${ids[0]}`;
   cad.valider(); majEsquisse3D([]); afficherInspecteur();
-  aide(`${ids.join(', ')} supprimée${ids.length > 1 ? 's' : ''} · Ctrl+Z pour revenir`);
+  aide('');
 }
 // double-clic dans la 3D : les cotes de l'esquisse ou du meuble s'ouvrent à côté de la souris
 vue.onDoubleEsquisse = (id, ev) => { vue.onEsquisse(id, {}); const e = projet.esquisse.entites.find((x) => x.id === id); if (e) editerEntite(e, ev.clientX, ev.clientY); };
@@ -2694,6 +2695,23 @@ function zoomSelection() {
   const v = vue.vueActive || vue.vues.find((x) => x.type === 'perspective');
   if (b) { vue.cadrerVue(v, b); $('#aide').textContent = ids.length || cad?.sel.length ? `Zoom sur la sélection (ZS) dans la vue ${v.type}` : 'Rien de sélectionné : zoom sur tout'; }
 }
+// Suppr / Retour arrière : la sélection s'efface tout de suite, dans tous les onglets, sans question
+// (même si le curseur est resté dans un champ de commande vide)
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target, champ = t?.matches?.('input, textarea, select, [contenteditable="true"]');
+  if (champ && (t.value || t.tagName === 'SELECT' || t.isContentEditable || !['', 'text', 'search', undefined].includes(t.type))) return;
+  if (onglet === 'croquis') return; // géré par l'onglet Croquis 3D
+  if (onglet === 'dessin') {
+    if (cad?.sel.length && !cad.attente) { e.preventDefault(); e.stopImmediatePropagation(); cad.lancer('supprimer'); }
+    return;
+  }
+  if (onglet === '3d' && (idsSel().length || cad?.sel.length)) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (!idsSel().length) supprimerEsquisses(); else supprimerSel();
+  }
+}, true);
 document.addEventListener('keydown', (e) => {
   if (e.target.matches('input, select, textarea')) return;
   if (onglet === '3d' && !e.ctrlKey) {
@@ -4669,6 +4687,7 @@ if (q.has('testesquisse3d')) setTimeout(async () => {
 if (q.has('parcours')) {
   // crochets pour le parcours piloté à la vraie souris (outil de test hors de la page)
   Object.assign(window, {
+    __choisirModule: (id) => choisir({ moduleId: id, pieceId: null }), __nbModules: () => projet.modules.length, __cadSel: (ids) => { initCAD(); cad.sel = ids; return projet.esquisse.entites.length; },
     __plat: () => plat, __lignes: () => lignes, __controle: (id) => controlerModule(plat.modules.find((x) => x.module.id === id).gen).ok,
     __scene: () => {
       // caisson M1 (600 × 800, porte), table M2 et plateau rond extrudé d'une esquisse
