@@ -13826,7 +13826,7 @@ const THREE = window.__THREE_ATELIER;
 const { Line2 } = window.__THREE_ATELIER;
 const { LineGeometry } = window.__THREE_ATELIER;
 const { LineMaterial } = window.__THREE_ATELIER;
-const { lisser } = __m_croquis_ajustement;
+const { lisser, reechantillonner, longueur, ajusterBSpline, echantillonnerBSpline } = __m_croquis_ajustement;
 
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 const A = (v) => [+v.x.toFixed(4), +v.y.toFixed(4), +v.z.toFixed(4)];
@@ -13835,6 +13835,20 @@ const HAUT = new THREE.Vector3(0, 1, 0);
 
 // styles injectés par le module lui-même : l'onglet reste correct même si le navigateur garde une ancienne feuille de style
 const CSS_CROQUIS = `
+.vue-croquis { --cq-encre: #1f2023; } html.sombre .vue-croquis { --cq-encre: #eceae4; }
+.cq-style { position: absolute; left: 50%; transform: translateX(-50%); bottom: 58px; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 12px; background: rgba(255,255,255,.9); box-shadow: 0 3px 12px rgba(0,0,0,.12); }
+html.sombre .cq-style { background: rgba(38,40,44,.94); }
+.cq-ep, .cq-couls { display: flex; gap: 4px; align-items: center; }
+.cq-ep button { width: 38px; height: 38px; border: 0; border-radius: 9px; background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.cq-ep button i { display: block; width: 20px; border-radius: 3px; background: var(--cq-encre); }
+.cq-ep button.actif { background: rgba(200,119,60,.25); }
+.cq-couls button { width: 28px; height: 28px; border-radius: 50%; border: 2px solid rgba(127,127,127,.35); background: var(--c); cursor: pointer; padding: 0; }
+.cq-couls button.actif { outline: 3px solid #c8773c; outline-offset: 1px; }
+.cq-matiere { position: absolute; top: 116px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 14px; background: rgba(255,255,255,.93); box-shadow: 0 4px 18px rgba(0,0,0,.15); color: #2b2c30; }
+html.sombre .cq-matiere { background: rgba(38,40,44,.95); color: #e6e4df; }
+.cq-matiere button { height: 42px; padding: 0 12px; border: 0; border-radius: 10px; background: rgba(127,127,127,.14); color: inherit; font-size: 14px; cursor: pointer; }
+.cq-trace { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
 .cq-copie, .cq-decal { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 14px; background: rgba(255,255,255,.93); box-shadow: 0 4px 18px rgba(0,0,0,.15); color: #2b2c30; }
 .cq-prof { position: absolute; top: 12px; left: 172px; display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 12px; background: rgba(255,255,255,.88); box-shadow: 0 3px 12px rgba(0,0,0,.12); color: #2b2c30; }
 html.sombre .cq-copie, html.sombre .cq-decal, html.sombre .cq-prof { background: rgba(38,40,44,.95); color: #e6e4df; }
@@ -13852,8 +13866,8 @@ html.sombre .cq-vues { background: rgba(38,40,44,.92); }
 html.sombre .cq-vues button { color: #d9d7d2; }
 .cq-vues button:hover { background: rgba(127,127,127,.14); }
 .cq-vues button.actif { background: #c8773c; color: #fff; }
-.cq-diag-btn { top: auto !important; bottom: 14px; right: auto !important; left: 14px; }
-.cq-diag { top: auto !important; bottom: 50px; right: auto !important; left: 14px; }
+.cq-diag-btn { top: auto !important; bottom: 14px; right: auto !important; left: 190px; }
+.cq-diag { top: auto !important; bottom: 50px; right: auto !important; left: 190px; }
 
 .cq-axe { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 14px; background: rgba(255,255,255,.93); box-shadow: 0 4px 18px rgba(0,0,0,.15); color: #2b2c30; }
 html.sombre .cq-axe { background: rgba(38,40,44,.95); color: #e6e4df; }
@@ -13865,6 +13879,7 @@ html.sombre .cq-axe { background: rgba(38,40,44,.95); color: #e6e4df; }
 
 @media (max-height: 860px) { .cq-outils { display: grid !important; grid-template-columns: repeat(2, 60px); } .cq-outils button { width: 60px !important; height: 52px !important; } .cq-sep { grid-column: 1 / -1; } }
 .cq-outils button.eteint { opacity: .45; }
+.cq-outils button[data-a="droit"]:not(.eteint) { background: #c8773c !important; color: #fff !important; }
 
 .cq-ext { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 14px; background: rgba(255,255,255,.93); box-shadow: 0 4px 18px rgba(0,0,0,.15); color: #2b2c30; }
 html.sombre .cq-ext { background: rgba(38,40,44,.95); color: #e6e4df; }
@@ -13994,22 +14009,167 @@ function redresser(pts, ferme) {
   return out;
 }
 
+// Aide « Droit » complète : toujours un résultat propre. Polygone → côtés droits ; forme ronde → cercle / ellipse ;
+// sinon le trait est coupé à ses coins nets et chaque morceau devient une droite, un arc ou une courbe lissée.
+function cercle3(A, M, B) {
+  const ax = A[0], ay = A[1], bx = M[0], by = M[1], cx = B[0], cy = B[1];
+  const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+  if (Math.abs(d) < 1e-9) return null;
+  const a2 = ax * ax + ay * ay, b2 = bx * bx + by * by, c2 = cx * cx + cy * cy;
+  const x = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d, y = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d;
+  return { c: [x, y], r: Math.hypot(ax - x, ay - y) };
+}
+function cercleMoindres(P) {
+  // Kåsa : x² + y² + Dx + Ey + F = 0
+  let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, sz = 0, sxz = 0, syz = 0; const n = P.length;
+  for (const [x, y] of P) { const z = x * x + y * y; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; sz += z; sxz += x * z; syz += y * z; }
+  const A = [[sxx, sxy, sx], [sxy, syy, sy], [sx, sy, n]], b = [-sxz, -syz, -sz];
+  const det = (M) => M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
+  const D0 = det(A); if (Math.abs(D0) < 1e-9) return null;
+  const col = (k) => A.map((r, i) => r.map((v, j) => (j === k ? b[i] : v)));
+  const D = det(col(0)) / D0, E = det(col(1)) / D0, F = det(col(2)) / D0;
+  const c = [-D / 2, -E / 2], r2 = c[0] ** 2 + c[1] ** 2 - F;
+  return r2 > 0 ? { c, r: Math.sqrt(r2) } : null;
+}
+function arcPoints(A, M, B, pas) {
+  const C = cercle3(A, M, B); if (!C || C.r > 1e5) return [A, B];
+  const ang = (p) => Math.atan2(p[1] - C.c[1], p[0] - C.c[0]);
+  const a0 = ang(A), am = ang(M), a1 = ang(B), T = 2 * Math.PI;
+  const norm = (a) => ((a % T) + T) % T;
+  let sw = norm(a1 - a0); if (norm(am - a0) > sw) sw -= T; // sens qui passe par M
+  const n = Math.max(6, Math.min(120, Math.ceil((Math.abs(sw) * C.r) / pas)));
+  const out = []; for (let i = 0; i <= n; i++) { const a = a0 + (sw * i) / n; out.push([C.c[0] + C.r * Math.cos(a), C.c[1] + C.r * Math.sin(a)]); }
+  out[0] = A; out[n] = B; return out;
+}
+function regulariser(pts, ferme) {
+  if (pts.length < 3) return null;
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), diag = Math.hypot(x1 - x0, y1 - y0);
+  if (diag < 10) return null;
+  const poly = redresser(pts, ferme);
+  if (poly) return poly;
+  const L = longueur(pts, ferme), pas = Math.max(diag / 90, 0.3);
+  const n = Math.max(24, Math.min(400, Math.round(L / pas)));
+  const R = reechantillonner(lisser(pts, 18, ferme), n, ferme); // tremblement de main gommé d'abord
+  // coins nets (virage > 55° sur une fenêtre de k points)
+  const k = Math.max(2, Math.round(n / 20)), vir = new Array(n).fill(0);
+  const at = (i) => R[ferme ? ((i % n) + n) % n : Math.max(0, Math.min(n - 1, i))];
+  for (let i = ferme ? 0 : k; i < (ferme ? n : n - k); i++) {
+    const a = at(i - k), p = at(i), b = at(i + k), v1 = [p[0] - a[0], p[1] - a[1]], v2 = [b[0] - p[0], b[1] - p[1]];
+    const l1 = Math.hypot(...v1), l2 = Math.hypot(...v2); if (!l1 || !l2) continue;
+    vir[i] = Math.acos(Math.max(-1, Math.min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / (l1 * l2))));
+  }
+  let coins = [];
+  for (let i = 0; i < n; i++) {
+    if (vir[i] < (55 * Math.PI) / 180) continue;
+    let max = true; for (let j = -k; j <= k; j++) { if (!j) continue; const q = ferme ? ((i + j) % n + n) % n : i + j; if (q < 0 || q >= n) continue; if (vir[q] > vir[i] || (vir[q] === vir[i] && j < 0)) { max = false; break; } }
+    if (max) coins.push(i);
+  }
+  if (ferme && !coins.length) {
+    // rond : cercle, ellipse droite, sinon courbe fermée bien lissée
+    const C = cercleMoindres(R);
+    if (C && Math.max(...R.map((p) => Math.abs(Math.hypot(p[0] - C.c[0], p[1] - C.c[1]) - C.r))) < 0.12 * C.r) {
+      const m = Math.max(24, Math.min(96, Math.round((2 * Math.PI * C.r) / pas)));
+      return Array.from({ length: m }, (_, i) => [C.c[0] + C.r * Math.cos((2 * Math.PI * i) / m), C.c[1] + C.r * Math.sin((2 * Math.PI * i) / m)]);
+    }
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, a = (x1 - x0) / 2, b = (y1 - y0) / 2;
+    if (a > 0 && b > 0 && Math.max(...R.map((p) => Math.abs(Math.hypot((p[0] - cx) / a, (p[1] - cy) / b) - 1))) < 0.15) {
+      const m = 72; return Array.from({ length: m }, (_, i) => [cx + a * Math.cos((2 * Math.PI * i) / m), cy + b * Math.sin((2 * Math.PI * i) / m)]);
+    }
+    const bs = ajusterBSpline(R, { ferme: true, tol: Math.max(1, diag * 0.03), nMax: 16 });
+    return echantillonnerBSpline(bs.ctrl, true, 24);
+  }
+  // morceaux entre coins
+  const bornes = ferme ? [...coins, coins[0] + n] : [0, ...coins.filter((i) => i > k && i < n - 1 - k), n - 1];
+  const morceaux = [];
+  for (let s = 0; s < bornes.length - 1; s++) {
+    const Q = []; for (let i = bornes[s]; i <= bornes[s + 1]; i++) Q.push(at(i));
+    if (Q.length < 2) continue;
+    const A = Q[0], B = Q[Q.length - 1], lc = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1e-6;
+    const dev = Math.max(...Q.map((q) => Math.abs((q[0] - A[0]) * (B[1] - A[1]) - (q[1] - A[1]) * (B[0] - A[0])) / lc));
+    let type = 'courbe', M = Q[Q.length >> 1];
+    if (dev / lc < 0.07) type = 'droite';
+    else { const C = cercle3(A, M, B); if (C && Math.max(...Q.map((q) => Math.abs(Math.hypot(q[0] - C.c[0], q[1] - C.c[1]) - C.r))) < 0.06 * lc && C.r < lc * 4) type = 'arc'; }
+    morceaux.push({ Q, type, M, A: [...A], B: [...B] });
+  }
+  // droites accrochées à l'horizontale / verticale (10°), coins partagés déplacés ensemble
+  const nm = morceaux.length;
+  // coins entre deux droites = intersection (le lissage arrondit un peu les coins)
+  const ligneDe = (m) => { const q = m.Q, a = q[Math.floor(q.length * 0.15)], b = q[Math.min(q.length - 1, Math.ceil(q.length * 0.85))]; return { m: a, d: [b[0] - a[0], b[1] - a[1]] }; };
+  for (let s = 0; s < nm; s++) {
+    const m = morceaux[s], sv = morceaux[s + 1] || (ferme ? morceaux[0] : null);
+    if (!sv || m.type !== 'droite' || sv.type !== 'droite') continue;
+    const l1 = ligneDe(m), l2 = ligneDe(sv), den = l1.d[0] * l2.d[1] - l1.d[1] * l2.d[0];
+    if (Math.abs(den) < 1e-6 * Math.hypot(...l1.d) * Math.hypot(...l2.d)) continue;
+    const t = ((l2.m[0] - l1.m[0]) * l2.d[1] - (l2.m[1] - l1.m[1]) * l2.d[0]) / den, X = [l1.m[0] + l1.d[0] * t, l1.m[1] + l1.d[1] * t];
+    if (Math.hypot(X[0] - m.B[0], X[1] - m.B[1]) < diag * 0.15) { m.B = [...X]; sv.A = [...X]; }
+  }
+  for (let s = 0; s < nm; s++) {
+    const m = morceaux[s]; if (m.type !== 'droite') continue;
+    const ang = Math.atan2(m.B[1] - m.A[1], m.B[0] - m.A[0]), kk = Math.round(ang / (Math.PI / 2)) * (Math.PI / 2);
+    if (Math.abs(ang - kk) > (10 * Math.PI) / 180) continue;
+    const hor = Math.abs(Math.sin(kk)) < 0.5, ax = hor ? 1 : 0, val = (m.A[ax] + m.B[ax]) / 2;
+    m.A[ax] = val; m.B[ax] = val;
+    const prec = morceaux[s - 1] || (ferme ? morceaux[nm - 1] : null), suiv = morceaux[s + 1] || (ferme ? morceaux[0] : null);
+    if (prec) prec.B[ax] = val; if (suiv) suiv.A[ax] = val;
+  }
+  const out = [];
+  for (const m of morceaux) {
+    let seg;
+    if (m.type === 'droite') seg = [m.A, m.B];
+    else if (m.type === 'arc') seg = arcPoints(m.A, m.M, m.B, pas);
+    else {
+      const bs = ajusterBSpline(m.Q, { tol: Math.max(1, diag * 0.025), nMax: 14 }), Z = echantillonnerBSpline(bs.ctrl, false, 40), N = Z.length - 1, dA = [m.A[0] - Z[0][0], m.A[1] - Z[0][1]], dB = [m.B[0] - Z[N][0], m.B[1] - Z[N][1]];
+      seg = Z.map((p, i) => { const t = N ? i / N : 0; return [p[0] + dA[0] * (1 - t) + dB[0] * t, p[1] + dA[1] * (1 - t) + dB[1] * t]; });
+    }
+    if (out.length) seg = seg.slice(1);
+    out.push(...seg);
+  }
+  if (ferme && out.length > 2) out.pop();
+  return out.length >= 2 ? out : null;
+}
+
+const COULEURS = ['auto', '#e0574f', '#e8913a', '#f2c94c', '#4caf6a', '#4ea3ff', '#9b6bd6', '#8a6a4f'];
+const LARGEURS = { 1: 1.6, 2: 2.8, 3: 4.6 };
+const MATIERES = [['blanc', 'Blanc'], ['bois', 'Bois'], ['beton', 'Béton'], ['metal', 'Métal'], ['couleur', 'Couleur']];
+// textures dessinées une fois (pas d'image à charger)
+let TEXTURES = null;
+function textures() {
+  if (TEXTURES) return TEXTURES;
+  const toile = (dessin) => { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); dessin(g); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 500, 1 / 500); t.colorSpace = THREE.SRGBColorSpace; return t; };
+  let graine = 7; const alea = () => ((graine = (graine * 16807) % 2147483647) / 2147483647);
+  TEXTURES = {
+    bois: toile((g) => { g.fillStyle = '#c89a68'; g.fillRect(0, 0, 256, 256); for (let i = 0; i < 70; i++) { const y = alea() * 256; g.strokeStyle = `rgba(${110 + alea() * 40},${70 + alea() * 25},${35 + alea() * 20},${0.15 + alea() * 0.3})`; g.lineWidth = 0.6 + alea() * 2.2; g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= 256; x += 16) g.lineTo(x, y + Math.sin(x / 40 + i) * 3 + (alea() - 0.5) * 2); g.stroke(); } }),
+    beton: toile((g) => { g.fillStyle = '#a8a6a0'; g.fillRect(0, 0, 256, 256); for (let i = 0; i < 5000; i++) { const v = 120 + alea() * 90; g.fillStyle = `rgba(${v},${v},${v - 4},${0.12 + alea() * 0.2})`; g.fillRect(alea() * 256, alea() * 256, 1 + alea() * 2.5, 1 + alea() * 2.5); } for (let i = 0; i < 14; i++) { g.fillStyle = 'rgba(70,70,68,.35)'; g.beginPath(); g.arc(alea() * 256, alea() * 256, 0.8 + alea() * 1.8, 0, 7); g.fill(); } }),
+  };
+  return TEXTURES;
+}
+const AMBIANCES = {
+  studio: { ciel: 0xffffff, sol: 0x8a8478, hemi: 1.6, soleil: 0xffffff, int: 1.4, pos: [0.5, 1, 0.8], nom: 'Studio' },
+  jour: { ciel: 0xdcebff, sol: 0x9c8f78, hemi: 1.3, soleil: 0xfff1d6, int: 2.4, pos: [0.9, 1.3, 0.4], nom: 'Jour' },
+  soir: { ciel: 0x6f7fb0, sol: 0x5a4636, hemi: 0.9, soleil: 0xffa45c, int: 2.2, pos: [-1, 0.35, 0.6], nom: 'Soir' },
+};
+
 function croquisVide() {
   return { plans: [{ id: 'P1', nom: 'Face', o: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0] }], actif: 'P1', traits: [], compteur: 1 };
 }
 
-const VERSION_CROQUIS = '12/12 00:15';
+const VERSION_CROQUIS = '12/12 01:00';
 const ICONES = {
   extruder: '<path d="M4 15l8 4 8-4-8-4z"/><path d="M12 11V3"/><path d="M9 6l3-3 3 3"/>',
   libre: '<path d="M4 18c3-1 4-6 7-7s4 3 7 1"/><path d="M4 6l4-2 4 2-4 2z"/><path d="M16 4v6M13 7h6"/>',
   oeil: '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/>',
   persp: '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>',
   droit: '<rect x="5" y="7" width="14" height="10"/><path d="M3 4c2 1 3-1 5 0" opacity=".5"/>',
+  pinceau: '<path d="M14 4l6 6-7 7-6-6z"/><path d="M7 11c-3 1-3 5-4 9 4-1 8-1 9-4"/>',
+  remplir: '<path d="M4 18c4-6 10-10 16-12" stroke-width="4" opacity=".55"/><rect x="4" y="6" width="10" height="8" rx="1"/>',
+  lumiere: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
   fleche: '<path d="M6 3l12 9-5.5 1.2L16 20l-2.6 1.2-3.3-6.6L6 18z"/>',
   main: '<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10.5V4a1.5 1.5 0 0 1 3 0v6.5"/><path d="M14 10.5V5.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-.5a6 6 0 0 1-4.6-2.2L3 16.2a1.6 1.6 0 0 1 2.4-2L8 16.5V12"/>',
   tout: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="3"/>',
   suppr: '<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/>',
   crayon: '<path d="M4 20l1.2-4.6L16 4.6a2 2 0 0 1 2.8 0l.6.6a2 2 0 0 1 0 2.8L8.6 18.8z"/><path d="M14.5 6l3.5 3.5"/>',
+  gommetrait: '<path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 19H8z" fill="currentColor" fill-opacity=".25"/>',
   gomme: '<path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 19H8z"/><path d="M9 11l5 5"/>',
   arete: '<path d="M4 20V8l8-4 8 4v12"/><path d="M12 4v16" stroke-dasharray="2 2.5"/><path d="M4 8l8 4 8-4"/>',
   plans: '<path d="M3 8l9-4 9 4-9 4z"/><path d="M3 12l9 4 9-4"/><path d="M3 16l9 4 9-4"/>',
@@ -14035,8 +14195,8 @@ class EspaceCroquis {
     this.groupeTraits = new THREE.Group(); this.scene.add(this.groupeTraits);
     this.groupePlan = new THREE.Group(); this.scene.add(this.groupePlan);
     this.groupeVolumes = new THREE.Group(); this.scene.add(this.groupeVolumes);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 1.6));
-    const soleil = new THREE.DirectionalLight(0xffffff, 1.4); soleil.position.set(0.5, 1, 0.8); this.scene.add(soleil);
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0x8a8478, 1.6); this.scene.add(this.hemi);
+    this.soleil = new THREE.DirectionalLight(0xffffff, 1.4); this.soleil.position.set(0.5, 1, 0.8); this.scene.add(this.soleil);
     this.mats = {};
     this.cache = new WeakMap();
     this.sol = new THREE.GridHelper(6000, 60, 0x000000, 0x000000);
@@ -14058,13 +14218,17 @@ class EspaceCroquis {
         <button data-o="crayon" title="Crayon : dessine sur le plan">${svg('crayon')}<span>Crayon</span></button>
         <button data-o="persp" title="Perspective : dessine un volume d’un coup ; chaque trait droit suit la largeur, la hauteur ou la profondeur et s’accroche aux coins">${svg('persp')}<span>Perspective</span></button>
         <button data-o="libre" title="3D libre : dessine directement dans l’espace, face à la vue (part d’un trait ou d’un volume touché)">${svg('libre')}<span>3D libre</span></button>
-        <button data-o="gomme" title="Gomme : touche ou frotte un trait pour l’effacer">${svg('gomme')}<span>Gomme</span></button>
+        <button data-o="pinceau" title="Pinceau : trait large et transparent, pour colorer">${svg('pinceau')}<span>Pinceau</span></button>
+        <button data-o="remplir" title="Stabilo : un grand trait remplit les zones fermées qu’il traverse (coupé au contour)">${svg('remplir')}<span>Stabilo</span></button>
+        <button data-o="gommefine" title="Gomme : n’efface que la partie frottée (coupe le trait)">${svg('gomme')}<span>Gomme</span></button>
+        <button data-o="gomme" title="Gomme trait : touche un trait, il s’efface en entier">${svg('gommetrait')}<span>Gomme trait</span></button>
         <button data-o="arete" title="Arête : trace un trait droit, la face suivante pivote dessus">${svg('arete')}<span>Arête</span></button>
         <button data-o="extruder" title="Extruder : touche une forme fermée puis tire">${svg('extruder')}<span>Extruder</span></button>
         <button data-o="main" title="Main : glisse le stylet pour décaler la vue">${svg('main')}<span>Décaler</span></button>
         <div class="cq-sep"></div>
         <button data-a="plans" title="Choisir le plan où dessiner">${svg('plans')}<span>Plans</span></button>
-        <button data-a="droit" title="Aide au dessin droit : rectangles et traits presque droits se redressent">${svg('droit')}<span>Droit</span></button>
+        <button data-a="droit" title="Aide Droit (reste allumée) : côtés droits, arcs et ronds propres, courbes lissées. Touche pour couper / remettre.">${svg('droit')}<span>Droit</span></button>
+        <button data-a="lumiere" title="Ambiance de lumière : Studio, Jour, Soir">${svg('lumiere')}<span>Studio</span></button>
         <button data-a="plansvis" title="Montrer / cacher les plans orange">${svg('oeil')}<span>Plans vus</span></button>
         <button data-a="tout" title="Tout voir : recadre sur tous les dessins">${svg('tout')}<span>Tout voir</span></button>
         <button data-a="face" title="Se mettre face au plan">${svg('face')}<span>Face</span></button>
@@ -14085,6 +14249,13 @@ class EspaceCroquis {
         <span class="cq-pas"><button data-pas="1">1</button><button data-pas="5" class="actif">5</button><button data-pas="10">10</button><small>mm</small></span>
         <button data-x="sens" title="Extruder de l’autre côté">⇅</button>
         <button data-x="ok" class="cq-ok">Valider</button>
+      </div>
+      <div class="cq-style">
+        <span class="cq-ep">${[1, 2, 3].map((w) => `<button data-w="${w}" title="Épaisseur ${['fine', 'moyenne', 'épaisse'][w - 1]}"><i style="height:${w * 2}px"></i></button>`).join('')}</span>
+        <span class="cq-couls">${COULEURS.map((c) => `<button data-coul="${c}" title="Couleur" style="--c:${c === 'auto' ? 'var(--cq-encre)' : c}"></button>`).join('')}</span>
+      </div>
+      <div class="cq-matiere" hidden>
+        <span class="cq-ext-l">Matière</span>${MATIERES.map(([k, l]) => `<button data-mat="${k}">${l}</button>`).join('')}
       </div>
       <div class="cq-copie" hidden>
         <button data-c="dup" class="cq-ok">Dupliquer</button><button data-c="dep">Déplacer</button>
@@ -14125,13 +14296,20 @@ class EspaceCroquis {
     h.querySelectorAll('[data-vue]').forEach((b) => (b.onclick = () => this.vueStandard(b.dataset.vue)));
     this.aideDroit = localStorage.getItem('croquis-droit') !== 'non';
     const bd = h.querySelector('[data-a="droit"]');
-    const majD = () => { bd.classList.toggle('eteint', !this.aideDroit); bd.querySelector('span').textContent = this.aideDroit ? 'Droit' : 'Droit (non)'; };
+    const majD = () => { bd.classList.toggle('eteint', !this.aideDroit); bd.querySelector('span').textContent = this.aideDroit ? 'Droit ✓' : 'Droit (non)'; };
     majD();
-    bd.onclick = () => { this.aideDroit = !this.aideDroit; try { localStorage.setItem('croquis-droit', this.aideDroit ? 'oui' : 'non'); } catch {} majD(); };
+    bd.onclick = () => { this.aideDroit = !this.aideDroit; try { localStorage.setItem('croquis-droit', this.aideDroit ? 'oui' : 'non'); } catch {} majD(); this.message(this.aideDroit ? 'Droit allumé : il reste allumé pour tous les traits.' : 'Droit coupé : croquis libre.'); };
     h.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => this.commencerDecalage(b.dataset.c === 'dup')));
     h.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { if (this.dec) { this.dec.axe = b.dataset.d; this.appliquerDecalage(); } }));
     h.querySelectorAll('[data-dv]').forEach((b) => (b.onclick = () => this.actionDecalage(b.dataset.dv)));
     h.querySelectorAll('[data-pf]').forEach((b) => (b.onclick = () => this.actionProfondeur(b.dataset.pf)));
+    this.style = JSON.parse(localStorage.getItem('croquis-style') || '{"w":2,"c":"auto"}');
+    const majStyle = () => { h.querySelectorAll('[data-w]').forEach((b) => b.classList.toggle('actif', +b.dataset.w === this.style.w)); h.querySelectorAll('[data-coul]').forEach((b) => b.classList.toggle('actif', b.dataset.coul === this.style.c)); try { localStorage.setItem('croquis-style', JSON.stringify(this.style)); } catch {} };
+    h.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => { this.style.w = +b.dataset.w; majStyle(); }));
+    h.querySelectorAll('[data-coul]').forEach((b) => (b.onclick = () => { this.style.c = b.dataset.coul; majStyle(); this.colorerChoix(); }));
+    majStyle();
+    h.querySelectorAll('[data-mat]').forEach((b) => (b.onclick = () => this.appliquerMatiere(b.dataset.mat)));
+    h.querySelector('[data-a="lumiere"]').onclick = () => { const k = Object.keys(AMBIANCES), d = this.d; d.lumiere = k[(k.indexOf(d.lumiere || 'studio') + 1) % k.length]; this.changer?.('Croquis : lumière'); this.rafraichir(); };
     h.querySelector('[data-a="tout"]').onclick = () => this.toutVoir(true);
     h.querySelector('[data-a="suppr"]').onclick = () => this.supprimerChoix();
     h.querySelectorAll('[data-z]').forEach((b) => (b.onclick = () => { const r = this.zone.getBoundingClientRect(); this.zoomer({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }, +b.dataset.z * 250); }));
@@ -14157,9 +14335,10 @@ class EspaceCroquis {
     if (this.dec) this.actionDecalage('ok');
     this.majProfondeur?.();
     const cp = this.hote.querySelector('.cq-copie'); if (cp) cp.hidden = o !== 'fleche' || !this.sel?.size;
+    const sb = this.hote.querySelector('.cq-style'); if (sb) sb.hidden = !['crayon', 'libre', 'persp', 'pinceau', 'remplir', 'fleche'].includes(o);
     if (this.scene) { this.dessinerCoins(); this.dessinerPlan(); this.rendre(); }
     if (o !== 'fleche' && this.sel?.size) { this.sel.clear(); this.majChoix(); this.rafraichir(); }
-    this.message({ fleche: 'Touche un trait pour le choisir, puis Supprimer. Touche le vide pour tout lâcher.', main: 'Glisse le stylet pour décaler la vue.', crayon: 'Dessine sur le plan. Bouton du bas (clic droit) ou Espace : décaler · Alt : tourner · molette : zoom.', gomme: 'Touche ou frotte les traits à effacer.', persp: 'Dessine le volume en perspective : traits droits, ils suivent X, Y ou Z et s’accrochent aux coins. Commence au sol ou sur un coin.', libre: 'Dessine dans l’espace : le trait part face à la vue, à la profondeur du trait ou du volume touché.', arete: 'Trace l’arête (un trait droit) : la face suivante va pivoter dessus.', extruder: 'Survole : ce qui devient vert est extrudable. Touche puis glisse : vers le haut d’un côté, vers le bas de l’autre.' }[o]);
+    this.message({ fleche: 'Touche un trait pour le choisir, puis Supprimer. Touche le vide pour tout lâcher.', main: 'Glisse le stylet pour décaler la vue.', crayon: 'Dessine sur le plan. Bouton du bas (clic droit) ou Espace : décaler · Alt : tourner · molette : zoom.', gomme: 'Gomme trait : touche un trait, il part en entier.', gommefine: 'Gomme : frotte, seule la partie touchée s’efface.', pinceau: 'Pinceau : trait large et transparent dans la couleur choisie.', remplir: 'Stabilo : passe un grand trait sur les zones fermées, elles se remplissent (touche un volume pour le colorer).', persp: 'Dessine le volume en perspective : traits droits, ils suivent X, Y ou Z et s’accrochent aux coins. Commence au sol ou sur un coin.', libre: 'Dessine dans l’espace : le trait part face à la vue, à la profondeur du trait ou du volume touché.', arete: 'Trace l’arête (un trait droit) : la face suivante va pivoter dessus.', extruder: 'Survole : ce qui devient vert est extrudable. Touche puis glisse : vers le haut d’un côté, vers le bas de l’autre.' }[o]);
   }
   message(t) { this.info.textContent = t || ''; }
 
@@ -14176,6 +14355,17 @@ class EspaceCroquis {
 
   // ---------- rendu ----------
   sombre() { return document.documentElement.classList.contains('sombre'); }
+  // matériau d'un trait selon sa couleur / épaisseur / pinceau
+  materiauTrait(t, actif) {
+    if (!t.c && !t.w && !t.pinceau) return this.materiau(actif ? 'trait' : 'autre');
+    const s = this.sombre(), col = t.c ? new THREE.Color(t.c).getHex() : s ? 0xeceae4 : 0x1f2023;
+    const lw = t.pinceau ? 7 + 6 * (t.w || 2) : LARGEURS[t.w || 2], op = t.pinceau ? (actif ? 0.42 : 0.3) : actif ? 1 : 0.55;
+    const k = `t-${col}-${lw}-${op}`;
+    if (this.mats[k]) return this.mats[k];
+    const m = new LineMaterial({ color: col, linewidth: lw, transparent: op < 1, opacity: op, worldUnits: false, depthWrite: !t.pinceau });
+    m.resolution.set(this.l || 1, this.h || 1);
+    return (this.mats[k] = m);
+  }
   materiau(cle) {
     const s = this.sombre(), k = cle + (s ? '-s' : '-c');
     if (this.mats[k]) return this.mats[k];
@@ -14224,7 +14414,7 @@ class EspaceCroquis {
     for (const t of d.traits) {
       if (t.p3) {
         const pts = t.p3.map(V);
-        const l = this.ligne(pts, this.materiau(this.sel?.has(t.id) ? 'choisi' : 'trait')); l.userData.trait = t; l.userData.pts = pts;
+        const l = this.ligne(pts, this.sel?.has(t.id) ? this.materiau('choisi') : this.materiauTrait(t, true)); l.userData.trait = t; l.userData.pts = pts;
         this.groupeTraits.add(l); continue;
       }
       const p = d.plans.find((x) => x.id === t.plan); if (!p) continue;
@@ -14237,12 +14427,17 @@ class EspaceCroquis {
         this.groupeFaces.add(m); continue;
       }
       const pts = this.pointsLisses(t).map((ab) => this.versMonde(p, ab, R));
-      const mat = this.materiau(this.sel?.has(t.id) ? 'choisi' : t.arete ? 'arete' : p.id === d.actif || p.libre ? 'trait' : 'autre');
+      const mat = this.sel?.has(t.id) ? this.materiau('choisi') : t.arete ? this.materiau('arete') : this.materiauTrait(t, p.id === d.actif || p.libre);
       const l = this.ligne(pts, mat, t.ferme); l.userData.trait = t; l.userData.pts = pts;
       this.groupeTraits.add(l);
     }
+    this.dessinerRemplis();
     this.dessinerVolumes();
     this.dessinerCoins();
+    const amb = AMBIANCES[d.lumiere || 'studio'];
+    this.hemi.color.set(amb.ciel); this.hemi.groundColor.set(amb.sol); this.hemi.intensity = amb.hemi;
+    this.soleil.color.set(amb.soleil); this.soleil.intensity = amb.int; this.soleil.position.set(...amb.pos);
+    const bl = this.hote.querySelector('[data-a="lumiere"] span'); if (bl) bl.textContent = amb.nom;
     this.dessinerPlan();
     this.majProfondeur();
     if (!this.plan().parent) this.pilule.hidden = true; else if (!this.pilule.hidden) this.majPilule();
@@ -14414,12 +14609,13 @@ class EspaceCroquis {
       this.journal(e);
       if (e.button === 2 || e.button === 1 || (e.buttons & 6) || (e.button === 0 && (this.espace || this.outil === 'main'))) { this.geste = { type: 'decaler', x: e.clientX, y: e.clientY }; return; }
       if (e.button === 0 && (e.altKey || this.alt)) { this.geste = { type: 'tourner', x: e.clientX, y: e.clientY }; return; }
-      if (e.button === 5 || (e.buttons & 32)) { this.geste = { type: 'gomme', effaces: new Set() }; this.gommer(e); return; } // bout gomme du stylet
+      if (e.button === 5 || (e.buttons & 32)) { this.geste = { type: 'gommefine', modifie: false }; this.gommerFin(e); return; } // bout gomme du stylet = gomme de dessin
       if (e.button !== 0) return;
       if (this.dec) { this.geste = { type: 'decal', x0: e.clientX, y0: e.clientY, v0: this.dec.dist }; return; }
       if (this.outil === 'fleche') { this.choisirSous(e); return; }
       if (this.outil === 'extruder') { this.debutExtrusion(e); return; }
       if (this.outil === 'gomme') { this.geste = { type: 'gomme', effaces: new Set() }; this.gommer(e); return; }
+      if (this.outil === 'gommefine') { this.geste = { type: 'gommefine', modifie: false }; this.gommerFin(e); return; }
       if (this.outil === 'persp') {
         this.fermerAxe();
         const dep = this.departPersp(e), A = dep.A;
@@ -14436,7 +14632,8 @@ class EspaceCroquis {
         this.geste = { type: 'trait', plan: pl, pts: [this.versPlan(pl, X, R)], pr: [e.pressure || 0.5], x0: e.clientX, y0: e.clientY, ecran: [[e.clientX, e.clientY]] };
         this.majDirect(); return;
       }
-      if (this.outil === 'crayon' || this.outil === 'arete') {
+      if (this.outil === 'remplir') { this.geste = { type: 'remplir', ecran: [[e.clientX, e.clientY]] }; this.majTraceEcran(); return; }
+      if (this.outil === 'crayon' || this.outil === 'arete' || this.outil === 'pinceau') {
         const rc = new THREE.Raycaster(); rc.ray.copy(this.rayon(e));
         const hit = rc.intersectObjects(this.groupeVolumes.children.filter((o) => o.isMesh), false)[0];
         if (hit) {
@@ -14465,8 +14662,10 @@ class EspaceCroquis {
       if (g.type === 'tourner') { this.tourner(e.clientX - g.x, e.clientY - g.y); g.x = e.clientX; g.y = e.clientY; return; }
       if (g.type === 'decaler') { this.decaler(e.clientX - g.x, e.clientY - g.y); g.x = e.clientX; g.y = e.clientY; return; }
       if (g.type === 'gomme') { this.gommer(e); return; }
+      if (g.type === 'gommefine') { for (const c of e.getCoalescedEvents?.() || [e]) this.gommerFin(c, true); this.rafraichir(); return; }
       if (g.type === 'extruder') { this.tirerExtrusion(e); return; }
       if (g.type === 'decal') { this.tirerDecalage(e, g); return; }
+      if (g.type === 'remplir') { g.ecran.push([e.clientX, e.clientY]); this.majTraceEcran(); return; }
       if (g.type === 'trait') {
         const evs = e.getCoalescedEvents?.() || [e];
         for (const c of evs.length ? evs : [e]) {
@@ -14483,7 +14682,10 @@ class EspaceCroquis {
       const g = this.geste; this.geste = null;
       if (!g) return;
       if (g.type === 'trait') this.finirTrait(g);
+      if (g.type === 'remplir') this.finirRemplir(g);
       if (g.type === 'extruder' && g.bouge) this.changer?.('Croquis : épaisseur');
+      if (g.type === 'gommefine' && g.modifie) this.changer?.('Croquis : gommer');
+      if (g.type === 'gomme' && this.gommeRemplis && !g.effaces.size) { this.gommeRemplis = false; this.changer?.('Croquis : effacer'); }
       if (g.type === 'gomme' && g.effaces.size) { this.d.traits = this.d.traits.filter((t) => !g.effaces.has(t)); this.changer?.('Croquis : effacer'); this.rafraichir(); }
       if (this.direct) { this.scene.remove(this.direct); this.direct.traverse((o) => o.geometry?.dispose()); this.direct = null; this.rendre(); }
       if (g?.persp && !this.dernierPersp) this.message('');
@@ -14539,6 +14741,68 @@ class EspaceCroquis {
     }
     return best;
   }
+  // ---------- couleurs, pinceau, stabilo, matières ----------
+  styler(t) {
+    if (this.style.c && this.style.c !== 'auto') t.c = this.style.c;
+    if (this.style.w && this.style.w !== 2) t.w = this.style.w;
+    if (this.outil === 'pinceau') { t.pinceau = true; t.w = this.style.w; delete t.droit; }
+  }
+  // couleur choisie avec des traits / volumes sélectionnés : ils prennent la couleur
+  colorerChoix() {
+    if (this.outil !== 'fleche' || !this.sel.size) return;
+    for (const t of this.d.traits) if (this.sel.has(t.id)) { if (this.style.c === 'auto') delete t.c; else t.c = this.style.c; }
+    for (const v of this.d.volumes || []) if (this.sel.has(v.id)) { v.mat = 'couleur'; v.c = this.style.c === 'auto' ? '#e9e4da' : this.style.c; }
+    this.changer?.('Croquis : couleur'); this.rafraichir();
+  }
+  appliquerMatiere(k) {
+    for (const v of this.d.volumes || []) if (this.sel.has(v.id)) { v.mat = k; if (k === 'couleur') v.c = this.style.c === 'auto' ? '#e9e4da' : this.style.c; if (k === 'blanc') delete v.mat; }
+    this.changer?.('Croquis : matière'); this.sel.clear(); this.majChoix(); this.rafraichir();
+  }
+  majTraceEcran() {
+    const g = this.geste; let svgEl = this.hote.querySelector('.cq-trace');
+    if (!svgEl) { svgEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svgEl.setAttribute('class', 'cq-trace'); this.hote.appendChild(svgEl); }
+    const r = this.hote.getBoundingClientRect(), c = this.style.c === 'auto' ? '#f2c94c' : this.style.c;
+    svgEl.innerHTML = g ? `<polyline points="${g.ecran.map(([x, y]) => `${x - r.left},${y - r.top}`).join(' ')}" fill="none" stroke="${c}" stroke-opacity=".45" stroke-width="${10 + 8 * this.style.w}" stroke-linecap="round" stroke-linejoin="round"/>` : '';
+  }
+  // stabilo : chaque zone fermée traversée se remplit ; un volume touché prend la couleur
+  finirRemplir(g) {
+    this.geste = null; this.majTraceEcran();
+    const d = this.d; d.remplis ||= [];
+    const coul = this.style.c === 'auto' ? '#f2c94c' : this.style.c;
+    const vus = new Set(); let n = 0;
+    const cle = (z) => z.trait + '|' + (z.trous || []).slice().sort().join(',');
+    let prev = null;
+    for (const q of g.ecran) {
+      if (prev && Math.hypot(q[0] - prev[0], q[1] - prev[1]) < 8) continue; prev = q;
+      const ev = { clientX: q[0], clientY: q[1] };
+      const v = this.volumeSous(ev);
+      if (v) { if (!vus.has(v.id)) { vus.add(v.id); v.mat = 'couleur'; v.c = coul; n++; } continue; }
+      const z = this.zoneSous(ev); if (!z) continue;
+      const k = cle(z); if (vus.has(k)) continue; vus.add(k);
+      const ex = d.remplis.find((x) => cle(x) === k);
+      if (ex) ex.c = coul; else d.remplis.push({ id: this.nouvelId('R'), trait: z.trait, trous: z.trous, c: coul });
+      n++;
+    }
+    if (n) { this.changer?.('Croquis : remplir'); this.rafraichir(); this.message(`${n} zone${n > 1 ? 's' : ''} remplie${n > 1 ? 's' : ''}.`); }
+    else this.message('Aucune zone fermée sous le trait.');
+  }
+  dessinerRemplis() {
+    if (!this.groupeRemplis) { this.groupeRemplis = new THREE.Group(); this.scene.add(this.groupeRemplis); }
+    this.groupeRemplis.children.forEach((o) => o.geometry.dispose()); this.groupeRemplis.clear();
+    const d = this.d; if (!d.remplis?.length) return;
+    d.remplis = d.remplis.filter((f) => d.traits.some((t) => t.id === f.trait) && (f.trous || []).every((h) => d.traits.some((t) => t.id === h)));
+    for (const f of d.remplis) {
+      const t = d.traits.find((x) => x.id === f.trait), p = d.plans.find((x) => x.id === t.plan); if (!p) continue;
+      const forme = new THREE.Shape(this.formeDe(t).map(([a, b]) => new THREE.Vector2(a, b)));
+      for (const id of f.trous || []) { const h = d.traits.find((x) => x.id === id); if (h) forme.holes.push(new THREE.Path(this.formeDe(h).map(([a, b]) => new THREE.Vector2(a, b)))); }
+      const R = this.repere(p);
+      const m = new THREE.Mesh(new THREE.ShapeGeometry(forme), new THREE.MeshBasicMaterial({ color: new THREE.Color(f.c), transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
+      m.applyMatrix4(new THREE.Matrix4().makeBasis(R.u, R.v, R.n).setPosition(R.o.clone().addScaledVector(R.n, 0.3)));
+      m.userData.rempli = f;
+      this.groupeRemplis.add(m);
+    }
+  }
+
   // ---------- profondeur du plan de dessin ----------
   // même orientation, autre profondeur : on prend (ou crée) le plan parallèle, les dessins existants ne bougent pas
   planParallele(p, prof) {
@@ -14741,6 +15005,7 @@ class EspaceCroquis {
     if (!it) return;
     const t = { id: remplace?.id || this.nouvelId('T'), p3: [it.A, it.B].map((q) => [r1(q.x), r1(q.y), r1(q.z)]) };
     if (it.axe) t.axe = it.axe;
+    this.styler(t);
     if (remplace) { const i = this.d.traits.indexOf(remplace); this.d.traits.splice(i, 1, t); this.d.traits = this.d.traits.filter((x) => !(x.segs && x.segs.includes(t.id))); }
     else this.d.traits.push(t);
     this.chercherFaces(t);
@@ -14852,7 +15117,9 @@ class EspaceCroquis {
       const m = new THREE.Matrix4().makeBasis(R.u, R.v, R.n).setPosition(R.o);
       if (v.ep < 0) m.multiply(new THREE.Matrix4().makeTranslation(0, 0, v.ep));
       const choisi = this.sel?.has(v.id) || this.ext?.v === v;
-      const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: choisi ? 0x9cc8ff : s ? 0xd9d4ca : 0xe9e4da, roughness: 0.85, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+      const T = textures(), base = { roughness: 0.85, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
+      const mp = choisi ? { color: 0x9cc8ff } : v.mat === 'bois' ? { color: 0xffffff, map: T.bois, roughness: 0.7 } : v.mat === 'beton' ? { color: 0xffffff, map: T.beton, roughness: 0.95 } : v.mat === 'metal' ? { color: 0xb9bcc2, metalness: 0.85, roughness: 0.35 } : v.mat === 'couleur' && v.c ? { color: new THREE.Color(v.c) } : { color: s ? 0xd9d4ca : 0xe9e4da };
+      const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ ...base, ...mp }));
       mesh.applyMatrix4(m); mesh.userData.volume = v;
       const aretes = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: choisi ? 0x4ea3ff : s ? 0x1d1e21 : 0x3a3b3f }));
       aretes.applyMatrix4(m); aretes.userData.volume = v;
@@ -15010,6 +15277,7 @@ class EspaceCroquis {
   majChoix() {
     const b = this.hote.querySelector('[data-a="suppr"]');
     if (b) b.disabled = !this.sel.size;
+    const mt = this.hote.querySelector('.cq-matiere'); if (mt) mt.hidden = this.outil !== 'fleche' || !(this.d.volumes || []).some((v) => this.sel.has(v.id));
     const c = this.hote.querySelector('.cq-copie'); if (c) c.hidden = !this.sel.size || !!this.dec || this.outil !== 'fleche';
     if (this.outil === 'fleche') this.message(this.sel.size ? `${this.sel.size} objet${this.sel.size > 1 ? 's' : ''} choisi${this.sel.size > 1 ? 's' : ''} : touche Supprimer.` : 'Touche un trait pour le choisir, puis Supprimer.');
   }
@@ -15078,6 +15346,11 @@ class EspaceCroquis {
   }
   gommer(e) {
     const r = this.zone.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (this.d.remplis?.length && this.groupeRemplis) {
+      const rc = new THREE.Raycaster(); rc.ray.copy(this.rayon(e));
+      const hit = rc.intersectObjects(this.groupeRemplis.children, false)[0];
+      if (hit) { this.d.remplis = this.d.remplis.filter((f) => f !== hit.object.userData.rempli); this.gommeRemplis = true; this.dessinerRemplis(); this.rendre(); }
+    }
     for (const l of this.groupeTraits.children) {
       const t = l.userData.trait; if (this.geste.effaces.has(t)) continue;
       const P = l.userData.pts.map((X) => this.versEcran(X));
@@ -15088,6 +15361,43 @@ class EspaceCroquis {
         if (Math.hypot(x - a[0] - k * dx, y - a[1] - k * dy) < 12) { this.geste.effaces.add(t); l.material = this.materiau('gomme'); this.rendre(); break; }
       }
     }
+  }
+  // gomme de dessin : n'enlève que ce qui est sous la gomme, le reste du trait est gardé en morceaux
+  gommerFin(e, sansDessin = false) {
+    const r = this.zone.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, ray = 12;
+    const d = this.d; let change = false;
+    for (const t of [...d.traits]) {
+      if (t.p3 || t.segs || t.arete) continue;
+      const p = d.plans.find((q) => q.id === t.plan); if (!p) continue;
+      const R = this.repere(p), base = this.pointsLisses(t);
+      const ec = base.map((ab) => this.versEcran(this.versMonde(p, ab, R)));
+      if (!ec.length) continue;
+      let xm = Infinity, xM = -Infinity, ym = Infinity, yM = -Infinity; for (const [a, b] of ec) { xm = Math.min(xm, a); xM = Math.max(xM, a); ym = Math.min(ym, b); yM = Math.max(yM, b); }
+      if (x < xm - ray || x > xM + ray || y < ym - ray || y > yM + ray) continue;
+      // longueur à l'écran → points tous les ~2 px
+      let le = 0; for (let i = 1; i < ec.length; i++) le += Math.hypot(ec[i][0] - ec[i - 1][0], ec[i][1] - ec[i - 1][1]);
+      if (t.ferme) le += Math.hypot(ec[0][0] - ec[ec.length - 1][0], ec[0][1] - ec[ec.length - 1][1]);
+      const n = Math.max(2, Math.min(3000, Math.round(le / 2)));
+      const D = base.length >= 2 ? reechantillonner(base, n, !!t.ferme) : base;
+      const garde = D.map((ab) => { const [a, b] = this.versEcran(this.versMonde(p, ab, R)); return Math.hypot(a - x, b - y) > ray; });
+      if (garde.every(Boolean)) continue;
+      // morceaux gardés (fermé : on repart d'un point effacé)
+      let ordre = D.map((_, i) => i);
+      if (t.ferme) { const i0 = garde.indexOf(false); ordre = [...ordre.slice(i0), ...ordre.slice(0, i0), i0]; }
+      const runs = []; let cur = [];
+      for (const i of ordre) { if (garde[i]) cur.push(D[i]); else { if (cur.length >= 2) runs.push(cur); cur = []; } }
+      if (cur.length >= 2) runs.push(cur);
+      const nouveaux = runs.map((pts) => {
+        const nt = { id: this.nouvelId('T'), plan: t.plan, pts: pts.map(([a, b]) => [Math.round(a * 100) / 100, Math.round(b * 100) / 100]), droit: true };
+        for (const c of ['c', 'w', 'pinceau']) if (t[c] != null) nt[c] = t[c];
+        return nt;
+      });
+      const i = d.traits.indexOf(t); d.traits.splice(i, 1, ...nouveaux);
+      if (this.sel?.has(t.id)) this.sel.delete(t.id);
+      change = true;
+    }
+    if (change) { this.geste && (this.geste.modifie = true); if (!sansDessin) this.rafraichir(); }
+    return change;
   }
   finirTrait(g) {
     const [x1, y1] = g.ecran[g.ecran.length - 1];
@@ -15101,10 +15411,11 @@ class EspaceCroquis {
     const ferme = longEcran > 60 && Math.hypot(x1 - x0, y1 - y0) < Math.max(30, longEcran * 0.12);
     let pts = g.pts.map(([a, b]) => [r1(a), r1(b)]);
     if (ferme) pts.pop();
-    const droit = this.aideDroit ? redresser(pts, ferme) : null;
+    const droit = this.aideDroit && this.outil !== 'pinceau' ? regulariser(pts, ferme) : null;
     if (droit) pts = droit.map(([a, b]) => [r1(a), r1(b)]);
     const t = { id: this.nouvelId('T'), plan: g.plan.id, pts, ferme: ferme || undefined };
     if (droit) t.droit = true;
+    this.styler(t);
     if (g.pr.some((p) => Math.abs(p - g.pr[0]) > 0.02)) t.pr = g.pr.map((p) => Math.round(p * 100) / 100).slice(0, pts.length);
     this.d.traits.push(t);
     this.changer?.('Croquis : trait');
@@ -15228,7 +15539,7 @@ class EspaceCroquis {
   }
   fermerListe() { this.liste.hidden = true; }
 }
-return { redresser, croquisVide, VERSION_CROQUIS, EspaceCroquis };
+return { redresser, regulariser, croquisVide, VERSION_CROQUIS, EspaceCroquis };
 })();
 
 const __m_cad_geometrie = (() => {
