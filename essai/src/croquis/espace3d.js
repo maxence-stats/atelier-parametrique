@@ -19,6 +19,15 @@ const HAUT = new THREE.Vector3(0, 1, 0);
 
 // styles injectés par le module lui-même : l'onglet reste correct même si le navigateur garde une ancienne feuille de style
 const CSS_CROQUIS = `
+.cq-vues { position: absolute; top: 12px; right: 14px; display: flex; gap: 2px; padding: 4px; border-radius: 12px; background: rgba(255,255,255,.88); box-shadow: 0 3px 12px rgba(0,0,0,.12); }
+html.sombre .cq-vues { background: rgba(38,40,44,.92); }
+.cq-vues button { height: 40px; min-width: 56px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: #3a3b3f; font: 500 13px var(--police, sans-serif); cursor: pointer; }
+html.sombre .cq-vues button { color: #d9d7d2; }
+.cq-vues button:hover { background: rgba(127,127,127,.14); }
+.cq-vues button.actif { background: #c8773c; color: #fff; }
+.cq-diag-btn { top: auto !important; bottom: 14px; right: auto !important; left: 14px; }
+.cq-diag { top: auto !important; bottom: 50px; right: auto !important; left: 14px; }
+
 .cq-axe { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 14px; background: rgba(255,255,255,.93); box-shadow: 0 4px 18px rgba(0,0,0,.15); color: #2b2c30; }
 html.sombre .cq-axe { background: rgba(38,40,44,.95); color: #e6e4df; }
 .cq-axe span { font-size: 12px; opacity: .7; margin: 0 4px; }
@@ -106,7 +115,7 @@ export function croquisVide() {
   return { plans: [{ id: 'P1', nom: 'Face', o: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0] }], actif: 'P1', traits: [], compteur: 1 };
 }
 
-export const VERSION_CROQUIS = '11/12 23:50';
+export const VERSION_CROQUIS = '11/12 23:55';
 const ICONES = {
   extruder: '<path d="M4 15l8 4 8-4-8-4z"/><path d="M12 11V3"/><path d="M9 6l3-3 3 3"/>',
   libre: '<path d="M4 18c3-1 4-6 7-7s4 3 7 1"/><path d="M4 6l4-2 4 2-4 2z"/><path d="M16 4v6M13 7h6"/>',
@@ -198,6 +207,7 @@ export class EspaceCroquis {
         <button data-k="annuler" class="cq-pave-x">Annuler</button><button data-k="ok" class="cq-ok">OK</button>
       </div>
       <div class="cq-zoom"><button data-z="-1" title="Zoomer">+</button><button data-z="1" title="Dézoomer">−</button></div>
+      <div class="cq-vues">${[['dessus', 'Dessus'], ['devant', 'Face'], ['derriere', 'Arrière'], ['gauche', 'Gauche'], ['droite', 'Droite'], ['persp', '3D']].map(([k, l]) => `<button data-vue="${k}">${l}</button>`).join('')}</div>
       <button class="cq-diag-btn" title="Voir ce que le stylet et la molette envoient">Stylet ?</button>
       <div class="cq-diag" hidden><div class="cq-diag-t">Journal du stylet <small>version ${VERSION_CROQUIS}</small></div><pre></pre></div>
       <div class="cq-boule" title="Tirer pour tourner · double-tap : face au plan"><div class="cq-boule-in"></div></div>
@@ -214,6 +224,7 @@ export class EspaceCroquis {
     const majPv = () => { bpv.classList.toggle('eteint', !this.plansVisibles); bpv.querySelector('span').textContent = this.plansVisibles ? 'Plans vus' : 'Plans cachés'; };
     majPv();
     bpv.onclick = () => { this.plansVisibles = !this.plansVisibles; try { localStorage.setItem('croquis-plans', this.plansVisibles ? 'oui' : 'non'); } catch {} majPv(); this.dessinerPlan(); this.rendre(); };
+    h.querySelectorAll('[data-vue]').forEach((b) => (b.onclick = () => this.vueStandard(b.dataset.vue)));
     h.querySelector('[data-a="tout"]').onclick = () => this.toutVoir(true);
     h.querySelector('[data-a="suppr"]').onclick = () => this.supprimerChoix();
     h.querySelectorAll('[data-z]').forEach((b) => (b.onclick = () => { const r = this.zone.getBoundingClientRect(); this.zoomer({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }, +b.dataset.z * 250); }));
@@ -995,6 +1006,29 @@ export class EspaceCroquis {
     this.changer?.('Croquis : supprimer');
     this.rafraichir();
     this.message('');
+  }
+  // vues toutes faites ; en vue Dessus / Face / Arrière / Gauche / Droite, le plan de dessin suit la vue
+  vueStandard(k) {
+    const VUES = { dessus: [[0, 1, 0], [0, 0, -1], 'Dessus'], devant: [[0, 0, 1], [0, 1, 0], 'Devant'], derriere: [[0, 0, -1], [0, 1, 0], 'Derrière'], gauche: [[-1, 0, 0], [0, 1, 0], 'Gauche'], droite: [[1, 0, 0], [0, 1, 0], 'Droite'], persp: [[0.62, 0.48, 0.62], [0, 1, 0], null] };
+    const [dir, up, nom] = VUES[k];
+    const D = V(dir).normalize(), U = V(up);
+    // cadrage sur tout ce qui est dessiné
+    const pts = [];
+    for (const t of this.d.traits) { if (t.p3) { t.p3.forEach((q) => pts.push(V(q))); continue; } const p = this.d.plans.find((x) => x.id === t.plan); if (p) { const R = this.repere(p); t.pts.forEach((ab) => pts.push(this.versMonde(p, ab, R))); } }
+    const sph = pts.length ? new THREE.Box3().setFromPoints(pts).getBoundingSphere(new THREE.Sphere()) : new THREE.Sphere(new THREE.Vector3(0, 700, 0), 1200);
+    const fov = (this.camera.fov * Math.PI) / 180, fh = 2 * Math.atan(Math.tan(fov / 2) * this.camera.aspect);
+    const dist = Math.max(300, sph.radius * 1.25) / Math.sin(Math.min(fov, fh) / 2);
+    if (nom) {
+      let p = this.d.plans.find((x) => !x.libre && this.nomAutoBrut(x) === nom && (this.d.actif === x.id)) || this.d.plans.find((x) => !x.libre && this.nomAutoBrut(x) === nom);
+      if (!p) {
+        const v = U.clone(), u = v.clone().cross(D).normalize();
+        p = { id: this.nouvelId('P'), nom, o: [0, 0, 0], u: A(u), v: A(v) };
+        this.d.plans.push(p); this.changer?.('Croquis : plan');
+      }
+      this.d.actif = p.id; this.pilule.hidden = true; this.rafraichir();
+    }
+    this.hote.querySelectorAll('[data-vue]').forEach((b) => b.classList.toggle('actif', b.dataset.vue === k));
+    this.allerVers(sph.center.clone().addScaledVector(D, dist), sph.center.clone(), U, 450);
   }
   // recadre sur tous les dessins, sans changer l'angle de vue
   toutVoir(anime = true) {
