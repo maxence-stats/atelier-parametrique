@@ -20,7 +20,7 @@ const NOMS_ACCROCHE = { fin: 'Extrémité', milieu: 'Milieu', centre: 'Centre', 
 
 export const COMMANDES = {
   ligne: ['Ligne', 'L'], polyligne: ['Polyligne', 'PL'], arc: ['Arc 3 points', 'A'], arccentre: ['Arc par centre', 'AC'], cercle: ['Cercle', 'C'], rectangle: ['Rectangle', 'R'],
-  courbe: ['Courbe interpolée', 'CI'], courbecp: ['Courbe à points de contrôle', 'CP'],
+  courbe: ['Courbe interpolée', 'CI'], courbecp: ['Courbe à points de contrôle', 'CP'], mainlevee: ['Main levée (stylet)', 'ML'],
   deplacer: ['Déplacer', 'M'], copier: ['Copier', 'CO'], rotation: ['Rotation', 'RO'], miroir: ['Miroir', 'MI'], echelle: ['Échelle', 'E'],
   reseau: ['Réseau', 'RE'], reseaupolaire: ['Réseau polaire', 'RP'],
   decaler: ['Décaler', 'O'], conge: ['Congé', 'F'], chanfrein: ['Chanfrein', 'CH'], joindre: ['Joindre', 'J'], eclater: ['Éclater', 'X'], epaissir: ['Épaissir (panneau cintré)', 'EP'],
@@ -35,7 +35,7 @@ export const COMMANDES = {
 // Noms anglais de Rhino et variantes, pour les propositions pendant la frappe
 export const NOMS = {
   ligne: ['Line', 'Polyline'], polyligne: ['Polyline'], arc: ['Arc', 'Arc3Pt'], arccentre: ['Arc', 'ArcCenter'], cercle: ['Circle'], rectangle: ['Rectangle'],
-  texte: ['Text', 'TextObject', 'Annotation', 'Écrire'], courbe: ['InterpCrv', 'Curve'], courbecp: ['Curve', 'ControlPointCurve'], aligner: ['Align', 'Centrer', 'Alignement'], extruder: ['Extrude', 'ExtrudeCrv', 'Extrusion'], surface: ['PlanarSrf', 'Région', 'Profil', 'Surface fermée'], zoomsel: ['ZoomSelected', 'Zoom sélection'], echelle1d: ['Scale1D', 'Étirer', 'Redimensionner'], pousser: ['Nudge', 'Déplacer de'], deplacer: ['Move'], copier: ['Copy'], rotation: ['Rotate', 'Tourner'], miroir: ['Mirror', 'Symétrie'], echelle: ['Scale'],
+  texte: ['Text', 'TextObject', 'Annotation', 'Écrire'], mainlevee: ['Sketch', 'Croquis', 'Crayon', 'Stylet', 'Freehand', 'Dessin libre'], courbe: ['InterpCrv', 'Curve'], courbecp: ['Curve', 'ControlPointCurve'], aligner: ['Align', 'Centrer', 'Alignement'], extruder: ['Extrude', 'ExtrudeCrv', 'Extrusion'], surface: ['PlanarSrf', 'Région', 'Profil', 'Surface fermée'], zoomsel: ['ZoomSelected', 'Zoom sélection'], echelle1d: ['Scale1D', 'Étirer', 'Redimensionner'], pousser: ['Nudge', 'Déplacer de'], deplacer: ['Move'], copier: ['Copy'], rotation: ['Rotate', 'Tourner'], miroir: ['Mirror', 'Symétrie'], echelle: ['Scale'],
   reseau: ['Array'], reseaupolaire: ['ArrayPolar'], decaler: ['Offset', 'Décalage de courbe'], conge: ['Fillet', 'FilletCorners', 'Raccord'], chanfrein: ['Chamfer'], joindre: ['Join'], eclater: ['Explode', 'Décomposer'],
   epaissir: ['OffsetCap', 'Thicken', 'Épaisseur'], courbebool: ['CurveBoolean', 'Curve booléenne', 'Courbe booléenne'], union: ['BooleanUnion', 'Booléen union'], difference: ['BooleanDifference', 'Booléen différence'],
   intersection: ['BooleanIntersection', 'Booléen intersection'], points: ['PointsOn'], toutsel: ['SelAll'], zoom: ['ZoomExtents', 'ZEA'], supprimer: ['Delete', 'Effacer'], annuler: ['Undo'],
@@ -44,7 +44,7 @@ export const NOMS = {
 // Barre d'outils regroupée (comme les panneaux de Fusion 360 / Rhino) et icônes
 export const BARRE = [
   ['', ['selection']],
-  ['Créer', ['ligne', 'rectangle', 'cercle', 'arc', 'arccentre', 'courbe', 'courbecp', 'texte']],
+  ['Créer', ['mainlevee', 'ligne', 'rectangle', 'cercle', 'arc', 'arccentre', 'courbe', 'courbecp', 'texte']],
   ['Modifier', ['deplacer', 'copier', 'rotation', 'miroir', 'echelle', 'echelle1d', 'aligner', 'points', 'grouper', 'degrouper', 'recuperer']],
   ['Répéter', ['reseau', 'reseaupolaire']],
   ['Courbes', ['decaler', 'conge', 'chanfrein', 'joindre', 'eclater', 'epaissir']],
@@ -61,6 +61,7 @@ export const ICONES = {
   arc: I('<path d="M3 15 A8 8 0 0 1 17 15"/><circle cx="3" cy="15" r="1.3" fill="currentColor"/><circle cx="10" cy="7.1" r="1.3" fill="currentColor"/><circle cx="17" cy="15" r="1.3" fill="currentColor"/>'),
   arccentre: I('<path d="M16 10 A6 6 0 0 0 10 4"/><path d="M10 10 L16 10 M10 10 L10 4" stroke-dasharray="1.5 1.5"/><circle cx="10" cy="10" r="1.2" fill="currentColor"/>'),
   courbe: I('<path d="M2 15 C6 2 12 18 18 5"/>'),
+  mainlevee: I('<path d="M2.5 15.5 C4 12 5 14 7 11 S10 12 12 8.5"/><path d="M12.5 9.5 L16.5 3.5 L18 4.5 L14 10.5 L12 11.5 Z" fill="currentColor" fill-opacity=".2"/>'),
   courbecp: I('<path d="M2 15 C6 2 12 18 18 5"/><path d="M2 15 L6 2 L12 18 L18 5" stroke-dasharray="1.2 1.6" stroke-width="1"/>'),
   deplacer: I('<path d="M10 2 V18 M2 10 H18 M10 2 L8 4 M10 2 L12 4 M10 18 L8 16 M10 18 L12 16 M2 10 L4 8 M2 10 L4 12 M18 10 L16 8 M18 10 L16 12"/>'),
   copier: I('<rect x="3" y="3" width="9" height="9"/><rect x="8" y="8" width="9" height="9" fill="var(--surface)"/>'),
@@ -129,8 +130,8 @@ function deplacementAlign(sens, decal, ref, b) {
 
 export class EditeurCAD {
   static boite(e) { return G.boite(e); }
-  constructor({ svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord, onCommande, historique, onExtruder, histoire, onEditer }) {
-    Object.assign(this, { svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord, onCommande, barreHistorique: historique, onExtruder, histoire, onEditer });
+  constructor({ svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord, onCommande, historique, onExtruder, histoire, onEditer, onApercu }) {
+    Object.assign(this, { svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord, onCommande, barreHistorique: historique, onExtruder, histoire, onEditer, onApercu });
     this.vue = { x: -200, y: -1400, w: 2600, h: 1600 };
     this.sel = [];
     this.historique = [];
@@ -617,6 +618,21 @@ export class EditeurCAD {
     if (pts.length > 1) { this.memoriser(); this.sel = [this.ajouter({ type: 'courbe', mode, pts, ferme: false }).id]; }
   }
   cmd_courbe() { return this.courbe('interp'); }
+  // Main levée : chaque trait (stylet ou souris) est gardé brut, avec la pression ; il est lissé à l'affichage, sans être modifié.
+  // La commande reste active (comme un crayon) jusqu'à Échap ou une autre commande.
+  async cmd_mainlevee() {
+    for (;;) {
+      this.message('Main levée : dessine au stylet (ou bouton gauche de la souris). Échap pour finir.');
+      const t = await new Promise((resoudre, rejeter) => { this.attente = { type: 'trait', resoudre, rejeter, options: {} }; this.dessiner(); });
+      this.attente = null;
+      if (t.pts.length < 3 || G.longueurPolyligne(t.pts, false) < 2 * this.mmParPx) continue;
+      const r1 = (v) => Math.round(v * 10) / 10, sansPression = t.pr.every((p) => p === t.pr[0]);
+      const e = this.ajouter({ type: 'trait', pts: t.pts.map(([x, y]) => [r1(x), r1(y)]), ...(sansPression ? {} : { pr: t.pr.map((p) => Math.round(p * 100) / 100) }), lissage: this.reglages.lissageTrait ?? 30, outil: 'crayon' });
+      this.sel = [e.id];
+      this.libelle = 'Trait à main levée';
+      this.valider();
+    }
+  }
   cmd_courbecp() { return this.courbe('ctrl'); }
   // Texte au sol : point d'insertion (coin bas gauche), le texte, puis la hauteur des lettres
   async cmd_texte() {
@@ -1143,7 +1159,7 @@ export class EditeurCAD {
     return r.sort((a, b) => a.d - b.d).map((x) => x.e);
   }
   nomEntite(e) {
-    const N = { ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', arc: 'arc', courbe: 'courbe', chemin: 'contour', region: 'région', texte: 'texte', ellipse: 'ellipse' };
+    const N = { ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', arc: 'arc', courbe: 'courbe', trait: 'trait', chemin: 'contour', region: 'région', texte: 'texte', ellipse: 'ellipse' };
     const b = G.boite(e), r = (v) => Math.round(v * 10) / 10;
     return `${e.id} (${N[e.type] || e.type}) · ${r(b.x1 - b.x0)} × ${r(b.y1 - b.y0)}`;
   }
@@ -1211,6 +1227,12 @@ export class EditeurCAD {
       this.curseur = brut;
       if (ev.button === 2 || ev.button === 1) { this.glisse = { pan: true, cx: ev.clientX, cy: ev.clientY, x: this.vue.x, y: this.vue.y }; return; }
       const a = this.attente;
+      if (a?.type === 'trait' && ev.button === 0) {
+        svg.setPointerCapture?.(ev.pointerId);
+        this.trace = { pts: [brut], pr: [ev.pointerType === 'pen' ? ev.pressure : 0.5], stylet: ev.pointerType === 'pen' };
+        this.dessiner();
+        return;
+      }
       const acc = this.accrocher(brut, ev.shiftKey);
       if (a?.type === 'nombre' || a?.type === 'texte' || a?.type === 'choix') return;
       this.accroche = acc;
@@ -1238,6 +1260,17 @@ export class EditeurCAD {
       if (!this.svg.isConnected || !this.svg.clientWidth) return;
       const dansZone = ev.target === svg || svg.contains(ev.target);
       if (!dansZone && !this.glisse) return;
+      if (this.trace) {
+        const T = this.trace, mini = 0.35 * this.mmParPx;
+        for (const q of ev.getCoalescedEvents?.().length ? ev.getCoalescedEvents() : [ev]) {
+          const p = this.pointEcran(q), d = T.pts[T.pts.length - 1];
+          if (Math.hypot(p[0] - d[0], p[1] - d[1]) < mini) continue;
+          T.pts.push(p); T.pr.push(q.pointerType === 'pen' ? q.pressure : 0.5);
+        }
+        const el = svg.querySelector('.cad-trace');
+        if (el) el.setAttribute('d', this.cheminTrait(T.pts, T.pr, this.mmParPx)); else this.dessiner();
+        return;
+      }
       const brut = this.pointEcran(ev);
       this.curseur = brut;
       this.maj = ev.shiftKey;
@@ -1247,7 +1280,7 @@ export class EditeurCAD {
       const p = this.accroche.pt;
       this.onCoord?.(`X ${fmt(p[0])}  Y ${fmt(p[1])}${base ? `  ·  d ${fmt(Math.hypot(p[0] - base[0], p[1] - base[1]))}  ∠ ${fmt((Math.atan2(p[1] - base[1], p[0] - base[0]) * 180) / Math.PI)}°` : ''}`);
       if (gl?.pan) { const k = this.mmParPx; this.vue.x = gl.x - (ev.clientX - gl.cx) * k; this.vue.y = gl.y - (ev.clientY - gl.cy) * k; }
-      if (gl?.poignee !== undefined && gl.e) { this.bougerPoignee(gl.e, gl.poignee, p); this.onSelection?.(this.selectionnees()); }
+      if (gl?.poignee !== undefined && gl.e) { this.bougerPoignee(gl.e, gl.poignee, p); this.onSelection?.(this.selectionnees()); this.onApercu?.(gl.e); }
       if (gl?.boite) gl.fin = brut;
       if (gl?.deplacer) gl.fin = p;
       this.dessiner();
@@ -1262,6 +1295,11 @@ export class EditeurCAD {
       this.dessiner();
     });
     window.addEventListener('pointerup', (ev) => {
+      if (this.trace) {
+        const T = this.trace; this.trace = null; this.appui = null;
+        if (this.attente?.type === 'trait') this.resoudre(T); else this.dessiner();
+        return;
+      }
       // double-clic sur une forme : ses cotes s'ouvrent à côté de la souris (diamètre d'un rond, largeur × hauteur…).
       // Détecté ici (deux clics sans bouger, sans Maj/Ctrl) : le dessin est redessiné à chaque clic, le « dblclick » du navigateur ne viendrait pas.
       const ap = this.appui, t = performance.now();
@@ -1442,6 +1480,12 @@ export class EditeurCAD {
         if (on) s += `<path d="M${G.cadreTexte(e).map(([x, y]) => `${x} ${-y}`).join(' L')} Z" fill="none" stroke="#d2691e" stroke-width="${k}" stroke-dasharray="${5 * k} ${3 * k}"/>`;
         continue;
       }
+      if (e.type === 'trait') {
+        // l'encre (trait brut, épaisseur selon la pression) et, par-dessus, la courbe lissée qui sert à construire
+        s += `<path d="${this.cheminTrait(e.pts, e.pr, k)}" fill="${on ? '#d2691e' : coul}" fill-opacity="${on ? 0.35 : 0.3}" stroke="none" ${verrou ? 'opacity=".45"' : ''}/>`;
+        s += `<path d="${this.chemin(e)}" fill="none" stroke="${on ? '#d2691e' : coul}" stroke-width="${(on ? 1.6 : 1.1) * k}" ${on ? `stroke-dasharray="${8 * k} ${3 * k}"` : ''} ${verrou ? 'opacity=".45"' : ''}/>`;
+        continue;
+      }
       const ferme = G.contoursFermes(e).length > 0;
       s += `<path d="${this.chemin(e)}" fill="${ferme ? (on ? 'rgba(232,140,60,.30)' : Calques.fond(coul)) : 'none'}" fill-rule="evenodd" stroke="${on ? '#d2691e' : coul}" stroke-width="${(on ? 2 : 1.25) * k}" ${on ? `stroke-dasharray="${8 * k} ${3 * k}"` : ''} ${verrou ? 'opacity=".45"' : ''}/>`;
       if (e.type === 'courbe' && on) s += `<polyline points="${e.pts.map(([x, y]) => `${x},${-y}`).join(' ')}" fill="none" stroke="#b5652d" stroke-width="${0.8 * k}" stroke-dasharray="${3 * k} ${3 * k}"/>`;
@@ -1486,7 +1530,7 @@ export class EditeurCAD {
     for (const c of this.centresVus || []) s += `<path d="M${c[0] - 5 * k} ${-c[1]} H${c[0] + 5 * k} M${c[0]} ${-c[1] - 5 * k} V${-c[1] + 5 * k}" stroke="#2f6fb3" stroke-width="${1.2 * k}" opacity=".75"/>`;
     // accrochage
     const acc = this.accroche;
-    if (acc && (this.attente || this.glisse?.poignee !== undefined || this.glisse?.deplacer)) {
+    if (acc && ((this.attente && this.attente.type !== 'trait') || this.glisse?.poignee !== undefined || this.glisse?.deplacer)) {
       const [x, y] = acc.pt, t = 6 * k;
       if (acc.guides?.x) s += `<line x1="${acc.guides.x[0]}" y1="${-acc.guides.x[1]}" x2="${x}" y2="${-y}" stroke="#2f6fb3" stroke-width="${k}" stroke-dasharray="${4 * k} ${3 * k}"/>`;
       if (acc.guides?.y) s += `<line x1="${acc.guides.y[0]}" y1="${-acc.guides.y[1]}" x2="${x}" y2="${-y}" stroke="#2f6fb3" stroke-width="${k}" stroke-dasharray="${4 * k} ${3 * k}"/>`;
@@ -1506,7 +1550,18 @@ export class EditeurCAD {
       if (info) s += `<text class="cad-mesure" x="${x + 14 * k}" y="${-y + 24 * k}" font-size="${13 * k}" font-weight="600" fill="${encre('#24221f')}" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="${fondCad()}" stroke-width="${4 * k}">${info}</text>`;
       if (base) s += `<line x1="${base[0]}" y1="${-base[1]}" x2="${x}" y2="${-y}" stroke="#2f6fb3" stroke-width="${0.8 * k}" opacity=".5"/>`;
     }
+    if (this.trace) s += `<path class="cad-trace" d="${this.cheminTrait(this.trace.pts, this.trace.pr, k)}" fill="${encre(Calques.couleur(this.etat, { calque: this.etat.calqueActif }))}" fill-opacity=".85"/>`;
     svg.innerHTML = s;
+  }
+  // Ruban d'épaisseur variable (pression du stylet) autour d'un trait : 0,6 à 3 px à l'écran
+  cheminTrait(pts, pr, k) {
+    if (!pts?.length) return '';
+    const n = pts.length, w = (i) => (0.6 + 2.4 * (pr ? pr[i] ?? 0.5 : 0.5)) * k, g = [], d = [];
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l, r = w(i);
+      g.push(`${(pts[i][0] + nx * r).toFixed(2)} ${(-(pts[i][1] + ny * r)).toFixed(2)}`); d.push(`${(pts[i][0] - nx * r).toFixed(2)} ${(-(pts[i][1] - ny * r)).toFixed(2)}`);
+    }
+    return `M${g.join('L')}L${d.reverse().join('L')}Z`;
   }
   coteEntite(e, k) {
     const fs = 11 * k;

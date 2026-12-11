@@ -288,6 +288,7 @@ table.edit td { vertical-align: middle; }
 .carte.extrusion { border-color: #2f6fb3; }
 .carte.extrusion .carte-titre b { color: #2f6fb3; }
 #ds-svg .fleche:hover path { stroke: #d2691e; }
+#ds-svg { touch-action: none; } /* stylet : le navigateur ne fait ni défiler ni zoomer pendant un trait */
 
 /* Barre d'outils du Modèle 3D (façon Fusion 360) */
 .barre3d { position: absolute; top: 0; left: 0; right: 0; height: 46px; display: flex; align-items: stretch; gap: 0; padding: 3px 8px 0; background: var(--surface); border-bottom: 1px solid var(--ligne); z-index: 6; overflow-x: auto; }

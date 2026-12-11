@@ -407,6 +407,7 @@ table.edit td { vertical-align: middle; }
 .carte.extrusion { border-color: #2f6fb3; }
 .carte.extrusion .carte-titre b { color: #2f6fb3; }
 #ds-svg .fleche:hover path { stroke: #d2691e; }
+#ds-svg { touch-action: none; } /* stylet : le navigateur ne fait ni défiler ni zoomer pendant un trait */
 
 /* Barre d'outils du Modèle 3D (façon Fusion 360) */
 .barre3d { position: absolute; top: 0; left: 0; right: 0; height: 46px; display: flex; align-items: stretch; gap: 0; padding: 3px 8px 0; background: var(--surface); border-bottom: 1px solid var(--ligne); z-index: 6; overflow-x: auto; }
@@ -13578,11 +13579,201 @@ function genererCaisson(p, nomMeuble) {
 return { schemaCaisson, TYPOLOGIES, POSE_Y, SCHEMAS, genererPlanTravail, genererPanneau, SCHEMA_LIBRE, genererLibre, CONSTRUCTION, genererCaisson };
 })();
 
+const __m_croquis_ajustement = (() => {
+// Croquis → courbe : lissage d'un trait à main levée et ajustement d'une B-spline à points de contrôle.
+// Tout est déterministe (même trait = même résultat), local, sans dépendance. Unités : mm.
+// La B-spline produite est exactement celle qu'affiche le Dessin (geometrie.js, courbe « ctrl ») :
+// degré 3, nœuds uniformes, bloquée aux extrémités si ouverte, périodique si fermée.
+
+const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+
+function longueur(pts, ferme = false) {
+  let L = 0;
+  for (let i = 1; i < pts.length; i++) L += dist(pts[i - 1], pts[i]);
+  return ferme && pts.length > 2 ? L + dist(pts[pts.length - 1], pts[0]) : L;
+}
+
+// Points régulièrement espacés le long de la polyligne (n points ; fermée : le dernier ne répète pas le premier)
+function reechantillonner(pts, n, ferme = false) {
+  const P = ferme ? [...pts, pts[0]] : pts;
+  if (P.length < 2) return pts.map((p) => [p[0], p[1]]);
+  const S = [0];
+  for (let i = 1; i < P.length; i++) S.push(S[i - 1] + dist(P[i - 1], P[i]));
+  const L = S[S.length - 1];
+  if (L < 1e-9) return [[P[0][0], P[0][1]]];
+  const out = [], nb = ferme ? n : n - 1;
+  let j = 1;
+  for (let i = 0; i < n; i++) {
+    const s = (L * i) / nb;
+    while (j < S.length - 1 && S[j] < s) j++;
+    const k = (s - S[j - 1]) / (S[j] - S[j - 1] || 1);
+    out.push([P[j - 1][0] + (P[j][0] - P[j - 1][0]) * k, P[j - 1][1] + (P[j][1] - P[j - 1][1]) * k]);
+  }
+  return out;
+}
+
+// Lissage non destructif : le trait brut n'est jamais modifié, on en dérive une polyligne.
+// force 0 à 100 : largeur du lissage, proportionnelle à la longueur du trait (même rendu quel que soit le zoom).
+// Ouvert : les deux extrémités restent exactement où elles ont été posées.
+function lisser(pts, force = 30, ferme = false) {
+  if (pts.length < 3) return pts.map((p) => [p[0], p[1]]);
+  const L = longueur(pts, ferme);
+  const n = Math.max(8, Math.min(600, Math.round(L / 1.5)));
+  const R = reechantillonner(pts, n, ferme);
+  const f = Math.max(0, Math.min(100, force)) / 100;
+  const sigma = ((f * f * 0.06 * L) / L) * n; // en nombre de points
+  if (sigma < 0.3) return R;
+  const w = Math.ceil(3 * sigma), K = Array.from({ length: 2 * w + 1 }, (_, i) => Math.exp(-((i - w) ** 2) / (2 * sigma * sigma)));
+  // ouvert : au-delà des bouts, le trait est prolongé par symétrie autour de son extrémité (2·P0 − P) ;
+  // l'extrémité reste exactement en place et le lissage agit jusqu'au bout
+  const A = R[0], B = R[n - 1];
+  const pt = (j) => (ferme ? R[(j % n + n) % n] : j < 0 ? (j < -(n - 1) ? A : [2 * A[0] - R[-j][0], 2 * A[1] - R[-j][1]]) : j > n - 1 ? (j > 2 * (n - 1) ? B : [2 * B[0] - R[2 * (n - 1) - j][0], 2 * B[1] - R[2 * (n - 1) - j][1]]) : R[j]);
+  return R.map((p, i) => {
+    if (!ferme && (i === 0 || i === n - 1)) return p;
+    let x = 0, y = 0, s = 0;
+    for (let d = -w; d <= w; d++) { const q = pt(i + d), c = K[d + w]; x += q[0] * c; y += q[1] * c; s += c; }
+    return [x / s, y / s];
+  });
+}
+
+// ---------- B-spline cubique uniforme, mêmes nœuds que geometrie.js
+function noeudsEtDomaine(n, ferme) {
+  const k = Math.min(3, n - 1);
+  if (ferme) { const m = n + k; return { k, m, U: Array.from({ length: m + k + 1 }, (_, i) => i), t0: k, t1: m }; }
+  const m = n, U = [...Array(k + 1).fill(0), ...Array.from({ length: m - k - 1 }, (_, i) => i + 1), ...Array(k + 1).fill(m - k)];
+  return { k, m, U, t0: 0, t1: m - k };
+}
+// Valeurs des fonctions de base non nulles en t : [{ j, v }] (j replié sur 0..n-1 si fermée)
+function bases(t, n, ferme, D) {
+  const { k, m, U } = D;
+  if (t >= D.t1) t = D.t1 - 1e-9;
+  let s = k;
+  while (s < m - 1 && t >= U[s + 1]) s++;
+  // Cox-de Boor (algorithme A2.2 de The NURBS Book)
+  const N = [1], g = [], d = [];
+  for (let r = 1; r <= k; r++) {
+    g[r] = t - U[s + 1 - r]; d[r] = U[s + r] - t;
+    let sauve = 0;
+    for (let q = 0; q < r; q++) {
+      const tmp = N[q] / (d[q + 1] + g[r - q] || 1);
+      N[q] = sauve + d[q + 1] * tmp;
+      sauve = g[r - q] * tmp;
+    }
+    N[r] = sauve;
+  }
+  return N.map((v, q) => ({ j: ferme ? (s - k + q) % n : s - k + q, v }));
+}
+function evaluer(ctrl, ferme, t) {
+  const D = noeudsEtDomaine(ctrl.length, ferme);
+  let x = 0, y = 0;
+  for (const { j, v } of bases(t, ctrl.length, ferme, D)) { x += ctrl[j][0] * v; y += ctrl[j][1] * v; }
+  return [x, y];
+}
+// Polyligne fine de la courbe (pour mesurer les écarts)
+function echantillonnerBSpline(ctrl, ferme, parTravee = 24) {
+  const D = noeudsEtDomaine(ctrl.length, ferme), nb = parTravee * (D.t1 - D.t0);
+  return Array.from({ length: nb + (ferme ? 0 : 1) }, (_, i) => evaluer(ctrl, ferme, D.t0 + ((D.t1 - D.t0) * i) / nb));
+}
+
+// Résolution d'un petit système linéaire (Gauss, pivot partiel)
+function resoudre(A, b) {
+  const n = b.length, M = A.map((l, i) => [...l, b[i]]);
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let i = c + 1; i < n; i++) if (Math.abs(M[i][c]) > Math.abs(M[p][c])) p = i;
+    [M[c], M[p]] = [M[p], M[c]];
+    const v = M[c][c] || 1e-12;
+    for (let i = c + 1; i < n; i++) { const f = M[i][c] / v; if (f) for (let j = c; j <= n; j++) M[i][j] -= f * M[c][j]; }
+  }
+  const x = Array(n).fill(0);
+  for (let i = n - 1; i >= 0; i--) { let s = M[i][n]; for (let j = i + 1; j < n; j++) s -= M[i][j] * x[j]; x[i] = s / (M[i][i] || 1e-12); }
+  return x;
+}
+
+// Distance d'un point à une polyligne
+function distancePolyligne(p, poly, ferme = false) {
+  let best = Infinity;
+  for (let i = 0; i < poly.length - (ferme ? 0 : 1); i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1e-12;
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
+    best = Math.min(best, Math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]));
+  }
+  return best;
+}
+// Écart maximum entre deux tracés (distance de Hausdorff, échantillonnée), et où il se trouve
+function ecart(a, b, ferme = false) {
+  let max = 0, ou = a[0];
+  for (const p of a) { const d = distancePolyligne(p, b, ferme); if (d > max) { max = d; ou = p; } }
+  for (const p of b) { const d = distancePolyligne(p, a, ferme); if (d > max) { max = d; ou = p; } }
+  return { max, ou };
+}
+
+// Ajustement par moindres carrés à n points de contrôle. Ouverte : extrémités imposées.
+function ajusterN(pts, n, ferme) {
+  const D = noeudsEtDomaine(n, ferme);
+  // paramètres : longueur de corde, puis corrigés par projection sur la courbe obtenue
+  const S = [0];
+  for (let i = 1; i < pts.length; i++) S.push(S[i - 1] + dist(pts[i - 1], pts[i]));
+  const Ltot = ferme ? S[S.length - 1] + dist(pts[pts.length - 1], pts[0]) : S[S.length - 1];
+  let T = S.map((s) => D.t0 + ((D.t1 - D.t0) * s) / (Ltot || 1));
+  let ctrl = null;
+  for (let passe = 0; passe < 4; passe++) {
+    const libres = ferme ? [...Array(n).keys()] : [...Array(n).keys()].slice(1, -1), idx = new Map(libres.map((j, i) => [j, i])), nl = libres.length;
+    const AtA = Array.from({ length: nl }, () => Array(nl).fill(0)), bx = Array(nl).fill(0), by = Array(nl).fill(0);
+    pts.forEach((p, i) => {
+      const B = bases(T[i], n, ferme, D);
+      let rx = p[0], ry = p[1];
+      if (!ferme) for (const { j, v } of B) if (j === 0 || j === n - 1) { const q = j === 0 ? pts[0] : pts[pts.length - 1]; rx -= v * q[0]; ry -= v * q[1]; }
+      for (const a of B) {
+        if (!idx.has(a.j)) continue;
+        const ia = idx.get(a.j);
+        bx[ia] += a.v * rx; by[ia] += a.v * ry;
+        for (const c of B) if (idx.has(c.j)) AtA[ia][idx.get(c.j)] += a.v * c.v;
+      }
+    });
+    // léger lissage (différences secondes) : évite les points de contrôle aberrants quand le trait est court
+    const lam = 1e-4 * (AtA.reduce((s, l, i) => s + l[i], 0) / (nl || 1));
+    for (let i = 0; i < nl; i++) { AtA[i][i] += 2 * lam; if (i > 0) AtA[i][i - 1] -= lam; if (i < nl - 1) AtA[i][i + 1] -= lam; }
+    const X = resoudre(AtA.map((l) => l.slice()), bx), Y = resoudre(AtA.map((l) => l.slice()), by);
+    ctrl = Array.from({ length: n }, (_, j) => (idx.has(j) ? [X[idx.get(j)], Y[idx.get(j)]] : j === 0 ? [...pts[0]] : [...pts[pts.length - 1]]));
+    // correction des paramètres : chaque point va au t le plus proche (recherche locale)
+    const fin = echantillonnerBSpline(ctrl, ferme, 32), nb = fin.length, pas = (D.t1 - D.t0) / (ferme ? nb : nb - 1);
+    let dernier = 0;
+    T = pts.map((p, i) => {
+      if (!ferme && (i === 0 || i === pts.length - 1)) return i === 0 ? D.t0 : D.t1;
+      let best = dernier, bd = Infinity;
+      for (let q = Math.max(0, dernier - 8); q < nb; q++) { const d = dist(p, fin[q]); if (d < bd) { bd = d; best = q; } else if (q > dernier + 40 && d > 4 * bd) break; }
+      dernier = best;
+      return D.t0 + best * pas;
+    });
+  }
+  return ctrl;
+}
+
+// Courbe à points de contrôle la plus simple qui reste à « tol » mm du tracé (ou exactement n points si demandé)
+function ajusterBSpline(pts, { ferme = false, tol = 1, n = null, nMax = 60 } = {}) {
+  const P = reechantillonner(pts, Math.max(12, Math.min(400, pts.length)), ferme);
+  const r2 = (p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100];
+  const essai = (k) => { const c = ajusterN(P, k, ferme).map(r2); return { ctrl: c, ...ecart(P, echantillonnerBSpline(c, ferme), ferme) }; };
+  if (n) return essai(Math.max(ferme ? 3 : 2, n));
+  // nombre de points croissant, puis on revient au plus petit qui tient la tolérance (dichotomie)
+  const paliers = [4, 5, 6, 8, 10, 13, 16, 20, 25, 32, 40, 50, 60].filter((k) => k <= nMax);
+  let bas = 3, r = null;
+  for (const k of paliers) { r = essai(k); if (r.max <= tol) break; bas = k; }
+  if (r.max > tol) return r;
+  let haut = r.ctrl.length;
+  while (haut - bas > 1) { const mid = Math.floor((bas + haut) / 2), t = essai(mid); if (t.max <= tol) { haut = mid; r = t; } else bas = mid; }
+  return r;
+}
+return { longueur, reechantillonner, lisser, evaluer, echantillonnerBSpline, distancePolyligne, ecart, ajusterBSpline };
+})();
+
 const __m_cad_geometrie = (() => {
 // Géométrie 2D de l'onglet Dessin (inspirée de Rhino) : entités, échantillonnage, points d'accroche, transformations,
 // congé / chanfrein entre deux lignes, décalage, épaississement (panneau cintré), jointure, réseau.
 // Unités : mm, y vers le haut. Les angles sont en radians.
 
+const { lisser } = __m_croquis_ajustement;
 const TAU = Math.PI * 2;
 const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -13684,9 +13875,19 @@ function echantillonner(e) {
       return [{ pts: Array.from({ length: n + 1 }, (_, i) => pointArc(e, e.a0 + (s * i) / n)), ferme: false }];
     }
     case 'courbe': return [{ pts: e.mode === 'ctrl' ? bspline(e.pts, e.ferme) : catmullRom(e.pts, e.ferme), ferme: !!e.ferme }];
+    // trait à main levée : on travaille sur sa version lissée (réglable), le trait brut reste intact
+    case 'trait': return [{ pts: traitLisse(e), ferme: !!e.ferme }];
     case 'region': return e.contours.map((c) => ({ pts: c, ferme: true }));
     default: return [];
   }
+}
+const cacheTraits = new WeakMap();
+function traitLisse(e) {
+  const c = cacheTraits.get(e);
+  if (c && c.pts === e.pts && c.l === e.lissage && c.f === !!e.ferme) return c.r;
+  const r = lisser(e.pts, e.lissage ?? 30, !!e.ferme);
+  cacheTraits.set(e, { pts: e.pts, l: e.lissage, f: !!e.ferme, r });
+  return r;
 }
 function contoursFermes(e) { return echantillonner(e).filter((p) => p.ferme && p.pts.length > 2).map((p) => p.pts); }
 
@@ -13718,6 +13919,7 @@ function pointsCles(e) {
     for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 2; if (normAngle(a - e.a0) <= balayage(e)) r.quadrant.push(pointArc(e, a)); }
   }
   if (e.type === 'courbe') { const s = echantillonner(e)[0].pts; r.fin.push(s[0], s[s.length - 1]); r.controle.push(...e.pts); }
+  if (e.type === 'trait') { const s = traitLisse(e); if (!e.ferme) r.fin.push(s[0], s[s.length - 1]); }
   if (e.type === 'texte') r.fin.push([e.x, e.y]);
   if (e.type === 'region') for (const c of e.contours) r.fin.push(...c.filter((_, i) => i % Math.max(1, Math.floor(c.length / 64)) === 0));
   return r;
@@ -13761,7 +13963,7 @@ function transformer(e, f, { uniforme = 1, conserveRect = false } = {}) {
   switch (e.type) {
     case 'ligne': t.a = f(e.a); t.b = f(e.b); return t;
     case 'poly': case 'chemin': t.pts = e.pts.map(f); if (e.sommets) t.sommets = e.sommets.map(f); return t;
-    case 'courbe': t.pts = e.pts.map(f); return t;
+    case 'courbe': case 'trait': t.pts = e.pts.map(f); return t;
     case 'region': t.contours = e.contours.map((c) => c.map(f)); if (e.meta?.axe) t.meta.axe = e.meta.axe.map(f); return t;
     case 'texte': {
       const a = ((e.angle || 0) * Math.PI) / 180, p0 = f([e.x, e.y]), p1 = f([e.x + Math.cos(a), e.y + Math.sin(a)]);
@@ -13922,7 +14124,7 @@ function joindre(ents, tol = 0.5) {
 // Éclater en lignes
 function eclater(e) {
   if (e.type === 'ligne') return [e];
-  if (e.type === 'arc' || e.type === 'cercle' || e.type === 'courbe' || e.type === 'texte') return [e];
+  if (e.type === 'arc' || e.type === 'cercle' || e.type === 'courbe' || e.type === 'trait' || e.type === 'texte') return [e];
   return echantillonner(e).flatMap(({ pts, ferme }) => {
     const ls = [];
     for (let i = 0; i < pts.length - (ferme ? 0 : 1); i++) ls.push({ type: 'ligne', a: pts[i], b: pts[(i + 1) % pts.length] });
@@ -14040,7 +14242,7 @@ function calqueVoisin(ents, p) {
 // Tout ce qui peut être pris sous un clic pour Extruder / Percer : la surface entre les traits (la plus petite)
 // et chaque forme fermée entière qui contient le point (le grand rectangle, même coupé par d'autres traits).
 // Une forme identique à la surface n'est proposée qu'une fois. Ordre : surface, puis formes de la plus petite à la plus grande.
-const NOMS_FORMES = { poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', courbe: 'courbe', chemin: 'contour', region: 'région', ellipse: 'ellipse' };
+const NOMS_FORMES = { poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', courbe: 'courbe', trait: 'trait à main levée', chemin: 'contour', region: 'région', ellipse: 'ellipse' };
 function candidatsSurface(ents, zones, p) {
   const z = zoneAuPoint(zones, p), out = z ? [{ zone: z }] : [];
   const formes = [];
@@ -14098,7 +14300,7 @@ function boucles(segs, tol = 0.05) {
 }
 // le plus grand contour (bord extérieur)
 function bordExterieur(contours) { return contours.slice().sort((a, b) => Math.abs(aire(b)) - Math.abs(aire(a)))[0] || null; }
-return { TAU, longueurPolyligne, aire, dedans, normAngle, balayage, pointArc, arcTroisPoints, extremitesArc, echantillonner, contoursFermes, LARGEUR_LETTRE, cadreTexte, boite, pointsCles, segments, intersectionSegments, projeteSurSegment, piedPerpendiculaire, pointsTangents, transformer, translation, rotation, echelle, miroir, conge, chanfrein, sommetsDe, arrondirSommet, chanfreinSommet, decalerOuvert, epaissir, joindre, eclater, contoursPourExtrusion, zonesFermees, zoneAuPoint, calqueVoisin, candidatsSurface, libelleSurface, plan3d, clePlan, decalAffichage, boucles, bordExterieur };
+return { TAU, longueurPolyligne, aire, dedans, normAngle, balayage, pointArc, arcTroisPoints, extremitesArc, echantillonner, traitLisse, contoursFermes, LARGEUR_LETTRE, cadreTexte, boite, pointsCles, segments, intersectionSegments, projeteSurSegment, piedPerpendiculaire, pointsTangents, transformer, translation, rotation, echelle, miroir, conge, chanfrein, sommetsDe, arrondirSommet, chanfreinSommet, decalerOuvert, epaissir, joindre, eclater, contoursPourExtrusion, zonesFermees, zoneAuPoint, calqueVoisin, candidatsSurface, libelleSurface, plan3d, clePlan, decalAffichage, boucles, bordExterieur };
 })();
 
 const __m_cad_menu = (() => {
@@ -14352,6 +14554,161 @@ function genererBanque(p, nomMeuble) {
 return { genererBanque };
 })();
 
+const __m_model_bandeau = (() => {
+// Bandeau le long d'une courbe du Dessin (paroi, habillage, plinthe, claustra plein…) : une hauteur, une épaisseur,
+// et deux façons de le construire à partir de la même courbe vue de dessus :
+// · segmenté : panneaux droits identiques, coupés d'onglet aux joints, assez nombreux pour rester à « écart max » de la courbe ;
+// · cintré : panneau(x) cintré(s) au développé, coupés quand ils dépassent la longueur maxi.
+// Calculs en coordonnées du dessin (x, y vers le haut) ; dans la pièce z = −y.
+const { TYPOLOGIES, SCHEMAS } = __m_model_caisson;
+const { decalerOuvert, aire } = __m_cad_geometrie;
+const { MATERIAUX } = __m_data_materiaux;
+
+TYPOLOGIES.bandeau = { nom: 'Bandeau le long de la courbe (paroi, habillage)', cache: true, defauts: {
+  hauteur: 900, ep: 19, cote: 'milieu', construction: 'segmente', ecartMax: 3, longMax: 2400, rayonMin: 150, materiau: 'agglo-blanc',
+  largeur: 1000, profondeur: 100 } };
+const n = (cle, label, min, max, unite = 'mm', pas = 1) => ({ cle, label, type: 'nombre', min, max, pas, unite });
+SCHEMAS.bandeau = [
+  { groupe: 'Bandeau', champs: [n('hauteur', 'Hauteur', 10, 4000), n('ep', 'Épaisseur', 3, 100, 'mm', 0.5), { cle: 'materiau', label: 'Matériau', type: 'materiau' },
+    { cle: 'cote', label: 'Le trait est', type: 'choix', options: [['milieu', 'au milieu de l’épaisseur'], ['gauche', 'sur une face (matière à gauche)'], ['droite', 'sur une face (matière à droite)']] }] },
+  { groupe: 'Construction', champs: [{ cle: 'construction', label: 'Construit en', type: 'choix', options: [['segmente', 'panneaux droits (segmenté)'], ['cintre', 'panneau cintré']] },
+    { ...n('ecartMax', 'Écart maxi à la courbe (segmenté)', 0.2, 100, 'mm', 0.1) }, n('longMax', 'Longueur maxi d’un panneau', 200, 5000), n('rayonMin', 'Rayon mini de cintrage', 0, 5000)] },
+];
+
+const vec = (a, b) => [b[0] - a[0], b[1] - a[1]], norme = (v) => Math.hypot(v[0], v[1]);
+const r1 = (v) => Math.round(v * 10) / 10;
+const fmt = (v) => String(r1(v)).replace('.', ',');
+const vide = { L1: '', L2: '', l1: '', l2: '' };
+
+// Abscisses curvilignes et point à une abscisse donnée
+function abscisses(pts) { const S = [0]; for (let i = 1; i < pts.length; i++) S.push(S[i - 1] + norme(vec(pts[i - 1], pts[i]))); return S; }
+function pointA(pts, S, s) {
+  let i = 1;
+  while (i < S.length - 1 && S[i] < s) i++;
+  const k = (s - S[i - 1]) / (S[i] - S[i - 1] || 1);
+  return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * k, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * k];
+}
+// Portion de polyligne entre deux abscisses
+function portion(pts, S, s0, s1) { return [pointA(pts, S, s0), ...pts.filter((_, i) => S[i] > s0 + 1e-6 && S[i] < s1 - 1e-6), pointA(pts, S, s1)]; }
+// Intersection de deux droites (point + direction)
+function inter(p, u, q, v) {
+  const d = u[0] * v[1] - u[1] * v[0];
+  if (Math.abs(d) < 1e-9) return null;
+  const t = ((q[0] - p[0]) * v[1] - (q[1] - p[1]) * v[0]) / d;
+  return [p[0] + u[0] * t, p[1] + u[1] * t];
+}
+// Contour vu de dessus → pièce posée à plat dans le repère de sa corde (comme les plateaux de la banque)
+function aPlat(brut, A, B) {
+  const v = vec(A, B), a = norme(v) > 1e-6 ? Math.atan2(v[1], v[0]) : 0, c = Math.cos(a), s = Math.sin(a);
+  const q = brut.map(([x, y]) => [x * c + y * s, -x * s + y * c]), x0 = Math.min(...q.map((w) => w[0])), y0 = Math.min(...q.map((w) => w[1]));
+  const L = Math.max(...q.map((w) => w[0])) - x0, H = Math.max(...q.map((w) => w[1])) - y0, mx = x0 + L / 2, my = y0 + H / 2, contour = q.map(([x, y]) => [x - x0, y - y0]);
+  if (aire(contour) < 0) contour.reverse();
+  return { contour, L, H, a, centre: [mx * c - my * s, mx * s + my * c] };
+}
+
+function genererBandeau(p, nomMeuble) {
+  const ferme = !!p.trace?.ferme;
+  let pts = (p.trace?.pts || [[-p.largeur / 2, 0], [p.largeur / 2, 0]]).filter((q, i, l) => i === 0 || norme(vec(l[i - 1], q)) > 0.01);
+  if (ferme && norme(vec(pts[0], pts[pts.length - 1])) > 0.01) pts = [...pts, pts[0]];
+  const ep = p.ep, H = p.hauteur, [d0, d1] = p.cote === 'gauche' ? [0, ep] : p.cote === 'droite' ? [-ep, 0] : [-ep / 2, ep / 2];
+  const S = abscisses(pts), Lt = S[S.length - 1], panneaux = [], emprise = [], mat = MATERIAUX[p.materiau] || {};
+  const longMax = Math.max(200, Math.min(p.longMax, mat.format ? Math.max(...mat.format) - 20 : Infinity));
+  let alerte = '', info = '';
+
+  if (p.construction === 'cintre') {
+    // Panneaux cintrés : la courbe est coupée en parts égales quand le développé dépasse la longueur maxi
+    const nb = Math.max(1, Math.ceil(Lt / longMax - 1e-9)), dm = (d0 + d1) / 2;
+    // rayon mini : cercle passant par trois points espacés de h (le bruit d'un tracé à main levée ne compte pas)
+    const h = Math.max(30, Math.min(150, Lt / 40));
+    let rayon = Infinity;
+    for (let s = ferme ? 0 : h; s <= (ferme ? Lt : Lt - h) + 1e-9; s += h / 4) {
+      const A = pointA(pts, S, ferme ? (s - h + Lt) % Lt : s - h), B = pointA(pts, S, s), C = pointA(pts, S, ferme ? (s + h) % Lt : s + h);
+      const a = norme(vec(B, C)), b = norme(vec(A, C)), c = norme(vec(A, B)), x = Math.abs((B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]));
+      if (x > 1e-9) rayon = Math.min(rayon, (a * b * c) / (2 * x));
+    }
+    for (let k = 0; k < nb; k++) {
+      const s0 = (Lt * k) / nb, s1 = (Lt * (k + 1)) / nb, axe = portion(pts, S, s0, s1);
+      const ext = Math.abs(d0) < 1e-9 ? axe : decalerOuvert(axe, d0), int = Math.abs(d1) < 1e-9 ? axe : decalerOuvert(axe, d1);
+      const brut = [...ext, ...int.slice().reverse()], f = aPlat(brut, axe[0], axe[axe.length - 1]);
+      const neutre = Math.abs(dm) < 1e-9 ? axe : decalerOuvert(axe, dm);
+      const dev = neutre.slice(1).reduce((s, q, i) => s + norme(vec(neutre[i], q)), 0);
+      emprise.push(...brut);
+      panneaux.push({
+        id: nb > 1 ? `cintre-${k}` : 'cintre', nom: 'Panneau cintré', categorie: 'corps', materiau: p.materiau, ep, longueur: r1(dev), largeur: r1(H), fil: true, chants: vide, cintre: true,
+        usinages: [`Cintré : rayon mini ${rayon === Infinity ? '—' : fmt(rayon)}, développé ${fmt(dev)} (fibre neutre)`],
+        taille: [f.L, H, f.H], plan2d: [f.centre[0], H / 2, f.centre[1]], rotY: f.a, axeFil: 'x', eclate: [0, 0, 0],
+        forme: { contours: [f.contour], L: f.L, H: f.H, orientation: 'plat', profondeur: H },
+      });
+    }
+    info = `${nb} panneau${nb > 1 ? 'x' : ''} cintré${nb > 1 ? 's' : ''} · développé total ${fmt(Lt)} mm · rayon mini ${rayon === Infinity ? '—' : fmt(rayon) + ' mm'}`;
+    if (rayon < p.rayonMin) alerte = `Rayon de ${fmt(rayon)} mm sous le minimum de cintrage (${fmt(p.rayonMin)} mm) : adoucis la courbe ou construis en panneaux droits.`;
+    if (mat.nom && !/cintr/i.test(mat.nom) && rayon < 3000) alerte ||= `« ${mat.nom} » n’est pas un panneau cintrable : choisis un contreplaqué cintrable.`;
+  } else {
+    // Segmenté : n parts égales (panneaux identiques sur une courbe régulière), n augmente jusqu'à tenir l'écart maxi
+    const ecartSeg = (n) => {
+      let m = 0;
+      for (let k = 0; k < n; k++) {
+        const s0 = (Lt * k) / n, s1 = (Lt * (k + 1)) / n, A = pointA(pts, S, s0), B = pointA(pts, S, s1), u = vec(A, B), l = norme(u) || 1;
+        for (let i = 0; i < pts.length; i++) if (S[i] > s0 && S[i] < s1) m = Math.max(m, Math.abs(((pts[i][0] - A[0]) * u[1] - (pts[i][1] - A[1]) * u[0]) / l));
+      }
+      return m;
+    };
+    let nb = Math.max(ferme ? 3 : 1, Math.ceil(Lt / longMax - 1e-9)), e = ecartSeg(nb);
+    while (e > p.ecartMax && nb < 400) e = ecartSeg(++nb);
+    const Q = Array.from({ length: nb + 1 }, (_, k) => pointA(pts, S, (Lt * k) / nb));
+    const dir = Q.slice(1).map((q, k) => { const u = vec(Q[k], q), l = norme(u) || 1; return [u[0] / l, u[1] / l]; });
+    const nrm = (u) => [-u[1], u[0]];
+    // coin à la distance d du joint k (entre le segment k−1 et k) ; aux bouts d'une courbe ouverte : coupe d'équerre
+    const coin = (k, d, cote) => {
+      const ia = ferme ? (k - 1 + nb) % nb : k - 1, ib = ferme ? k % nb : k;
+      const avant = ia >= 0 && ia < nb ? dir[ia] : null, apres = ib >= 0 && ib < nb ? dir[ib] : null, Pk = Q[ferme ? k % nb : k];
+      const u = cote === 'debut' ? apres : avant, w = cote === 'debut' ? avant : apres, nu = nrm(u), P = [Pk[0] + nu[0] * d, Pk[1] + nu[1] * d];
+      if (!w || Math.abs(u[0] * w[0] + u[1] * w[1]) > 0.999999) return P;
+      const nw = nrm(w), x = inter(P, u, [Pk[0] + nw[0] * d, Pk[1] + nw[1] * d], w);
+      // angle très fermé : on limite l'onglet à 3 épaisseurs
+      return x && norme(vec(x, P)) < 3 * ep ? x : P;
+    };
+    const angleJoint = (k) => {
+      if (!ferme && (k === 0 || k === nb)) return 0;
+      const a = dir[(k - 1 + nb) % nb], b = dir[k % nb];
+      return Math.abs(Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1])) / 2 * 180 / Math.PI;
+    };
+    const longueurs = [];
+    for (let k = 0; k < nb; k++) {
+      const brut = [coin(k, d0, 'debut'), coin(k + 1, d0, 'fin'), coin(k + 1, d1, 'fin'), coin(k, d1, 'debut')], f = aPlat(brut, Q[k], Q[k + 1]);
+      emprise.push(...brut);
+      const ga = angleJoint(k), da = angleJoint(k + 1), us = [];
+      if (ga > 0.05 || da > 0.05) us.push(`Coupes d’onglet ${fmt(ga)}° / ${fmt(da)}° (scie inclinée)`);
+      longueurs.push(f.L);
+      panneaux.push({
+        id: `seg-${k}`, nom: 'Panneau droit', categorie: 'corps', materiau: p.materiau, ep, longueur: r1(f.L), largeur: r1(H), fil: true, chants: vide, usinages: us,
+        taille: [f.L, H, f.H], plan2d: [f.centre[0], H / 2, f.centre[1]], rotY: f.a, axeFil: 'x', eclate: [0, 0, 0],
+        forme: { contours: [f.contour], L: f.L, H: f.H, orientation: 'plat', profondeur: H },
+      });
+    }
+    const egaux = Math.max(...longueurs) - Math.min(...longueurs) < 0.5;
+    info = `${nb} panneau${nb > 1 ? 'x' : ''} droit${nb > 1 ? 's' : ''}${egaux ? ` de ${fmt(longueurs[0])} mm` : ''} · écart maxi à la courbe ${fmt(e)} mm`;
+    if (e > p.ecartMax) alerte = `Écart de ${fmt(e)} mm : la courbe a des angles trop serrés pour ${fmt(p.ecartMax)} mm.`;
+  }
+
+  // Centrage du meuble sur son emprise ; decal = où ce centre se trouve dans le dessin
+  const xs = emprise.map((q) => q[0]), ys = emprise.map((q) => q[1]);
+  const mn = (l) => l.reduce((a, b) => Math.min(a, b)), mx = (l) => l.reduce((a, b) => Math.max(a, b));
+  const cx = (mn(xs) + mx(xs)) / 2, cy = (mn(ys) + mx(ys)) / 2, larg = mx(xs) - mn(xs), prof = mx(ys) - mn(ys);
+  for (const q of panneaux) {
+    q.centre = [q.plan2d[0] - cx, q.plan2d[1], cy - q.plan2d[2]];
+    delete q.plan2d;
+    const l = Math.hypot(q.centre[0], q.centre[2]) || 1;
+    q.eclate = [(q.centre[0] / l) * 0.5, 0, (q.centre[2] / l) * 0.5];
+  }
+  return {
+    nomMeuble, panneaux, objets3d: [], yEtageres: [], alerte, info, decal: [cx, -cy], quinc: [],
+    encombrement: { largeur: larg, hauteur: H, profondeur: prof, y0: 0, zArriere: -prof / 2, zAvant: prof / 2 },
+  };
+}
+return { genererBandeau };
+})();
+
 const __m_model_fauteuil = (() => {
 // Fauteuil à cadre bois (type lounge scandinave) : chaque côté est une boucle pied avant → accoudoir → pied arrière,
 // en trois pièces de massif découpées en CN ; traverses entre les côtés ; coussins d'assise et de dossier garnis.
@@ -14543,6 +14900,7 @@ const __m_model_projet = (() => {
 // Projet = une composition de modules (caissons) positionnés dans la pièce, avec réglages par pièce.
 const { TYPOLOGIES, POSE_Y, genererCaisson, genererLibre, genererPlanTravail, genererPanneau } = __m_model_caisson;
 const { genererBanque } = __m_model_banque;
+const { genererBandeau } = __m_model_bandeau;
 const { genererFauteuil } = __m_model_fauteuil;
 const { genererClaireVoie, genererTable } = __m_model_briques;
 const { echantillonner, contoursFermes, contoursPourExtrusion, boite, longueurPolyligne, arrondirSommet, chanfreinSommet } = __m_cad_geometrie;
@@ -14686,10 +15044,12 @@ function genererModule(m) {
     : m.typo === 'table' ? genererTable(m.params, `${m.id} · Table ${m.params.largeur} × ${m.params.profondeur}`)
     : m.typo === 'fauteuil' ? genererFauteuil(m.params, `${m.id} · Fauteuil ${m.params.largeur}`)
     : m.typo === 'banque' ? genererBanque(m.params, `${m.id} · Banque d’accueil ${m.params.largeur}`)
+    : m.typo === 'bandeau' ? genererBandeau(m.params, `${m.id} · Bandeau ${m.params.hauteur}`)
     : genererCaisson({ ...m.params, __typo: m.typo }, `${m.id} · ${t.nom} ${m.params.largeur}`);
   res.panneaux = res.panneaux.map((p) => appliquerSurcharges(p, m.surcharges[p.id]));
   if (m.typo === 'libre') Object.assign(m.params, { largeur: res.encombrement.largeur, hauteur: res.encombrement.hauteur, profondeur: res.encombrement.profondeur });
   if (m.typo === 'banque') { m.params.profondeur = Math.round(res.encombrement.profondeur); if (m.params.suit) m.params.largeur = Math.round(res.encombrement.largeur); }
+  if (m.typo === 'bandeau') { m.params.largeur = Math.round(res.encombrement.largeur); m.params.profondeur = Math.round(res.encombrement.profondeur); }
   return res;
 }
 
@@ -14771,8 +15131,9 @@ function typesPourCourbe(e) {
   if (!ouv) return [];
   // un panneau extrudé peut être aussi petit qu'on veut (pièce de 20 mm, impression 3D) ; banque et caissons : 300 mm mini
   const libre = contoursFermes(e).length ? ['libre'] : [];
-  if (longueurPolyligne(ouv.pts, ouv.ferme) < 300) return libre;
-  return ['banque', ...(e.type === 'rect' ? CAISSONS : []), ...libre];
+  const L = longueurPolyligne(ouv.pts, ouv.ferme), bandeau = L >= 50 ? ['bandeau'] : [];
+  if (L < 300) return [...libre, ...bandeau];
+  return ['banque', ...bandeau, ...(e.type === 'rect' ? CAISSONS : []), ...libre];
 }
 function suivreTraces(projet) {
   for (const m of projet.modules) {
@@ -14784,6 +15145,10 @@ function suivreTraces(projet) {
     if (m.typo === 'banque') {
       const t = echantillonner(e)[0];
       Object.assign(m.params, { suit: true, arc: false, ferme: t.ferme, trace: { pts: t.pts.map((q) => [...q]), ferme: t.ferme } });
+      d = genererModule(m).decal;
+    } else if (m.typo === 'bandeau') {
+      const t = echantillonner(e)[0];
+      m.params.trace = { pts: t.pts.map((q) => [...q]), ferme: t.ferme };
       d = genererModule(m).decal;
     } else if (m.typo === 'libre') {
       const b = boite(e);
@@ -18887,7 +19252,7 @@ const NOMS_ACCROCHE = { fin: 'Extrémité', milieu: 'Milieu', centre: 'Centre', 
 
 const COMMANDES = {
   ligne: ['Ligne', 'L'], polyligne: ['Polyligne', 'PL'], arc: ['Arc 3 points', 'A'], arccentre: ['Arc par centre', 'AC'], cercle: ['Cercle', 'C'], rectangle: ['Rectangle', 'R'],
-  courbe: ['Courbe interpolée', 'CI'], courbecp: ['Courbe à points de contrôle', 'CP'],
+  courbe: ['Courbe interpolée', 'CI'], courbecp: ['Courbe à points de contrôle', 'CP'], mainlevee: ['Main levée (stylet)', 'ML'],
   deplacer: ['Déplacer', 'M'], copier: ['Copier', 'CO'], rotation: ['Rotation', 'RO'], miroir: ['Miroir', 'MI'], echelle: ['Échelle', 'E'],
   reseau: ['Réseau', 'RE'], reseaupolaire: ['Réseau polaire', 'RP'],
   decaler: ['Décaler', 'O'], conge: ['Congé', 'F'], chanfrein: ['Chanfrein', 'CH'], joindre: ['Joindre', 'J'], eclater: ['Éclater', 'X'], epaissir: ['Épaissir (panneau cintré)', 'EP'],
@@ -18902,7 +19267,7 @@ const COMMANDES = {
 // Noms anglais de Rhino et variantes, pour les propositions pendant la frappe
 const NOMS = {
   ligne: ['Line', 'Polyline'], polyligne: ['Polyline'], arc: ['Arc', 'Arc3Pt'], arccentre: ['Arc', 'ArcCenter'], cercle: ['Circle'], rectangle: ['Rectangle'],
-  texte: ['Text', 'TextObject', 'Annotation', 'Écrire'], courbe: ['InterpCrv', 'Curve'], courbecp: ['Curve', 'ControlPointCurve'], aligner: ['Align', 'Centrer', 'Alignement'], extruder: ['Extrude', 'ExtrudeCrv', 'Extrusion'], surface: ['PlanarSrf', 'Région', 'Profil', 'Surface fermée'], zoomsel: ['ZoomSelected', 'Zoom sélection'], echelle1d: ['Scale1D', 'Étirer', 'Redimensionner'], pousser: ['Nudge', 'Déplacer de'], deplacer: ['Move'], copier: ['Copy'], rotation: ['Rotate', 'Tourner'], miroir: ['Mirror', 'Symétrie'], echelle: ['Scale'],
+  texte: ['Text', 'TextObject', 'Annotation', 'Écrire'], mainlevee: ['Sketch', 'Croquis', 'Crayon', 'Stylet', 'Freehand', 'Dessin libre'], courbe: ['InterpCrv', 'Curve'], courbecp: ['Curve', 'ControlPointCurve'], aligner: ['Align', 'Centrer', 'Alignement'], extruder: ['Extrude', 'ExtrudeCrv', 'Extrusion'], surface: ['PlanarSrf', 'Région', 'Profil', 'Surface fermée'], zoomsel: ['ZoomSelected', 'Zoom sélection'], echelle1d: ['Scale1D', 'Étirer', 'Redimensionner'], pousser: ['Nudge', 'Déplacer de'], deplacer: ['Move'], copier: ['Copy'], rotation: ['Rotate', 'Tourner'], miroir: ['Mirror', 'Symétrie'], echelle: ['Scale'],
   reseau: ['Array'], reseaupolaire: ['ArrayPolar'], decaler: ['Offset', 'Décalage de courbe'], conge: ['Fillet', 'FilletCorners', 'Raccord'], chanfrein: ['Chamfer'], joindre: ['Join'], eclater: ['Explode', 'Décomposer'],
   epaissir: ['OffsetCap', 'Thicken', 'Épaisseur'], courbebool: ['CurveBoolean', 'Curve booléenne', 'Courbe booléenne'], union: ['BooleanUnion', 'Booléen union'], difference: ['BooleanDifference', 'Booléen différence'],
   intersection: ['BooleanIntersection', 'Booléen intersection'], points: ['PointsOn'], toutsel: ['SelAll'], zoom: ['ZoomExtents', 'ZEA'], supprimer: ['Delete', 'Effacer'], annuler: ['Undo'],
@@ -18911,7 +19276,7 @@ const NOMS = {
 // Barre d'outils regroupée (comme les panneaux de Fusion 360 / Rhino) et icônes
 const BARRE = [
   ['', ['selection']],
-  ['Créer', ['ligne', 'rectangle', 'cercle', 'arc', 'arccentre', 'courbe', 'courbecp', 'texte']],
+  ['Créer', ['mainlevee', 'ligne', 'rectangle', 'cercle', 'arc', 'arccentre', 'courbe', 'courbecp', 'texte']],
   ['Modifier', ['deplacer', 'copier', 'rotation', 'miroir', 'echelle', 'echelle1d', 'aligner', 'points', 'grouper', 'degrouper', 'recuperer']],
   ['Répéter', ['reseau', 'reseaupolaire']],
   ['Courbes', ['decaler', 'conge', 'chanfrein', 'joindre', 'eclater', 'epaissir']],
@@ -18928,6 +19293,7 @@ const ICONES = {
   arc: I('<path d="M3 15 A8 8 0 0 1 17 15"/><circle cx="3" cy="15" r="1.3" fill="currentColor"/><circle cx="10" cy="7.1" r="1.3" fill="currentColor"/><circle cx="17" cy="15" r="1.3" fill="currentColor"/>'),
   arccentre: I('<path d="M16 10 A6 6 0 0 0 10 4"/><path d="M10 10 L16 10 M10 10 L10 4" stroke-dasharray="1.5 1.5"/><circle cx="10" cy="10" r="1.2" fill="currentColor"/>'),
   courbe: I('<path d="M2 15 C6 2 12 18 18 5"/>'),
+  mainlevee: I('<path d="M2.5 15.5 C4 12 5 14 7 11 S10 12 12 8.5"/><path d="M12.5 9.5 L16.5 3.5 L18 4.5 L14 10.5 L12 11.5 Z" fill="currentColor" fill-opacity=".2"/>'),
   courbecp: I('<path d="M2 15 C6 2 12 18 18 5"/><path d="M2 15 L6 2 L12 18 L18 5" stroke-dasharray="1.2 1.6" stroke-width="1"/>'),
   deplacer: I('<path d="M10 2 V18 M2 10 H18 M10 2 L8 4 M10 2 L12 4 M10 18 L8 16 M10 18 L12 16 M2 10 L4 8 M2 10 L4 12 M18 10 L16 8 M18 10 L16 12"/>'),
   copier: I('<rect x="3" y="3" width="9" height="9"/><rect x="8" y="8" width="9" height="9" fill="var(--surface)"/>'),
@@ -18996,8 +19362,8 @@ function deplacementAlign(sens, decal, ref, b) {
 
 class EditeurCAD {
   static boite(e) { return G.boite(e); }
-  constructor({ svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord, onCommande, historique, onExtruder, histoire, onEditer }) {
-    Object.assign(this, { svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord, onCommande, barreHistorique: historique, onExtruder, histoire, onEditer });
+  constructor({ svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord, onCommande, historique, onExtruder, histoire, onEditer, onApercu }) {
+    Object.assign(this, { svg, invite, saisie, etat, reglages, onChange, onSelection, onCoord, onCommande, barreHistorique: historique, onExtruder, histoire, onEditer, onApercu });
     this.vue = { x: -200, y: -1400, w: 2600, h: 1600 };
     this.sel = [];
     this.historique = [];
@@ -19484,6 +19850,21 @@ class EditeurCAD {
     if (pts.length > 1) { this.memoriser(); this.sel = [this.ajouter({ type: 'courbe', mode, pts, ferme: false }).id]; }
   }
   cmd_courbe() { return this.courbe('interp'); }
+  // Main levée : chaque trait (stylet ou souris) est gardé brut, avec la pression ; il est lissé à l'affichage, sans être modifié.
+  // La commande reste active (comme un crayon) jusqu'à Échap ou une autre commande.
+  async cmd_mainlevee() {
+    for (;;) {
+      this.message('Main levée : dessine au stylet (ou bouton gauche de la souris). Échap pour finir.');
+      const t = await new Promise((resoudre, rejeter) => { this.attente = { type: 'trait', resoudre, rejeter, options: {} }; this.dessiner(); });
+      this.attente = null;
+      if (t.pts.length < 3 || G.longueurPolyligne(t.pts, false) < 2 * this.mmParPx) continue;
+      const r1 = (v) => Math.round(v * 10) / 10, sansPression = t.pr.every((p) => p === t.pr[0]);
+      const e = this.ajouter({ type: 'trait', pts: t.pts.map(([x, y]) => [r1(x), r1(y)]), ...(sansPression ? {} : { pr: t.pr.map((p) => Math.round(p * 100) / 100) }), lissage: this.reglages.lissageTrait ?? 30, outil: 'crayon' });
+      this.sel = [e.id];
+      this.libelle = 'Trait à main levée';
+      this.valider();
+    }
+  }
   cmd_courbecp() { return this.courbe('ctrl'); }
   // Texte au sol : point d'insertion (coin bas gauche), le texte, puis la hauteur des lettres
   async cmd_texte() {
@@ -20010,7 +20391,7 @@ class EditeurCAD {
     return r.sort((a, b) => a.d - b.d).map((x) => x.e);
   }
   nomEntite(e) {
-    const N = { ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', arc: 'arc', courbe: 'courbe', chemin: 'contour', region: 'région', texte: 'texte', ellipse: 'ellipse' };
+    const N = { ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', arc: 'arc', courbe: 'courbe', trait: 'trait', chemin: 'contour', region: 'région', texte: 'texte', ellipse: 'ellipse' };
     const b = G.boite(e), r = (v) => Math.round(v * 10) / 10;
     return `${e.id} (${N[e.type] || e.type}) · ${r(b.x1 - b.x0)} × ${r(b.y1 - b.y0)}`;
   }
@@ -20078,6 +20459,12 @@ class EditeurCAD {
       this.curseur = brut;
       if (ev.button === 2 || ev.button === 1) { this.glisse = { pan: true, cx: ev.clientX, cy: ev.clientY, x: this.vue.x, y: this.vue.y }; return; }
       const a = this.attente;
+      if (a?.type === 'trait' && ev.button === 0) {
+        svg.setPointerCapture?.(ev.pointerId);
+        this.trace = { pts: [brut], pr: [ev.pointerType === 'pen' ? ev.pressure : 0.5], stylet: ev.pointerType === 'pen' };
+        this.dessiner();
+        return;
+      }
       const acc = this.accrocher(brut, ev.shiftKey);
       if (a?.type === 'nombre' || a?.type === 'texte' || a?.type === 'choix') return;
       this.accroche = acc;
@@ -20105,6 +20492,17 @@ class EditeurCAD {
       if (!this.svg.isConnected || !this.svg.clientWidth) return;
       const dansZone = ev.target === svg || svg.contains(ev.target);
       if (!dansZone && !this.glisse) return;
+      if (this.trace) {
+        const T = this.trace, mini = 0.35 * this.mmParPx;
+        for (const q of ev.getCoalescedEvents?.().length ? ev.getCoalescedEvents() : [ev]) {
+          const p = this.pointEcran(q), d = T.pts[T.pts.length - 1];
+          if (Math.hypot(p[0] - d[0], p[1] - d[1]) < mini) continue;
+          T.pts.push(p); T.pr.push(q.pointerType === 'pen' ? q.pressure : 0.5);
+        }
+        const el = svg.querySelector('.cad-trace');
+        if (el) el.setAttribute('d', this.cheminTrait(T.pts, T.pr, this.mmParPx)); else this.dessiner();
+        return;
+      }
       const brut = this.pointEcran(ev);
       this.curseur = brut;
       this.maj = ev.shiftKey;
@@ -20114,7 +20512,7 @@ class EditeurCAD {
       const p = this.accroche.pt;
       this.onCoord?.(`X ${fmt(p[0])}  Y ${fmt(p[1])}${base ? `  ·  d ${fmt(Math.hypot(p[0] - base[0], p[1] - base[1]))}  ∠ ${fmt((Math.atan2(p[1] - base[1], p[0] - base[0]) * 180) / Math.PI)}°` : ''}`);
       if (gl?.pan) { const k = this.mmParPx; this.vue.x = gl.x - (ev.clientX - gl.cx) * k; this.vue.y = gl.y - (ev.clientY - gl.cy) * k; }
-      if (gl?.poignee !== undefined && gl.e) { this.bougerPoignee(gl.e, gl.poignee, p); this.onSelection?.(this.selectionnees()); }
+      if (gl?.poignee !== undefined && gl.e) { this.bougerPoignee(gl.e, gl.poignee, p); this.onSelection?.(this.selectionnees()); this.onApercu?.(gl.e); }
       if (gl?.boite) gl.fin = brut;
       if (gl?.deplacer) gl.fin = p;
       this.dessiner();
@@ -20129,6 +20527,11 @@ class EditeurCAD {
       this.dessiner();
     });
     window.addEventListener('pointerup', (ev) => {
+      if (this.trace) {
+        const T = this.trace; this.trace = null; this.appui = null;
+        if (this.attente?.type === 'trait') this.resoudre(T); else this.dessiner();
+        return;
+      }
       // double-clic sur une forme : ses cotes s'ouvrent à côté de la souris (diamètre d'un rond, largeur × hauteur…).
       // Détecté ici (deux clics sans bouger, sans Maj/Ctrl) : le dessin est redessiné à chaque clic, le « dblclick » du navigateur ne viendrait pas.
       const ap = this.appui, t = performance.now();
@@ -20309,6 +20712,12 @@ class EditeurCAD {
         if (on) s += `<path d="M${G.cadreTexte(e).map(([x, y]) => `${x} ${-y}`).join(' L')} Z" fill="none" stroke="#d2691e" stroke-width="${k}" stroke-dasharray="${5 * k} ${3 * k}"/>`;
         continue;
       }
+      if (e.type === 'trait') {
+        // l'encre (trait brut, épaisseur selon la pression) et, par-dessus, la courbe lissée qui sert à construire
+        s += `<path d="${this.cheminTrait(e.pts, e.pr, k)}" fill="${on ? '#d2691e' : coul}" fill-opacity="${on ? 0.35 : 0.3}" stroke="none" ${verrou ? 'opacity=".45"' : ''}/>`;
+        s += `<path d="${this.chemin(e)}" fill="none" stroke="${on ? '#d2691e' : coul}" stroke-width="${(on ? 1.6 : 1.1) * k}" ${on ? `stroke-dasharray="${8 * k} ${3 * k}"` : ''} ${verrou ? 'opacity=".45"' : ''}/>`;
+        continue;
+      }
       const ferme = G.contoursFermes(e).length > 0;
       s += `<path d="${this.chemin(e)}" fill="${ferme ? (on ? 'rgba(232,140,60,.30)' : Calques.fond(coul)) : 'none'}" fill-rule="evenodd" stroke="${on ? '#d2691e' : coul}" stroke-width="${(on ? 2 : 1.25) * k}" ${on ? `stroke-dasharray="${8 * k} ${3 * k}"` : ''} ${verrou ? 'opacity=".45"' : ''}/>`;
       if (e.type === 'courbe' && on) s += `<polyline points="${e.pts.map(([x, y]) => `${x},${-y}`).join(' ')}" fill="none" stroke="#b5652d" stroke-width="${0.8 * k}" stroke-dasharray="${3 * k} ${3 * k}"/>`;
@@ -20353,7 +20762,7 @@ class EditeurCAD {
     for (const c of this.centresVus || []) s += `<path d="M${c[0] - 5 * k} ${-c[1]} H${c[0] + 5 * k} M${c[0]} ${-c[1] - 5 * k} V${-c[1] + 5 * k}" stroke="#2f6fb3" stroke-width="${1.2 * k}" opacity=".75"/>`;
     // accrochage
     const acc = this.accroche;
-    if (acc && (this.attente || this.glisse?.poignee !== undefined || this.glisse?.deplacer)) {
+    if (acc && ((this.attente && this.attente.type !== 'trait') || this.glisse?.poignee !== undefined || this.glisse?.deplacer)) {
       const [x, y] = acc.pt, t = 6 * k;
       if (acc.guides?.x) s += `<line x1="${acc.guides.x[0]}" y1="${-acc.guides.x[1]}" x2="${x}" y2="${-y}" stroke="#2f6fb3" stroke-width="${k}" stroke-dasharray="${4 * k} ${3 * k}"/>`;
       if (acc.guides?.y) s += `<line x1="${acc.guides.y[0]}" y1="${-acc.guides.y[1]}" x2="${x}" y2="${-y}" stroke="#2f6fb3" stroke-width="${k}" stroke-dasharray="${4 * k} ${3 * k}"/>`;
@@ -20373,7 +20782,18 @@ class EditeurCAD {
       if (info) s += `<text class="cad-mesure" x="${x + 14 * k}" y="${-y + 24 * k}" font-size="${13 * k}" font-weight="600" fill="${encre('#24221f')}" font-family="JetBrains Mono, monospace" paint-order="stroke" stroke="${fondCad()}" stroke-width="${4 * k}">${info}</text>`;
       if (base) s += `<line x1="${base[0]}" y1="${-base[1]}" x2="${x}" y2="${-y}" stroke="#2f6fb3" stroke-width="${0.8 * k}" opacity=".5"/>`;
     }
+    if (this.trace) s += `<path class="cad-trace" d="${this.cheminTrait(this.trace.pts, this.trace.pr, k)}" fill="${encre(Calques.couleur(this.etat, { calque: this.etat.calqueActif }))}" fill-opacity=".85"/>`;
     svg.innerHTML = s;
+  }
+  // Ruban d'épaisseur variable (pression du stylet) autour d'un trait : 0,6 à 3 px à l'écran
+  cheminTrait(pts, pr, k) {
+    if (!pts?.length) return '';
+    const n = pts.length, w = (i) => (0.6 + 2.4 * (pr ? pr[i] ?? 0.5 : 0.5)) * k, g = [], d = [];
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l, r = w(i);
+      g.push(`${(pts[i][0] + nx * r).toFixed(2)} ${(-(pts[i][1] + ny * r)).toFixed(2)}`); d.push(`${(pts[i][0] - nx * r).toFixed(2)} ${(-(pts[i][1] - ny * r)).toFixed(2)}`);
+    }
+    return `M${g.join('L')}L${d.reverse().join('L')}Z`;
   }
   coteEntite(e, k) {
     const fs = 11 * k;
@@ -20402,7 +20822,8 @@ const { etapesPose, etapesAssemblage } = __m_model_montage;
 const { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGLAGES_MODELE } = __m_render_modeles3d;
 const { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES, SENS_ALIGN, Calques, COULEURS_CALQUES } = __m_cad_editeur;
 const { chargerClipper } = __m_model_dessin;
-const { echantillonner: echantillonnerCAD, joindre: joindreCAD, sommetsDe: sommetsDeCAD, arrondirSommet: arrondirSommetCAD, chanfreinSommet: chanfreinSommetCAD, contoursFermes: contoursFermesCAD, zonesFermees: zonesFermeesCAD, calqueVoisin: calqueVoisinCAD, aire: aireCAD, contoursPourExtrusion: contoursPourExtrusionCAD, arcTroisPoints: arcTroisPointsCAD, epaissir: epaissirCAD, boite: boiteCAD, transformer: transformerCAD, normAngle: normAngleCAD, balayage: balayageCAD, plan3d: plan3dCAD, clePlan: clePlanCAD, decalAffichage: decalAffichageCAD, boucles: bouclesCAD, bordExterieur: bordExterieurCAD } = __m_cad_geometrie;
+const { ajusterBSpline } = __m_croquis_ajustement;
+const { echantillonner: echantillonnerCAD, joindre: joindreCAD, sommetsDe: sommetsDeCAD, arrondirSommet: arrondirSommetCAD, chanfreinSommet: chanfreinSommetCAD, contoursFermes: contoursFermesCAD, zonesFermees: zonesFermeesCAD, calqueVoisin: calqueVoisinCAD, aire: aireCAD, contoursPourExtrusion: contoursPourExtrusionCAD, arcTroisPoints: arcTroisPointsCAD, epaissir: epaissirCAD, boite: boiteCAD, transformer: transformerCAD, normAngle: normAngleCAD, balayage: balayageCAD, plan3d: plan3dCAD, clePlan: clePlanCAD, decalAffichage: decalAffichageCAD, boucles: bouclesCAD, bordExterieur: bordExterieurCAD, traitLisse: traitLisseCAD, longueurPolyligne: longueurPolyligneCAD } = __m_cad_geometrie;
 const { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, plan2dPiece, versContour, typesPourCourbe, boiteModule, aimanter, genererModule } = __m_model_projet;
 const { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } = __m_model_debit;
 const { exporterExcel } = __m_export_excel;
@@ -20761,6 +21182,23 @@ function recalculer(inspecteur = true) {
   if (onglet === 'materiaux') afficherMateriaux();
   if (onglet === 'chargement') afficherChargement();
   sauver();
+}
+
+// Pendant qu'on tire un point de contrôle : le meuble qui suit la courbe se recalcule à chaque image (sans historique ni sauvegarde).
+// Le calcul complet (fiche, contrôle, sauvegarde) se fait au relâchement, comme d'habitude.
+let apercuDemande = false;
+function apercuDirect(e) {
+  if (!e || !projet.modules.some((m) => m.source === e.id || m.reseau?.courbe === e.id)) return;
+  if (apercuDemande) return;
+  apercuDemande = true;
+  requestAnimationFrame(() => {
+    apercuDemande = false;
+    suivreTraces(projet);
+    plat = aplatir(projet);
+    vue.construire(plat, boite);
+    majEsquisse3D();
+    if (cad && onglet === 'dessin') cad.dessiner();
+  });
 }
 
 function afficherResume() {
@@ -21650,7 +22088,7 @@ function carteExtrusion(e, multi = {}) {
   const pl = e.plan || { type: 'sol', decal: 0 }, ferme = contoursFermesCAD(e).length > 0, deja = meubleDe(e);
   const d = document.createElement('div');
   d.className = 'carte extrusion';
-  d.innerHTML = `<div class="carte-titre"><b>Esquisse ${e.id}</b><span class="note">${{ ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'rond', arc: 'arc', courbe: 'courbe', chemin: 'courbe jointe', region: 'contour' }[e.type] || e.type}</span></div>
+  d.innerHTML = `<div class="carte-titre"><b>Esquisse ${e.id}</b><span class="note">${{ ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'rond', arc: 'arc', courbe: 'courbe', trait: 'trait à main levée', chemin: 'courbe jointe', region: 'contour' }[e.type] || e.type}</span></div>
     <div class="champ"><label>Plan de l’esquisse</label><select id="xt-plan"><option value="sol">Horizontal (vu de dessus)</option><option value="face" ${pl.type === 'face' ? 'selected' : ''}>Vertical, de face</option><option value="cote" ${pl.type === 'cote' ? 'selected' : ''}>Vertical, de côté</option></select></div>
     <div class="champ"><label id="xt-dl">${{ face: 'Profondeur du plan', cote: 'Position X du plan' }[pl.type] || 'Hauteur du plan'}</label><div class="unite"><input type="number" id="xt-dec" value="${pl.decal || 0}"><span>mm</span></div></div>
     ${ferme ? (deja ? `<div class="note">Déjà extrudée : ${deja.id} (${nomTypo(deja)}), elle suit l’esquisse.</div>
@@ -21818,7 +22256,7 @@ const meublesChoisis = () => (sel.multi || [sel.moduleId]).map((id) => projet.mo
 // glisser un objet sur un calque, clic droit = menu (ajouter la sélection, sous-calque, renommer, couleur, masquer, supprimer).
 // Masquer ou verrouiller un parent agit sur ses enfants. Même panneau dans le Dessin et la 3D.
 const calquesFermes = new Set(), calquesOuverts = new Set();
-const NOMS_TYPES = { ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', arc: 'arc', courbe: 'courbe', chemin: 'contour', region: 'région', texte: 'texte' };
+const NOMS_TYPES = { ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', arc: 'arc', courbe: 'courbe', trait: 'trait à main levée', chemin: 'contour', region: 'région', texte: 'texte' };
 function fermerMenuCalque() { document.querySelector('.menu-cq')?.remove(); }
 function listeCalques() {
   const E = etatMeubles(), ES = projet.esquisse, c = document.createElement('div');
@@ -22091,7 +22529,7 @@ function carteModule(m) {
     const ents = (projet.esquisse?.entites || []).filter((e) => !['rect'].includes(e.type) || true);
     const d = document.createElement('div');
     d.className = 'champ';
-    d.innerHTML = `<label>Courbe</label><select><option value="">— choisir —</option>${ents.map((e) => `<option value="${e.id}" ${R.courbe === e.id ? 'selected' : ''}>${e.id} · ${{ ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', arc: 'arc', courbe: 'courbe', chemin: 'courbe jointe', region: 'contour' }[e.type] || e.type}</option>`).join('')}</select>`;
+    d.innerHTML = `<label>Courbe</label><select><option value="">— choisir —</option>${ents.map((e) => `<option value="${e.id}" ${R.courbe === e.id ? 'selected' : ''}>${e.id} · ${{ ligne: 'ligne', poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', arc: 'arc', courbe: 'courbe', trait: 'trait à main levée', chemin: 'courbe jointe', region: 'contour' }[e.type] || e.type}</option>`).join('')}</select>`;
     d.querySelector('select').onchange = (e) => { R.courbe = e.target.value; recalculer(true); };
     rd.appendChild(d);
     if (!ents.length) rd.insertAdjacentHTML('beforeend', '<div class="note">Trace d’abord une courbe dans l’onglet Dessin.</div>');
@@ -23571,7 +24009,7 @@ function afficherChargement() {
 
 // ---------- Dessin (onglet) : éditeur précis façon Rhino → extrusion en panneau
 const CLE_REGLAGES_CAD = 'atelier-reglages-cad';
-const reglagesCAD = { osnap: { fin: true, milieu: true, centre: true, intersection: true, perpendiculaire: true, tangente: false, quadrant: true, proche: false, grille: true }, ortho: false, angleOrtho: 90, grille: 5, reperes: true };
+const reglagesCAD = { lissageTrait: 30, tolTrait: 1, osnap: { fin: true, milieu: true, centre: true, intersection: true, perpendiculaire: true, tangente: false, quadrant: true, proche: false, grille: true }, ortho: false, angleOrtho: 90, grille: 5, reperes: true };
 try { const r = JSON.parse(localStorage.getItem(CLE_REGLAGES_CAD) || '{}'); Object.assign(reglagesCAD, r, { osnap: { ...reglagesCAD.osnap, ...(r.osnap || {}) } }); } catch {}
 const sauverReglagesCAD = () => { try { localStorage.setItem(CLE_REGLAGES_CAD, JSON.stringify(reglagesCAD)); } catch {} };
 function migrerEsquisse() {
@@ -23602,6 +24040,7 @@ function initCAD() {
     onEditer: (e, ev) => editerEntite(e, ev.clientX, ev.clientY),
     onChange: (quoi) => { if (quoi === 'reglages') { sauverReglagesCAD(); barreOsnap(); } else if (projet.modules.some((m) => m.source)) recalculer(false); else { sauver(); majEsquisse3D(); } },
     onSelection: () => { if (onglet === 'dessin') panneauDessin(); },
+    onApercu: (e) => apercuDirect(e),
     onCoord: (t) => ($('#ds-coord').textContent = t),
     historique: $('#cad-historique'),
     onExtruder: (ents, ep, vue) => { let m; for (const e of ents) m = creerMeubleSurCourbe(e, 'libre', { ep, orientation: vue, decal: e.plan?.decal ?? 0 }); $('#cad-invite').textContent = `${ents.length > 1 ? ents.length + ' panneaux créés' : m.id + ' créé'} : il suit sa forme. « Voir en 3D » à gauche.`; },
@@ -23697,6 +24136,38 @@ function carteMeubleCourbe(e) {
   if (types.length) c.querySelector('#mc-go').onclick = () => creerMeubleSurCourbe(e, c.querySelector('#mc-typo').value);
   return c;
 }
+const fmtL = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
+// Trait → courbe à points de contrôle. Les meubles et répétitions qui suivaient le trait suivent la courbe.
+function convertirTrait(e, tol, cible = null) {
+  const r = ajusterBSpline(traitLisseCAD(e), { ferme: !!e.ferme, tol });
+  cad.memoriser();
+  const depuis = { trait: e.id, tol, ecart: Math.round(r.max * 100) / 100 };
+  let c = cible;
+  if (c) Object.assign(c, { pts: r.ctrl, ferme: !!e.ferme, depuis });
+  else {
+    c = cad.ajouter({ type: 'courbe', mode: 'ctrl', pts: r.ctrl, ferme: !!e.ferme, depuis, calque: e.calque, ...(e.plan ? { plan: { ...e.plan } } : {}) });
+    for (const m of projet.modules) { if (m.source === e.id) m.source = c.id; if (m.reseau?.courbe === e.id) m.reseau.courbe = c.id; }
+  }
+  e.masque = true;
+  cad.sel = [c.id]; cad.pointsActifs = true;
+  cad.libelle = cible ? 'Courbe refaite depuis le trait' : 'Trait converti en courbe';
+  cad.valider();
+  aide(r.max > tol + 1e-6 ? `Courbe à ${r.ctrl.length} points (le maximum) : écart ${fmtL(r.max)} mm, au-dessus de la tolérance de ${fmtL(tol)} mm. Augmente le lissage du trait ou la tolérance, puis « Refaire depuis le trait ».`
+    : `Courbe à ${r.ctrl.length} points de contrôle · écart maxi ${fmtL(r.max)} mm au trait lissé. Tire ses points pour la modifier.`);
+}
+function brancherTrait(e) {
+  const tol = () => { const v = parseFloat($('#tr-tol')?.value); if (v > 0) { reglagesCAD.tolTrait = v; sauverReglagesCAD(); } return v > 0 ? v : 1; };
+  const l = $('#tr-lissage');
+  if (l) {
+    l.oninput = () => { e.lissage = +l.value; $('#tr-lv').textContent = l.value; cad.dessiner(); apercuDirect(e); };
+    l.onchange = () => { reglagesCAD.lissageTrait = +l.value; sauverReglagesCAD(); cad.libelle = 'Lissage du trait'; cad.valider(); };
+  }
+  if ($('#tr-ferme')) $('#tr-ferme').onchange = () => { cad.memoriser(); e.ferme = $('#tr-ferme').checked; cad.libelle = e.ferme ? 'Trait fermé' : 'Trait ouvert'; cad.valider(); };
+  if ($('#tr-conv')) $('#tr-conv').onclick = () => convertirTrait(e, tol());
+  const t = e?.depuis?.trait && cad.entite(e.depuis.trait);
+  if ($('#tr-refaire')) { $('#tr-refaire').disabled = !t; $('#tr-refaire').onclick = () => t && convertirTrait(t, tol(), e); }
+  if ($('#tr-voir')) { $('#tr-voir').disabled = !t; $('#tr-voir').onclick = () => { if (!t) return; t.masque = !t.masque; $('#tr-voir').textContent = t.masque ? 'Voir le trait' : 'Cacher le trait'; cad.valider(); }; }
+}
 function panneauDessin() {
   if (!cad) return;
   const sel = cad.selectionnees();
@@ -23710,6 +24181,16 @@ function panneauDessin() {
   else if (e?.type === 'cercle') props = `<div class="trio" style="grid-template-columns:repeat(2,1fr)">${num('cx', 'Centre X', e.cx)}${num('cy', 'Centre Y', e.cy)}${num('d', 'Diamètre', e.r * 2)}${num('r', 'Rayon', e.r)}</div>`;
   else if (e?.type === 'texte') props = `<div class="trio">${num('x', 'X', e.x)}${num('y', 'Y', e.y)}${num('h', 'Hauteur', e.h)}</div><div class="note">« ${String(e.texte).replace(/</g, '&lt;')} » · double-clic pour changer le texte</div>`;
   else if (e?.type === 'arc') props = `<div class="trio">${num('acx', 'Centre X', e.c[0])}${num('acy', 'Centre Y', e.c[1])}${num('ar', 'Rayon', e.r)}</div><div class="note">Ouverture ${Math.round((Math.atan2(Math.sin(e.a1 - e.a0), Math.cos(e.a1 - e.a0)) * 180) / Math.PI)}° · déplace ses 3 poignées pour la modifier</div>`;
+  else if (e?.type === 'trait') props = `<div class="note">Trait à main levée · ${e.pts.length} points bruts${e.pr ? ', avec la pression du stylet' : ''} · ${fmtL(longueurPolyligneCAD(traitLisseCAD(e), !!e.ferme))} mm</div>
+    <div class="champ"><label>Lissage <b id="tr-lv">${e.lissage ?? 30}</b> %</label><input type="range" min="0" max="100" step="1" id="tr-lissage" value="${e.lissage ?? 30}" style="width:100%"></div>
+    <label class="champ-case"><input type="checkbox" id="tr-ferme" ${e.ferme ? 'checked' : ''}> Trait fermé (relie la fin au début)</label>
+    <div class="champ"><label>Tolérance de la courbe</label><div class="unite"><input type="number" id="tr-tol" step="0.1" min="0.1" value="${reglagesCAD.tolTrait}"><span>mm</span></div></div>
+    <button class="btn btn-plein" id="tr-conv" style="width:100%">Convertir en courbe à points de contrôle</button>
+    <div class="note" style="margin-top:6px">Le trait brut n’est jamais modifié : le lissage se règle à tout moment. La courbe créée reste à moins de la tolérance du trait lissé ; ses points se tirent ensuite (F10).</div>`;
+  else if (e?.type === 'courbe' && e.depuis?.trait) props = `<div class="note">Courbe à ${e.pts.length} points de contrôle, issue du trait ${e.depuis.trait} · écart maxi ${fmtL(e.depuis.ecart)} mm (tolérance ${fmtL(e.depuis.tol)} mm)</div>
+    <div class="champ"><label>Tolérance</label><div class="unite"><input type="number" id="tr-tol" step="0.1" min="0.1" value="${e.depuis.tol}"><span>mm</span></div></div>
+    <div class="ligne-btn"><button class="btn" id="tr-refaire" title="Recalcule les points depuis le trait (les meubles qui suivent la courbe suivent)">Refaire depuis le trait</button><button class="btn-mini" id="tr-voir">Voir le trait</button></div>
+    <div class="note">F10 : tirer les points de contrôle. Les meubles construits sur la courbe suivent en direct.</div>`;
   else if (e) props = `<div class="note">${{ poly: `Polyligne de ${e.pts?.length} sommets${e.ferme ? ', fermée' : ''}`, courbe: `Courbe ${e.mode === 'ctrl' ? 'à points de contrôle' : 'interpolée'} (${e.pts?.length} points)`, chemin: `Courbe jointe${e.ferme ? ', fermée' : ', ouverte'}`, region: `Contour fermé${e.contours?.length > 1 ? ` (${e.contours.length} contours)` : ''}` }[e.type] || e.type}${e.meta?.cintre ? `<br><b>Panneau cintré</b> : épaisseur ${e.meta.ep} mm, développé ${e.meta.developpe} mm` : ''}</div>`;
   const fermes = sel.filter((x) => contoursFermesCAD(x).length);
   const matOpts = matsChoisissables().map(([k, v]) => `<option value="${k}">${v.nom}</option>`).join('');
@@ -23724,7 +24205,7 @@ function panneauDessin() {
       <button class="btn btn-plein" id="ex-go" ${fermes.length ? '' : 'disabled'}>Extruder la sélection</button>
       <div class="note" style="margin-top:6px">Sélectionne des contours fermés (un contour dans un autre = un trou).</div>
     </div>
-    <div class="carte"><h2>Souris et clavier</h2><div class="note" style="line-height:1.6">
+    <div class="carte"><h2>Souris et clavier</h2><div class="note" style="line-height:1.6">Stylet : <b>ML</b> (main levée), bouton bas = clic droit · <a href="tests/stylet.html" target="_blank">tester le stylet</a><br>
     Fenêtre vers la droite : ce qui est dedans. Vers la gauche : ce qu’elle touche. Maj ajoute, Ctrl enlève.<br>Clic droit = Entrée · Maj ou F8 = ortho · F10 = points de contrôle<br><b>600</b> longueur · <b>600,400</b> cotes ou point · <b>@dx,dy</b> relatif · <b>@800&lt;45</b> longueur et angle · <b>&lt;45</b> bloque l’angle</div></div>`;
   $('#panneau-dessin').firstElementChild.after(carteMeubleCourbe(e));
   $('#panneau-dessin').firstElementChild.after(carteCalquesEsquisse());
@@ -23741,6 +24222,7 @@ function panneauDessin() {
     $('#panneau-dessin').firstElementChild.after(d);
   }
   majApercuCourbe();
+  brancherTrait(e);
   document.querySelectorAll('[data-ep]').forEach((i) => (i.onchange = () => {
     const v = parseFloat(i.value); if (isNaN(v)) return;
     cad.memoriser();

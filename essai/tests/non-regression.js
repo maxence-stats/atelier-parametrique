@@ -42,9 +42,19 @@ function banqueDessinee() {
   suivreTraces(p);
   return p;
 }
+function bandeauTrait() {
+  const p = nouveauProjet();
+  // trait à main levée « bruité » mais reproductible, puis lissé
+  const pts = Array.from({ length: 300 }, (_, i) => [i * 10, Math.round((500 * Math.sin(i / 70) + ((i * 7919) % 7) - 3) * 10) / 10]);
+  p.esquisse = { entites: [{ id: 'E1', type: 'trait', pts, lissage: 40, calque: 'C0' }, { id: 'E2', type: 'courbe', mode: 'ctrl', pts: [[0, 0], [800, 900], [2000, 900], [2800, 0]], calque: 'C0' }], contraintes: [], compteur: 2 };
+  const a = ajouterModule(p, 'bandeau'); a.source = 'E1';
+  const b = ajouterModule(p, 'bandeau'); b.source = 'E2'; Object.assign(b.params, { construction: 'cintre', materiau: 'cp-cintrable', cote: 'gauche', hauteur: 1100 });
+  suivreTraces(p);
+  return p;
+}
 function fauteuil() { const p = nouveauProjet(); ajouterModule(p, 'fauteuil'); return p; }
 
-export const SCENARIOS = { cuisine, briques, banqueArc, banqueDessinee, fauteuil };
+export const SCENARIOS = { cuisine, briques, banqueArc, banqueDessinee, fauteuil, bandeauTrait };
 
 // ---------- Ce qui est comparé
 export function empreinte(projet) {

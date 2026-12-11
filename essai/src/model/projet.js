@@ -1,6 +1,7 @@
 // Projet = une composition de modules (caissons) positionnés dans la pièce, avec réglages par pièce.
 import { TYPOLOGIES, POSE_Y, genererCaisson, genererLibre, genererPlanTravail, genererPanneau } from './caisson.js';
 import { genererBanque } from './banque.js';
+import { genererBandeau } from './bandeau.js';
 import { genererFauteuil } from './fauteuil.js';
 import { genererClaireVoie, genererTable } from './briques.js';
 import { echantillonner, contoursFermes, contoursPourExtrusion, boite, longueurPolyligne, arrondirSommet, chanfreinSommet } from '../cad/geometrie.js';
@@ -144,10 +145,12 @@ export function genererModule(m) {
     : m.typo === 'table' ? genererTable(m.params, `${m.id} · Table ${m.params.largeur} × ${m.params.profondeur}`)
     : m.typo === 'fauteuil' ? genererFauteuil(m.params, `${m.id} · Fauteuil ${m.params.largeur}`)
     : m.typo === 'banque' ? genererBanque(m.params, `${m.id} · Banque d’accueil ${m.params.largeur}`)
+    : m.typo === 'bandeau' ? genererBandeau(m.params, `${m.id} · Bandeau ${m.params.hauteur}`)
     : genererCaisson({ ...m.params, __typo: m.typo }, `${m.id} · ${t.nom} ${m.params.largeur}`);
   res.panneaux = res.panneaux.map((p) => appliquerSurcharges(p, m.surcharges[p.id]));
   if (m.typo === 'libre') Object.assign(m.params, { largeur: res.encombrement.largeur, hauteur: res.encombrement.hauteur, profondeur: res.encombrement.profondeur });
   if (m.typo === 'banque') { m.params.profondeur = Math.round(res.encombrement.profondeur); if (m.params.suit) m.params.largeur = Math.round(res.encombrement.largeur); }
+  if (m.typo === 'bandeau') { m.params.largeur = Math.round(res.encombrement.largeur); m.params.profondeur = Math.round(res.encombrement.profondeur); }
   return res;
 }
 
@@ -229,8 +232,9 @@ export function typesPourCourbe(e) {
   if (!ouv) return [];
   // un panneau extrudé peut être aussi petit qu'on veut (pièce de 20 mm, impression 3D) ; banque et caissons : 300 mm mini
   const libre = contoursFermes(e).length ? ['libre'] : [];
-  if (longueurPolyligne(ouv.pts, ouv.ferme) < 300) return libre;
-  return ['banque', ...(e.type === 'rect' ? CAISSONS : []), ...libre];
+  const L = longueurPolyligne(ouv.pts, ouv.ferme), bandeau = L >= 50 ? ['bandeau'] : [];
+  if (L < 300) return [...libre, ...bandeau];
+  return ['banque', ...bandeau, ...(e.type === 'rect' ? CAISSONS : []), ...libre];
 }
 export function suivreTraces(projet) {
   for (const m of projet.modules) {
@@ -242,6 +246,10 @@ export function suivreTraces(projet) {
     if (m.typo === 'banque') {
       const t = echantillonner(e)[0];
       Object.assign(m.params, { suit: true, arc: false, ferme: t.ferme, trace: { pts: t.pts.map((q) => [...q]), ferme: t.ferme } });
+      d = genererModule(m).decal;
+    } else if (m.typo === 'bandeau') {
+      const t = echantillonner(e)[0];
+      m.params.trace = { pts: t.pts.map((q) => [...q]), ferme: t.ferme };
       d = genererModule(m).decal;
     } else if (m.typo === 'libre') {
       const b = boite(e);
