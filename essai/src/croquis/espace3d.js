@@ -95,7 +95,7 @@ export function croquisVide() {
   return { plans: [{ id: 'P1', nom: 'Face', o: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0] }], actif: 'P1', traits: [], compteur: 1 };
 }
 
-export const VERSION_CROQUIS = '11/12 22:55';
+export const VERSION_CROQUIS = '11/12 23:00';
 const ICONES = {
   extruder: '<path d="M4 15l8 4 8-4-8-4z"/><path d="M12 11V3"/><path d="M9 6l3-3 3 3"/>',
   fleche: '<path d="M6 3l12 9-5.5 1.2L16 20l-2.6 1.2-3.3-6.6L6 18z"/>',
@@ -213,7 +213,7 @@ export class EspaceCroquis {
     this.hote.querySelectorAll('[data-o]').forEach((b) => b.classList.toggle('actif', b.dataset.o === o));
     if (o !== 'extruder' && this.ext) this.finirExtrusion(true);
     if (o !== 'fleche' && this.sel?.size) { this.sel.clear(); this.majChoix(); this.rafraichir(); }
-    this.message({ fleche: 'Touche un trait pour le choisir, puis Supprimer. Touche le vide pour tout lâcher.', main: 'Glisse le stylet pour décaler la vue.', crayon: 'Dessine sur le plan. Bouton du bas (clic droit) ou Espace : décaler · Alt : tourner · molette : zoom.', gomme: 'Touche ou frotte les traits à effacer.', arete: 'Trace l’arête (un trait droit) : la face suivante va pivoter dessus.', extruder: 'Touche une forme fermée (ou un volume) puis glisse le stylet vers le haut pour lui donner de l’épaisseur.' }[o]);
+    this.message({ fleche: 'Touche un trait pour le choisir, puis Supprimer. Touche le vide pour tout lâcher.', main: 'Glisse le stylet pour décaler la vue.', crayon: 'Dessine sur le plan. Bouton du bas (clic droit) ou Espace : décaler · Alt : tourner · molette : zoom.', gomme: 'Touche ou frotte les traits à effacer.', arete: 'Trace l’arête (un trait droit) : la face suivante va pivoter dessus.', extruder: 'Touche le bord d’une forme (forme entière) ou l’intérieur d’une zone, puis glisse vers le haut.' }[o]);
   }
   message(t) { this.info.textContent = t || ''; }
 
@@ -451,6 +451,14 @@ export class EspaceCroquis {
       if (this.outil === 'fleche') { this.choisirSous(e); return; }
       if (this.outil === 'extruder') { this.debutExtrusion(e); return; }
       if (this.outil === 'gomme') { this.geste = { type: 'gomme', effaces: new Set() }; this.gommer(e); return; }
+      if (this.outil === 'crayon' || this.outil === 'arete') {
+        const rc = new THREE.Raycaster(); rc.ray.copy(this.rayon(e));
+        const hit = rc.intersectObjects(this.groupeVolumes.children.filter((o) => o.isMesh), false)[0];
+        if (hit) {
+          const pf = this.planSurFace(hit);
+          if (pf.id !== this.d.actif) { this.d.actif = pf.id; this.dessinerPlan(); this.pilule.hidden = true; }
+        }
+      }
       const X = this.surPlan(e);
       if (!X) { this.message('Ce plan est vu par la tranche : touche « Face » pour te remettre en face.'); return; }
       const p = this.plan();
@@ -511,6 +519,51 @@ export class EspaceCroquis {
     this.direct = this.ligne(g.pts.map((ab) => this.versMonde(g.plan, ab, R)), this.materiau(this.outil === 'arete' ? 'arete' : 'direct'));
     this.scene.add(this.direct); this.rendre();
   }
+  // ---------- zones fermées ----------
+  static dansPoly(q, P) {
+    let c = false;
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > q[1]) !== (P[j][1] > q[1]) && q[0] < ((P[j][0] - P[i][0]) * (q[1] - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0]) c = !c;
+    return c;
+  }
+  static aire(P) { let a = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) a += (P[j][0] + P[i][0]) * (P[j][1] - P[i][1]); return Math.abs(a / 2); }
+  // zone au point ab du plan p : plus petite forme fermée qui le contient, moins les formes posées dedans qui ne le contiennent pas
+  zoneAuPoint(p, ab) {
+    const formes = this.d.traits.filter((t) => t.plan === p.id && t.ferme && !t.arete).map((t) => ({ t, P: this.formeDe(t) })).filter((f) => f.P.length > 2);
+    formes.forEach((f) => (f.A = EspaceCroquis.aire(f.P)));
+    const autour = formes.filter((f) => EspaceCroquis.dansPoly(ab, f.P)).sort((a, b) => a.A - b.A);
+    if (!autour.length) return null;
+    const ext = autour[0];
+    const dedans = formes.filter((f) => f !== ext && f.A < ext.A && EspaceCroquis.dansPoly(f.P[0], ext.P));
+    const enfants = dedans.filter((f) => !dedans.some((g) => g !== f && g.A > f.A && EspaceCroquis.dansPoly(f.P[0], g.P)));
+    return { trait: ext.t.id, trous: enfants.map((f) => f.t.id), plan: p };
+  }
+  zoneSous(e) {
+    const ray = this.rayon(e);
+    let best = null, dm = Infinity;
+    for (const p of this.d.plans) {
+      const R = this.repere(p);
+      if (Math.abs(ray.direction.dot(R.n)) < 0.05) continue;
+      const X = ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(R.n, R.o), new THREE.Vector3());
+      if (!X) continue;
+      const z = this.zoneAuPoint(p, this.versPlan(p, X, R));
+      const dd = X.distanceTo(this.camera.position);
+      if (z && dd < dm) { dm = dd; best = z; }
+    }
+    return best;
+  }
+  // plan posé sur la face d'un volume touchée (réutilise un plan existant s'il est le même)
+  planSurFace(hit) {
+    const N = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize(), X = hit.point;
+    for (const p of this.d.plans) { const R = this.repere(p); if (Math.abs(R.n.dot(N)) > 0.9999 && Math.abs(X.clone().sub(R.o).dot(R.n)) < 0.5) return p; }
+    let v = HAUT.clone().sub(N.clone().multiplyScalar(N.dot(HAUT)));
+    if (v.length() < 0.1) v = new THREE.Vector3(0, 0, -Math.sign(N.y || 1));
+    v.normalize();
+    const u = new THREE.Vector3().crossVectors(v, N).normalize();
+    const p = { id: this.nouvelId('P'), nom: 'Face de volume', o: A(X), u: A(u), v: A(v) };
+    this.d.plans.push(p);
+    return p;
+  }
+
   // ---------- volumes (extrusions) ----------
   formeDe(t) {
     let pts = this.pointsLisses(t).map((q) => [q[0], q[1]]);
@@ -526,6 +579,7 @@ export class EspaceCroquis {
       if (!p || !v.ep) continue;
       const pts = this.formeDe(t); if (pts.length < 3) continue;
       const forme = new THREE.Shape(pts.map(([a, b]) => new THREE.Vector2(a, b)));
+      for (const id of v.trous || []) { const h = this.d.traits.find((x) => x.id === id); if (h) { const q = this.formeDe(h); if (q.length > 2) forme.holes.push(new THREE.Path(q.map(([a, b]) => new THREE.Vector2(a, b)))); } }
       const g = new THREE.ExtrudeGeometry(forme, { depth: Math.abs(v.ep), bevelEnabled: false, curveSegments: 1 });
       const R = this.repere(p);
       const m = new THREE.Matrix4().makeBasis(R.u, R.v, R.n).setPosition(R.o);
@@ -543,12 +597,19 @@ export class EspaceCroquis {
     const d = this.d; d.volumes ||= [];
     let v = this.volumeSous(e);
     const t = v ? null : this.traitSous(e);
-    if (!v && !t) { if (this.ext) this.finirExtrusion(true); return this.message('Touche une forme fermée pour l’extruder.'); }
+    if (!v && !t) {
+      // touché à l'intérieur : la zone sous le stylet (forme entière, forme intérieure, ou l'entre-deux)
+      const z = this.zoneSous(e);
+      if (!z) { if (this.ext) this.finirExtrusion(true); return this.message('Touche le bord d’une forme ou l’intérieur d’une zone fermée.'); }
+      const cle = (x) => x.trait + '|' + (x.trous || []).slice().sort().join(',');
+      v = d.volumes.find((x) => cle(x) === cle(z));
+      if (!v) { v = { id: this.nouvelId('V'), trait: z.trait, ep: 0 }; if (z.trous.length) v.trous = z.trous; d.volumes.push(v); }
+    }
     if (t?.arete) return this.message('Une arête ne s’extrude pas : touche une forme fermée.');
     if (!v) {
-      if (this.ext && this.ext.v.trait === t.id) v = this.ext.v;
+      if (this.ext && this.ext.v.trait === t.id && !this.ext.v.trous?.length) v = this.ext.v;
       else {
-        v = d.volumes.find((x) => x.trait === t.id);
+        v = d.volumes.find((x) => x.trait === t.id && !x.trous?.length);
         if (!v) {
           if (!t.ferme) { t.ferme = true; this.cache.delete(t); this.message('Forme fermée automatiquement.'); }
           v = { id: this.nouvelId('V'), trait: t.id, ep: 0 };
@@ -659,7 +720,7 @@ export class EspaceCroquis {
     let encore = true;
     while (encore) { encore = false; for (const p of this.d.plans) if (p.parent && plansOtes.has(p.parent) && !plansOtes.has(p.id)) { plansOtes.add(p.id); encore = true; } }
     this.d.traits = this.d.traits.filter((t) => !ids.has(t.id) && !plansOtes.has(t.plan));
-    this.d.volumes = (this.d.volumes || []).filter((v) => !ids.has(v.id) && this.d.traits.some((t) => t.id === v.trait));
+    this.d.volumes = (this.d.volumes || []).filter((v) => !ids.has(v.id) && this.d.traits.some((t) => t.id === v.trait) && (v.trous || []).every((h) => this.d.traits.some((t) => t.id === h)));
     this.d.plans = this.d.plans.filter((p) => !plansOtes.has(p.id));
     const n = ids.size;
     this.sel = new Set(); this.majChoix();
