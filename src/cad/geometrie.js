@@ -2,6 +2,7 @@
 // congé / chanfrein entre deux lignes, décalage, épaississement (panneau cintré), jointure, réseau.
 // Unités : mm, y vers le haut. Les angles sont en radians.
 
+import { lisser } from '../croquis/ajustement.js';
 export const TAU = Math.PI * 2;
 const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -103,9 +104,19 @@ export function echantillonner(e) {
       return [{ pts: Array.from({ length: n + 1 }, (_, i) => pointArc(e, e.a0 + (s * i) / n)), ferme: false }];
     }
     case 'courbe': return [{ pts: e.mode === 'ctrl' ? bspline(e.pts, e.ferme) : catmullRom(e.pts, e.ferme), ferme: !!e.ferme }];
+    // trait à main levée : on travaille sur sa version lissée (réglable), le trait brut reste intact
+    case 'trait': return [{ pts: traitLisse(e), ferme: !!e.ferme }];
     case 'region': return e.contours.map((c) => ({ pts: c, ferme: true }));
     default: return [];
   }
+}
+const cacheTraits = new WeakMap();
+export function traitLisse(e) {
+  const c = cacheTraits.get(e);
+  if (c && c.pts === e.pts && c.l === e.lissage && c.f === !!e.ferme) return c.r;
+  const r = lisser(e.pts, e.lissage ?? 30, !!e.ferme);
+  cacheTraits.set(e, { pts: e.pts, l: e.lissage, f: !!e.ferme, r });
+  return r;
 }
 export function contoursFermes(e) { return echantillonner(e).filter((p) => p.ferme && p.pts.length > 2).map((p) => p.pts); }
 
@@ -137,6 +148,7 @@ export function pointsCles(e) {
     for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 2; if (normAngle(a - e.a0) <= balayage(e)) r.quadrant.push(pointArc(e, a)); }
   }
   if (e.type === 'courbe') { const s = echantillonner(e)[0].pts; r.fin.push(s[0], s[s.length - 1]); r.controle.push(...e.pts); }
+  if (e.type === 'trait') { const s = traitLisse(e); if (!e.ferme) r.fin.push(s[0], s[s.length - 1]); }
   if (e.type === 'texte') r.fin.push([e.x, e.y]);
   if (e.type === 'region') for (const c of e.contours) r.fin.push(...c.filter((_, i) => i % Math.max(1, Math.floor(c.length / 64)) === 0));
   return r;
@@ -180,7 +192,7 @@ export function transformer(e, f, { uniforme = 1, conserveRect = false } = {}) {
   switch (e.type) {
     case 'ligne': t.a = f(e.a); t.b = f(e.b); return t;
     case 'poly': case 'chemin': t.pts = e.pts.map(f); if (e.sommets) t.sommets = e.sommets.map(f); return t;
-    case 'courbe': t.pts = e.pts.map(f); return t;
+    case 'courbe': case 'trait': t.pts = e.pts.map(f); return t;
     case 'region': t.contours = e.contours.map((c) => c.map(f)); if (e.meta?.axe) t.meta.axe = e.meta.axe.map(f); return t;
     case 'texte': {
       const a = ((e.angle || 0) * Math.PI) / 180, p0 = f([e.x, e.y]), p1 = f([e.x + Math.cos(a), e.y + Math.sin(a)]);
@@ -341,7 +353,7 @@ export function joindre(ents, tol = 0.5) {
 // Éclater en lignes
 export function eclater(e) {
   if (e.type === 'ligne') return [e];
-  if (e.type === 'arc' || e.type === 'cercle' || e.type === 'courbe' || e.type === 'texte') return [e];
+  if (e.type === 'arc' || e.type === 'cercle' || e.type === 'courbe' || e.type === 'trait' || e.type === 'texte') return [e];
   return echantillonner(e).flatMap(({ pts, ferme }) => {
     const ls = [];
     for (let i = 0; i < pts.length - (ferme ? 0 : 1); i++) ls.push({ type: 'ligne', a: pts[i], b: pts[(i + 1) % pts.length] });
@@ -459,7 +471,7 @@ export function calqueVoisin(ents, p) {
 // Tout ce qui peut être pris sous un clic pour Extruder / Percer : la surface entre les traits (la plus petite)
 // et chaque forme fermée entière qui contient le point (le grand rectangle, même coupé par d'autres traits).
 // Une forme identique à la surface n'est proposée qu'une fois. Ordre : surface, puis formes de la plus petite à la plus grande.
-const NOMS_FORMES = { poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', courbe: 'courbe', chemin: 'contour', region: 'région', ellipse: 'ellipse' };
+const NOMS_FORMES = { poly: 'polyligne', rect: 'rectangle', cercle: 'cercle', courbe: 'courbe', trait: 'trait à main levée', chemin: 'contour', region: 'région', ellipse: 'ellipse' };
 export function candidatsSurface(ents, zones, p) {
   const z = zoneAuPoint(zones, p), out = z ? [{ zone: z }] : [];
   const formes = [];

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Atelier · test du stylet</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1f2023; color: #e8e6e1; font: 14px system-ui, sans-serif; overflow: hidden; }
+  #zone { position: absolute; inset: 0 340px 0 0; touch-action: none; cursor: crosshair; background: #26282c; }
+  canvas { width: 100%; height: 100%; display: block; }
+  aside { position: absolute; top: 0; right: 0; width: 340px; height: 100%; box-sizing: border-box; padding: 16px; overflow: auto; border-left: 1px solid #3a3c41; }
+  h1 { font-size: 16px; margin: 0 0 12px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  td { padding: 4px 0; border-bottom: 1px solid #33353a; }
+  td:last-child { text-align: right; font-family: ui-monospace, monospace; }
+  .ok { color: #8fd18f; } .ko { color: #f0a070; }
+  .verdict { margin: 14px 0; padding: 10px; border-radius: 8px; background: #2c2e33; line-height: 1.45; }
+  button { margin-top: 8px; padding: 6px 10px; background: #3a3c41; color: inherit; border: 1px solid #4a4c52; border-radius: 6px; cursor: pointer; }
+  .jauge { height: 8px; background: #33353a; border-radius: 4px; overflow: hidden; margin-top: 4px; }
+  .jauge > div { height: 100%; background: #c7783f; width: 0; }
+  p.aide { color: #a9a6a0; font-size: 12.5px; line-height: 1.45; }
+</style>
+</head>
+<body>
+<div id="zone"><canvas id="c"></canvas></div>
+<aside>
+  <h1>Test du stylet</h1>
+  <p class="aide">Dessine dans la zone grise en appuyant plus ou moins fort, et en inclinant le stylet. Cette page marche sans Internet.</p>
+  <table>
+    <tr><td>Type de pointeur</td><td id="v-type">—</td></tr>
+    <tr><td>Pression (0 à 1)</td><td id="v-p">—</td></tr>
+    <tr><td>Inclinaison X / Y</td><td id="v-tilt">—</td></tr>
+    <tr><td>Angle avec l'écran</td><td id="v-alt">—</td></tr>
+    <tr><td>Rotation (azimut)</td><td id="v-az">—</td></tr>
+    <tr><td>Boutons</td><td id="v-btn">—</td></tr>
+    <tr><td>Points par seconde</td><td id="v-hz">—</td></tr>
+    <tr><td>Points intermédiaires</td><td id="v-coal">—</td></tr>
+  </table>
+  <div class="jauge"><div id="j-p"></div></div>
+  <div class="verdict" id="verdict">En attente d'un premier trait…</div>
+  <button id="effacer">Effacer</button>
+  <p class="aide">XP-Pen Artist 12 Pro sous Windows : si la pression reste à 0,5 ou ne bouge pas, ouvre le pilote XP-Pen (PenTablet), onglet du stylet, et coche <b>Windows Ink</b>, puis relance le navigateur. Chrome et Edge lisent la pression par Windows Ink.</p>
+  <p class="aide">Le bouton bas du stylet arrive comme clic droit (bouton 2), le bouton haut est souvent réglé sur gomme ou clic du milieu dans le pilote. Note ce que la page affiche en appuyant sur chacun.</p>
+</aside>
+<script>
+const zone = document.getElementById('zone'), c = document.getElementById('c'), g = c.getContext('2d');
+const $ = (id) => document.getElementById(id);
+const stats = { pressions: new Set(), tiltVu: false, max: 0, nbEvts: 0, nbPts: 0, t0: 0, pen: false };
+function taille() { const r = zone.getBoundingClientRect(), d = devicePixelRatio || 1; c.width = r.width * d; c.height = r.height * d; g.setTransform(d, 0, 0, d, 0, 0); g.lineCap = 'round'; }
+addEventListener('resize', taille); taille();
+let dernier = null;
+const BOUTONS = { 1: 'pointe', 2: 'bouton bas (droit)', 4: 'bouton milieu', 32: 'gomme' };
+zone.addEventListener('contextmenu', (e) => e.preventDefault());
+zone.addEventListener('pointerdown', (e) => {
+  zone.setPointerCapture(e.pointerId);
+  dernier = { x: e.offsetX, y: e.offsetY, p: e.pressure };
+  stats.t0 = performance.now(); stats.nbEvts = 0; stats.nbPts = 0;
+  afficher(e);
+});
+zone.addEventListener('pointermove', (e) => {
+  afficher(e);
+  if (!dernier || !e.buttons) return;
+  const evts = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  stats.nbEvts++; stats.nbPts += evts.length;
+  for (const q of evts.length ? evts : [e]) {
+    const p = q.pointerType === 'mouse' ? 0.5 : q.pressure;
+    g.strokeStyle = e.buttons & 32 ? '#26282c' : `rgba(232,180,140,${0.35 + 0.65 * p})`;
+    g.lineWidth = e.buttons & 32 ? 24 : 0.5 + 9 * p;
+    g.beginPath(); g.moveTo(dernier.x, dernier.y); g.lineTo(q.offsetX, q.offsetY); g.stroke();
+    dernier = { x: q.offsetX, y: q.offsetY, p };
+  }
+  const dt = (performance.now() - stats.t0) / 1000;
+  if (dt > 0.2) $('v-hz').textContent = Math.round(stats.nbPts / dt);
+  $('v-coal').textContent = stats.nbEvts ? (stats.nbPts / stats.nbEvts).toFixed(1) + ' par évènement' : '—';
+});
+zone.addEventListener('pointerup', () => { dernier = null; bilan(); });
+function afficher(e) {
+  $('v-type').textContent = e.pointerType === 'pen' ? 'stylet' : e.pointerType === 'touch' ? 'doigt' : 'souris';
+  $('v-p').textContent = e.pressure.toFixed(3);
+  $('j-p').style.width = (e.pressure * 100) + '%';
+  $('v-tilt').textContent = `${e.tiltX ?? '—'}° / ${e.tiltY ?? '—'}°`;
+  $('v-alt').textContent = e.altitudeAngle !== undefined ? Math.round(90 - e.altitudeAngle * 180 / Math.PI) + '° d\'inclinaison' : '—';
+  $('v-az').textContent = e.azimuthAngle !== undefined ? Math.round(e.azimuthAngle * 180 / Math.PI) + '°' : '—';
+  $('v-btn').textContent = Object.entries(BOUTONS).filter(([k]) => e.buttons & k).map(([, v]) => v).join(', ') || 'aucun';
+  if (e.pointerType === 'pen') stats.pen = true;
+  if (e.buttons && e.pointerType === 'pen') { stats.pressions.add(Math.round(e.pressure * 100)); stats.max = Math.max(stats.max, e.pressure); }
+  if (e.tiltX || e.tiltY) stats.tiltVu = true;
+}
+function bilan() {
+  const l = [];
+  if (!stats.pen) l.push('<span class="ko">Aucun stylet détecté</span> : le navigateur voit une souris. Vérifie que le pilote XP-Pen est installé et que Windows Ink est coché.');
+  else {
+    l.push('<span class="ok">Stylet détecté.</span>');
+    l.push(stats.pressions.size > 10 ? `<span class="ok">Pression OK</span> (${stats.pressions.size} niveaux vus, max ${stats.max.toFixed(2)}).` : '<span class="ko">Pression absente ou figée</span> : coche Windows Ink dans le pilote XP-Pen.');
+    l.push(stats.tiltVu ? '<span class="ok">Inclinaison OK.</span>' : '<span class="ko">Inclinaison non transmise</span> (pas bloquant).');
+  }
+  const hz = +$('v-hz').textContent || 0;
+  if (hz) l.push(hz >= 100 ? `<span class="ok">${hz} points par seconde</span> : trait fluide.` : `<span class="ko">${hz} points par seconde</span> : un peu bas, le trait peut paraître anguleux.`);
+  $('verdict').innerHTML = l.join('<br>');
+}
+$('effacer').onclick = () => g.clearRect(0, 0, c.width, c.height);
+</script>
+</body>
+</html>

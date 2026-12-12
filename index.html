@@ -4,15 +4,29 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Atelier Paramétrique</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Caveat:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="lib/polices.css">
   <script>try{if(localStorage.getItem('atelier-theme')!=='clair')document.documentElement.classList.add('sombre')}catch(e){document.documentElement.classList.add('sombre')}</script>
   <link rel="stylesheet" href="src/style.css">
   <script type="importmap">
   {
     "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      "three": "./lib/three-atelier.module.js",
+      "three/addons/controls/OrbitControls.js": "./lib/three-atelier.module.js",
+      "three/addons/controls/TransformControls.js": "./lib/three-atelier.module.js",
+      "three/addons/geometries/RoundedBoxGeometry.js": "./lib/three-atelier.module.js",
+      "three/addons/lines/Line2.js": "./lib/three-atelier.module.js",
+      "three/addons/lines/LineGeometry.js": "./lib/three-atelier.module.js",
+      "three/addons/lines/LineMaterial.js": "./lib/three-atelier.module.js",
+      "three/addons/lines/LineSegments2.js": "./lib/three-atelier.module.js",
+      "three/addons/lines/LineSegmentsGeometry.js": "./lib/three-atelier.module.js",
+      "three/addons/loaders/GLTFLoader.js": "./lib/three-atelier.module.js",
+      "three/addons/loaders/OBJLoader.js": "./lib/three-atelier.module.js",
+      "three/addons/loaders/STLLoader.js": "./lib/three-atelier.module.js",
+      "three/addons/postprocessing/EffectComposer.js": "./lib/three-atelier.module.js",
+      "three/addons/postprocessing/GTAOPass.js": "./lib/three-atelier.module.js",
+      "three/addons/postprocessing/OutputPass.js": "./lib/three-atelier.module.js",
+      "three/addons/postprocessing/RenderPass.js": "./lib/three-atelier.module.js",
+      "three/addons/renderers/CSS2DRenderer.js": "./lib/three-atelier.module.js"
     }
   }
   </script>
@@ -50,6 +64,7 @@
     <div class="onglets">
       <button class="onglet actif" data-onglet="3d">Modèle 3D</button>
       <button class="onglet" data-onglet="dessin">✏ Dessin</button>
+      <button class="onglet onglet-croquis" data-onglet="croquis">✎ Croquis 3D</button>
       <button class="onglet" data-onglet="plans">Plans</button>
       <button class="onglet" data-onglet="fiche">Fiche de débit</button>
       <button class="onglet" data-onglet="calepinage">Calepinage</button>
@@ -61,7 +76,6 @@
     <div class="actions">
       <button id="btn-deplacer" class="btn" title="Gumball : déplacer le meuble sélectionné (aimantation aux voisins) — touche G">✥ Déplacer</button>
       <button id="btn-tourner" class="btn" title="Gumball : tourner le meuble sélectionné autour de la verticale (pas de 15°, ou tape l'angle) — touche T">⟳ Tourner</button>
-      
       <button id="btn-theme" class="btn btn-theme" title="Thème sombre / clair"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 12.2A7 7 0 0 1 7.8 3.5a7 7 0 1 0 8.7 8.7z"/></svg></button>
       <button id="btn-hd" class="btn" title="Rendu HD (ombres de contact)">✦ HD</button>
     </div>
@@ -126,6 +140,7 @@
     <section class="vue vue-fiche" id="vue-calepinage" hidden>
       <div id="calepinage-page" class="page-large"></div>
     </section>
+    <section class="vue vue-croquis" id="vue-croquis" hidden></section>
     <section class="vue vue-cad" id="vue-dessin" hidden>
       <div class="cad-barre" id="cad-barre"></div>
       <div class="cad-cmd cad-cmd-haut"><span id="cad-invite" class="cad-invite"></span><input id="cad-saisie" autocomplete="off" spellcheck="false" aria-label="Ligne de commande"></div>
