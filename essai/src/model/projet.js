@@ -3,6 +3,7 @@ import { TYPOLOGIES, POSE_Y, genererCaisson, genererLibre, genererPlanTravail, g
 import { genererBanque } from './banque.js';
 import { genererBandeau } from './bandeau.js';
 import { genererFauteuil } from './fauteuil.js';
+import { genererPodium } from './podium.js';
 import { genererClaireVoie, genererTable } from './briques.js';
 import { echantillonner, contoursFermes, contoursPourExtrusion, boite, longueurPolyligne, arrondirSommet, chanfreinSommet } from '../cad/geometrie.js';
 
@@ -144,6 +145,7 @@ export function genererModule(m) {
     : m.typo === 'claire-voie' ? genererClaireVoie(m.params, `${m.id} · Claire-voie ${m.params.largeur}`)
     : m.typo === 'table' ? genererTable(m.params, `${m.id} · Table ${m.params.largeur} × ${m.params.profondeur}`)
     : m.typo === 'fauteuil' ? genererFauteuil(m.params, `${m.id} · Fauteuil ${m.params.largeur}`)
+    : m.typo === 'podium' ? genererPodium(m.params, `${m.id} · Podium ${m.params.largeur} × ${m.params.profondeur}`)
     : m.typo === 'banque' ? genererBanque(m.params, `${m.id} · Banque d’accueil ${m.params.largeur}`)
     : m.typo === 'bandeau' ? genererBandeau(m.params, `${m.id} · Bandeau ${m.params.hauteur}`)
     : genererCaisson({ ...m.params, __typo: m.typo }, `${m.id} · ${t.nom} ${m.params.largeur}`);

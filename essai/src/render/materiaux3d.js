@@ -26,6 +26,7 @@ function bruitPeriodique(n, graine, lissage) {
 const PALETTES = {
   chene:   { clair: [205, 168, 124], fonce: [150, 108, 70],  pores: [118, 84, 52] },
   bouleau: { clair: [232, 214, 182], fonce: [208, 184, 144], pores: [190, 164, 124] },
+  epicea:  { clair: [236, 214, 176], fonce: [214, 182, 138], pores: [196, 160, 116] },
   noyer:   { clair: [128, 88, 62],   fonce: [78, 50, 34],    pores: [52, 34, 24] },
 };
 

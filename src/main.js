@@ -4352,6 +4352,21 @@ if (q.has('testfen')) setTimeout(async () => {
   } catch (err) { res.push('ERREUR ' + err.stack); }
   console.log('TESTCAD ' + res.join(' | '));
 }, 500);
+if (q.has('demopodium')) {
+  projet = nouveauProjet(); preparerProjet();
+  const b = ajouterModule(projet, 'podium');
+  Object.assign(projet.cartouche, { projet: 'Boutique', designation: 'Podium deux niveaux', client: '' });
+  vue.cadre = false; sel = { moduleId: b.id, pieceId: null };
+  recalculer(true);
+  const res = [], ok = (n, v, d) => res.push(`${v ? 'OK ' : 'ECHEC '}${n} (${d})`), g = plat.modules[0].gen, P = b.params;
+  const haut = (id) => { const x = g.panneaux.find((w) => w.id === id); return x ? x.centre[1] + x.taille[1] / 2 : NaN; };
+  ok('plateau principal à h1', Math.abs(haut('plateau') - P.h1) < 0.01, haut('plateau'));
+  ok('plateau haut à hauteur', Math.abs(haut('plateau-haut') - P.hauteur) < 0.01, haut('plateau-haut'));
+  ok('caisson haut posé sur le plateau', Math.abs(g.panneaux.find((w) => w.id === 'haut-fond').centre[1] - P.ep / 2 - P.h1) < 0.01, '');
+  ok('aucune alerte', !g.alerte, g.alerte);
+  ok('pas de valeur invalide', !JSON.stringify(g, (k, v) => (typeof v === 'number' && !isFinite(v) ? 'NAN' : v)).includes('NAN') && lignes.every((l) => l.poids > 0), totaux(lignes, quinc).poidsTotal.toFixed(1) + ' kg');
+  console.log('TESTPODIUM ' + res.join(' | '));
+}
 if (q.has('demobanque')) {
   projet = nouveauProjet(); preparerProjet();
   const b = ajouterModule(projet, 'banque');

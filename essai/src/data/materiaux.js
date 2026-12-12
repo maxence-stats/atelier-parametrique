@@ -14,12 +14,16 @@ export const MATERIAUX = {
   'plaque-noyer':  { famille: 'Plaqués bois', nom: 'MDF plaqué noyer vernis', densite: 720, aspect: 'bois', essence: 'noyer', vernis: true, fil: true, format: [2500, 1220] },
   'cp-bouleau':    { famille: 'Plaqués bois', nom: 'Contreplaqué bouleau',    densite: 680, aspect: 'bois', essence: 'bouleau', fil: true, format: [2500, 1250] },
   'cp-cintrable':  { famille: 'Plaqués bois', nom: 'Contreplaqué cintrable peuplier', densite: 450, aspect: 'bois', essence: 'bouleau', format: [2500, 1220] },
+  'epicea-3plis':  { famille: 'Plaqués bois', nom: 'Épicéa 3 plis massif', densite: 470, aspect: 'bois', essence: 'epicea', vernis: true, fil: true, format: [5000, 2050] },
   'chene-massif':  { famille: 'Plaqués bois', nom: 'Chêne lamellé-collé',     densite: 700, aspect: 'bois', essence: 'chene', vernis: true, fil: true, format: [3000, 650] },
   // Laqués
   'mdf-laque-blanc':  { famille: 'MDF laqués', nom: 'MDF laqué blanc mat',  densite: 750, aspect: 'laque', couleur: '#f1efea', format: [2800, 2070] },
   'mdf-laque-sauge':  { famille: 'MDF laqués', nom: 'MDF laqué vert sauge', densite: 750, aspect: 'laque', couleur: '#8d9b86', format: [2800, 2070] },
   'mdf-laque-bleu':   { famille: 'MDF laqués', nom: 'MDF laqué bleu nuit',  densite: 750, aspect: 'laque', couleur: '#2e3a4f', format: [2800, 2070] },
   'mdf-laque-terra':  { famille: 'MDF laqués', nom: 'MDF laqué terracotta', densite: 750, aspect: 'laque', couleur: '#b4664a', format: [2800, 2070] },
+  'mdf-laque-rose':   { famille: 'MDF laqués', nom: 'MDF laqué rose poudré', densite: 750, aspect: 'laque', couleur: '#e3b9ae', format: [2800, 2070] },
+  'mdf-laque-bordeaux': { famille: 'MDF laqués', nom: 'MDF laqué rouge brique', densite: 750, aspect: 'laque', couleur: '#9c3b32', format: [2800, 2070] },
+  'mdf-laque-vert-fonce': { famille: 'MDF laqués', nom: 'MDF laqué vert sapin', densite: 750, aspect: 'laque', couleur: '#2f4a3a', format: [2800, 2070] },
   'mdf-laque-noir':   { famille: 'MDF laqués', nom: 'MDF laqué noir',       densite: 750, aspect: 'laque', couleur: '#1f1f21', format: [2800, 2070] },
   // Panneaux plaqués de stratifié (double calepinage)
   'agglo-hpl-blanc':  { famille: 'Stratifiés', nom: 'Aggloméré + stratifié blanc (2 faces)', densite: 690, aspect: 'melamine', couleur: '#f4f3ef', format: [2800, 2070], parement: { feuille: 'hpl-blanc', faces: 2 } },
