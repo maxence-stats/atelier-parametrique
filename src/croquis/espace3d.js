@@ -334,14 +334,38 @@ const AMBIANCES = {
   soir: { ciel: 0x6f7fb0, sol: 0x5a4636, hemi: 0.9, soleil: 0xffa45c, int: 2.2, pos: [-1, 0.35, 0.6], nom: 'Soir' },
 };
 
+// Croquis vu dans l'onglet Modèle 3D : traits fins, remplissages et volumes (repère en mm), non cliquables
+export function groupeCroquis(d) {
+  const g = new THREE.Group(); g.name = 'croquis3d';
+  if (!d?.traits?.length) return g;
+  const o = Object.create(EspaceCroquis.prototype, { d: { value: d } });
+  Object.assign(o, { cache: new Map(), mats: {}, sel: null, ext: null, scene: new THREE.Scene(), groupeVolumes: new THREE.Group(), groupeRemplis: new THREE.Group() });
+  o.dessinerVolumes(); o.dessinerRemplis();
+  const s = o.sombre();
+  for (const t of d.traits) {
+    if (t.segs || t.arete) continue;
+    let pts;
+    if (t.p3) pts = t.p3.map(V);
+    else { const p = d.plans.find((x) => x.id === t.plan); if (!p) continue; const R = o.repere(p); pts = o.pointsLisses(t).map((ab) => o.versMonde(p, ab, R)); }
+    if (pts.length < 2) continue;
+    const col = t.c ? new THREE.Color(t.c) : new THREE.Color(s ? 0xeceae4 : 0x1f2023);
+    const m = new THREE.LineBasicMaterial({ color: col, transparent: !!t.pinceau, opacity: t.pinceau ? 0.35 : 1 });
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    g.add(t.ferme ? new THREE.LineLoop(geo, m) : new THREE.Line(geo, m));
+  }
+  for (const x of [...o.groupeVolumes.children, ...o.groupeRemplis.children]) g.add(x);
+  g.traverse((x) => { x.raycast = () => {}; if (x.isMesh) { x.castShadow = x.receiveShadow = true; } });
+  return g;
+}
 export function croquisVide() {
   return { plans: [{ id: 'P1', nom: 'Face', o: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0] }], actif: 'P1', traits: [], compteur: 1 };
 }
 
-export const VERSION_CROQUIS = '12/12 21:30';
+export const VERSION_CROQUIS = '12/12 21:45';
 const ICONES = {
   extruder: '<path d="M4 15l8 4 8-4-8-4z"/><path d="M12 11V3"/><path d="M9 6l3-3 3 3"/>',
   libre: '<path d="M4 18c3-1 4-6 7-7s4 3 7 1"/><path d="M4 6l4-2 4 2-4 2z"/><path d="M16 4v6M13 7h6"/>',
+  meuble: '<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 12h16M12 5v14"/>',
   oeil: '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/>',
   persp: '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>',
   droit: '<rect x="5" y="7" width="14" height="10"/><path d="M3 4c2 1 3-1 5 0" opacity=".5"/>',
@@ -365,7 +389,8 @@ const svg = (k) => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" 
 
 export class EspaceCroquis {
   // donnees() → projet.croquis ; changer(nom) → enregistre une étape ; annuler()/refaire() → historique du projet
-  constructor(hote, { donnees, changer, annuler, refaire }) {
+  constructor(hote, { donnees, changer, annuler, refaire, modele }) {
+    this.modele = modele;
     this.hote = hote; this.donnees = donnees; this.changer = changer; this.cbAnnuler = annuler; this.cbRefaire = refaire;
     this.outil = 'crayon';
     injecterStyle();
@@ -413,6 +438,7 @@ export class EspaceCroquis {
         <button data-a="plans" title="Choisir le plan où dessiner">${svg('plans')}<span>Plans</span></button>
         <button data-a="droit" title="Aide Droit (reste allumée) : côtés droits, arcs et ronds propres, courbes lissées. Touche pour couper / remettre.">${svg('droit')}<span>Droit</span></button>
         <button data-a="lumiere" title="Ambiance de lumière : Studio, Jour, Soir">${svg('lumiere')}<span>Studio</span></button>
+        <button data-a="meubles" title="Montrer / cacher les meubles de l’onglet Modèle 3D">${svg('meuble')}<span>Meubles vus</span></button>
         <button data-a="plansvis" title="Montrer / cacher les plans orange">${svg('oeil')}<span>Plans vus</span></button>
         <button data-a="tout" title="Tout voir : recadre sur tous les dessins">${svg('tout')}<span>Tout voir</span></button>
         <button data-a="face" title="Se mettre face au plan">${svg('face')}<span>Face</span></button>
@@ -477,6 +503,11 @@ export class EspaceCroquis {
     const majPv = () => { bpv.classList.toggle('eteint', !this.plansVisibles); bpv.querySelector('span').textContent = this.plansVisibles ? 'Plans vus' : 'Plans cachés'; };
     majPv();
     bpv.onclick = () => { this.plansVisibles = !this.plansVisibles; try { localStorage.setItem('croquis-plans', this.plansVisibles ? 'oui' : 'non'); } catch {} majPv(); this.dessinerPlan(); this.rendre(); };
+    this.meublesVisibles = localStorage.getItem('croquis-meubles') !== 'non';
+    const bmv = h.querySelector('[data-a="meubles"]');
+    const majMv = () => { bmv.classList.toggle('eteint', !this.meublesVisibles); bmv.querySelector('span').textContent = this.meublesVisibles ? 'Meubles vus' : 'Meubles cachés'; };
+    majMv();
+    bmv.onclick = () => { this.meublesVisibles = !this.meublesVisibles; try { localStorage.setItem('croquis-meubles', this.meublesVisibles ? 'oui' : 'non'); } catch {} majMv(); this.majModele(); this.rendre(); };
     h.querySelectorAll('[data-vue]').forEach((b) => (b.onclick = () => this.vueStandard(b.dataset.vue)));
     this.aideDroit = localStorage.getItem('croquis-droit') !== 'non';
     const bd = h.querySelector('[data-a="droit"]');
@@ -617,6 +648,7 @@ export class EspaceCroquis {
     }
     this.dessinerRemplis();
     this.dessinerVolumes();
+    this.majModele();
     this.dessinerCoins();
     const amb = AMBIANCES[d.lumiere || 'studio'];
     this.hemi.color.set(amb.ciel); this.hemi.groundColor.set(amb.sol); this.hemi.intensity = amb.hemi;
@@ -656,6 +688,25 @@ export class EspaceCroquis {
     this.camera.aspect = this.l / this.h; this.camera.updateProjectionMatrix();
     Object.values(this.mats).forEach((m) => m.resolution.set(this.l, this.h));
     this.rendre();
+  }
+  // meubles de l'onglet Modèle 3D, copiés tels quels (même repère en mm) : on dessine autour, ou sur leurs faces
+  majModele() {
+    if (!this.groupeModele) { this.groupeModele = new THREE.Group(); this.scene.add(this.groupeModele); }
+    this.groupeModele.clear();
+    this.groupeModele.visible = !!this.meublesVisibles;
+    if (!this.meublesVisibles || !this.modele) return;
+    const src = this.modele(); if (!src) return;
+    src.ref.updateMatrixWorld(true);
+    const inv = src.ref.matrixWorld.clone().invert();
+    for (const racine of src.objets) racine.traverse((o) => {
+      if (!o.visible || !(o.isMesh || o.isLineSegments || o.isLine)) return;
+      if (o.isMesh && !o.geometry?.attributes?.position) return;
+      const c = new THREE.Mesh(); const copie = o.isMesh ? new THREE.Mesh(o.geometry, o.material) : o.isLineSegments ? new THREE.LineSegments(o.geometry, o.material) : new THREE.Line(o.geometry, o.material);
+      copie.matrixAutoUpdate = false; copie.matrix.multiplyMatrices(inv, o.matrixWorld); copie.matrixWorldNeedsUpdate = true;
+      copie.userData.meuble = o.userData.moduleId || true;
+      this.groupeModele.add(copie);
+    });
+    this.groupeModele.updateMatrixWorld(true);
   }
   rendre() {
     if (this.attente) return;
@@ -819,7 +870,7 @@ export class EspaceCroquis {
       if (this.outil === 'remplir') { this.geste = { type: 'remplir', ecran: [[e.clientX, e.clientY]] }; this.majTraceEcran(); return; }
       if (this.outil === 'crayon' || this.outil === 'arete' || this.outil === 'pinceau') {
         const rc = new THREE.Raycaster(); rc.ray.copy(this.rayon(e));
-        const hit = rc.intersectObjects(this.groupeVolumes.children.filter((o) => o.isMesh), false)[0];
+        const hit = rc.intersectObjects([...this.groupeVolumes.children, ...(this.groupeModele?.visible ? this.groupeModele.children : [])].filter((o) => o.isMesh), false)[0];
         if (hit) {
           const pf = this.planSurFace(hit);
           if (pf.id !== this.d.actif) { this.d.actif = pf.id; this.dessinerPlan(); this.pilule.hidden = true; }
@@ -1508,8 +1559,10 @@ export class EspaceCroquis {
   toutVoir(anime = true) {
     const pts = [];
     for (const t of this.d.traits) { if (t.p3) { t.p3.forEach((q) => pts.push(V(q))); continue; } const p = this.d.plans.find((x) => x.id === t.plan); if (p) { const R = this.repere(p); t.pts.forEach((ab) => pts.push(this.versMonde(p, ab, R))); } }
-    if (!pts.length) return this.faceAuPlan(anime);
-    const boite = new THREE.Box3().setFromPoints(pts), sph = boite.getBoundingSphere(new THREE.Sphere());
+    const boite = new THREE.Box3().setFromPoints(pts);
+    for (const g of [this.groupeVolumes, this.groupeModele?.visible ? this.groupeModele : null]) if (g?.children.length) boite.union(new THREE.Box3().setFromObject(g));
+    if (boite.isEmpty()) return this.faceAuPlan(anime);
+    const sph = boite.getBoundingSphere(new THREE.Sphere());
     const rayon = Math.max(300, sph.radius * 1.25);
     const dirc = this.camera.position.clone().sub(this.cible).normalize();
     const fov = (this.camera.fov * Math.PI) / 180, fh = 2 * Math.atan(Math.tan(fov / 2) * this.camera.aspect);

@@ -504,9 +504,19 @@ export class Visionneuse {
     }
   }
 
+  // croquis de l'onglet Croquis 3D affiché avec les meubles (même repère en mm)
+  majCroquis(g) {
+    if (this.groupeCroquis) {
+      this.meuble.remove(this.groupeCroquis);
+      this.groupeCroquis.traverse((c) => { c.geometry?.dispose(); if (c.material && !c.material.map) c.material.dispose(); });
+    }
+    this.groupeCroquis = g;
+    if (g) this.meuble.add(g);
+  }
   construire(plat, boiteTotale) {
     this.gizmo.detach();
     for (const o of [...this.meuble.children]) {
+      if (o === this.groupeCroquis) continue;
       o.traverse((c) => {
         if (c.geometry) c.geometry.dispose();
         if (c.userData.matPropre) c.userData.matRendu.dispose();

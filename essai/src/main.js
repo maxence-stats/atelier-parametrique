@@ -9,7 +9,7 @@ import { listerModeles, enregistrerModele, supprimerModele, preparerModele, REGL
 import { EditeurCAD, ACCROCHAGES, COMMANDES, BARRE, ICONES, SENS_ALIGN, Calques, COULEURS_CALQUES } from './cad/editeur.js';
 import { chargerClipper } from './model/dessin.js';
 import { ajusterBSpline } from './croquis/ajustement.js';
-import { EspaceCroquis, croquisVide } from './croquis/espace3d.js';
+import { EspaceCroquis, croquisVide, groupeCroquis } from './croquis/espace3d.js';
 import { echantillonner as echantillonnerCAD, joindre as joindreCAD, sommetsDe as sommetsDeCAD, arrondirSommet as arrondirSommetCAD, chanfreinSommet as chanfreinSommetCAD, contoursFermes as contoursFermesCAD, zonesFermees as zonesFermeesCAD, calqueVoisin as calqueVoisinCAD, aire as aireCAD, contoursPourExtrusion as contoursPourExtrusionCAD, arcTroisPoints as arcTroisPointsCAD, epaissir as epaissirCAD, boite as boiteCAD, transformer as transformerCAD, normAngle as normAngleCAD, balayage as balayageCAD, plan3d as plan3dCAD, clePlan as clePlanCAD, decalAffichage as decalAffichageCAD, boucles as bouclesCAD, bordExterieur as bordExterieurCAD, traitLisse as traitLisseCAD, longueurPolyligne as longueurPolyligneCAD } from './cad/geometrie.js';
 import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, plan2dPiece, versContour, typesPourCourbe, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
@@ -320,6 +320,7 @@ function restaurer(p) {
     recalculer(true);
     if (onglet === 'dessin' && cad) { cad.dessiner(); panneauDessin(); }
     if (croquis3d) croquis3d.rafraichir();
+    majCroquisModele();
   } finally {
     histoire.gele = false;
     clearTimeout(histoire.minuterie); histoire.minuterie = null; histoire.nom = null;
@@ -361,6 +362,7 @@ function recalculer(inspecteur = true) {
   vue.construire(plat, boite);
   vue.setMesures(projet.mesures || []);
   majEsquisse3D();
+  majCroquisModele();
   if (vue.ambiance !== 'studio') vue.setAmbiance(vue.ambiance, boite);
   vue.selectionner(sel);
   if (inspecteur) afficherInspecteur();
@@ -4060,16 +4062,25 @@ function croquisStylet() {
 }
 // Croquis 3D : espace épuré au stylet (face par face)
 let croquis3d = null;
+// les croquis apparaissent dans Modèle 3D (refait seulement s'ils ont changé)
+let cleCroquisModele = null;
+function majCroquisModele() {
+  const cle = JSON.stringify(projet.croquis || null) + document.documentElement.className;
+  if (cle === cleCroquisModele && vue.groupeCroquis) return;
+  cleCroquisModele = cle;
+  vue.majCroquis(groupeCroquis(projet.croquis));
+}
 function initCroquis3d() {
   if (!projet.croquis) projet.croquis = croquisVide();
   if (croquis3d) return croquis3d;
   croquis3d = new EspaceCroquis($('#vue-croquis'), {
     donnees: () => projet.croquis || (projet.croquis = croquisVide()),
-    changer: (nom) => { histoire.noter(nom); sauver(); },
+    changer: (nom) => { histoire.noter(nom); sauver(); majCroquisModele(); },
+    modele: () => ({ ref: vue.meuble, objets: [...Object.values(vue.groupes || {}), ...(vue.esquisse ? [vue.esquisse] : [])] }),
     annuler: () => histoire.annuler(),
     refaire: () => histoire.refaire(),
   });
-  window.__croquis3d = croquis3d;
+  window.__croquis3d = croquis3d; window.__vue = vue;
   return croquis3d;
 }
 
