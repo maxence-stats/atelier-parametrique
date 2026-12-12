@@ -26153,11 +26153,37 @@ $('#pl-retablir').onclick = () => {
   histoire.nom = 'Cotes automatiques rétablies'; sauver(); panneauPlans(); dessinerPlan();
   $('#pl-aide').textContent = 'Cotes automatiques rétablies (les cotes ajoutées à la main sont gardées).';
 };
-$('#feuille-wrap').addEventListener('wheel', (e) => {
-  e.preventDefault();
+// Molette (et Ctrl+molette, Ctrl +/−, +/− envoyés par la molette de la tablette) : zoom de la feuille sous le curseur,
+// jamais le zoom du navigateur ni l'échelle du plan
+let sourisPlan = null;
+$('#feuille-wrap').addEventListener('pointermove', (e) => { sourisPlan = { x: e.clientX, y: e.clientY }; });
+const zoomPlanEn = (f, cx, cy) => {
   const r = $('#feuille-wrap').getBoundingClientRect();
-  zoomer(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left, e.clientY - r.top);
-}, { passive: false });
+  const p = cx !== undefined ? { x: cx, y: cy } : sourisPlan || { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  zoomer(f, p.x - r.left, p.y - r.top);
+};
+window.addEventListener('wheel', (e) => {
+  if (onglet !== 'plans') return;
+  const surFeuille = !!e.target.closest?.('#feuille-wrap');
+  if (!surFeuille && !(e.ctrlKey || e.metaKey)) return; // la liste et le panneau défilent normalement
+  e.preventDefault(); e.stopPropagation();
+  const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+  const f = Math.min(1.6, Math.max(1 / 1.6, Math.exp(-d * 0.0012)));
+  if (surFeuille) zoomPlanEn(f, e.clientX, e.clientY); else zoomPlanEn(f);
+}, { passive: false, capture: true });
+window.addEventListener('keydown', (e) => {
+  if (onglet !== 'plans') return;
+  const k = e.key, c = e.code, champ = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
+  const plus = k === '+' || k === '=' || c === 'NumpadAdd' || c === 'Equal', moins = k === '-' || k === '_' || c === 'NumpadSubtract' || c === 'Minus';
+  if (e.ctrlKey || e.metaKey) {
+    if (plus || moins) { e.preventDefault(); e.stopPropagation(); zoomPlanEn(plus ? 1.2 : 1 / 1.2); }
+    else if (k === '0' || c === 'Numpad0' || c === 'Digit0') { e.preventDefault(); e.stopPropagation(); ajusterZoom(); }
+    return;
+  }
+  if (champ || e.altKey) return;
+  if (plus || k === 'PageUp') { e.preventDefault(); zoomPlanEn(1.2); }
+  else if (moins || k === 'PageDown') { e.preventDefault(); zoomPlanEn(1 / 1.2); }
+}, { capture: true });
 let glisse = null;
 $('#feuille-wrap').addEventListener('pointerdown', (e) => {
   const g = e.target.closest?.('#feuille .cote');
