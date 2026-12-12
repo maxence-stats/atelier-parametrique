@@ -22,7 +22,7 @@ await trace([[cx+50,cy-60],[cx+120,cy-20],[cx+160,cy+60]]);
 console.log('pinceau', await E(()=>JSON.stringify(window.__croquis3d.d.traits.at(-1).pinceau)));
 // stabilo jaune : traverse l'entre-deux et le rond
 await p.click('[data-o="remplir"]'); await p.click('[data-coul="#f2c94c"]');
-await trace([[cx-220,cy+90],[cx-80,cy],[cx+150,cy+90]]);
+await p.mouse.click(cx+150,cy+90); await p.waitForTimeout(150); await p.mouse.click(cx-80,cy); await p.waitForTimeout(150);
 console.log('remplis', await E(()=>JSON.stringify(window.__croquis3d.d.remplis)));
 // extruder l'entre-deux puis matière bois
 await p.click('[data-o="extruder"]');
