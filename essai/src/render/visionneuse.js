@@ -1949,8 +1949,11 @@ export class Visionneuse {
     // (sauf plan d'éclaté : eclate = niveau voulu)
     const ecl = this.eclate, esqV = this.esquisse?.visible, seul = this.eclateSeul;
     if (ecl !== eclate) { this.eclate = eclate; this.eclateSeul = false; this.appliquer(); }
+    // ni esquisses ni croquis 3D : seulement les meubles affichés
+    const crqV = this.groupeCroquis?.visible;
     if (this.esquisse) this.esquisse.visible = false;
-    const remettre = () => { if (this.esquisse) this.esquisse.visible = esqV; if (ecl !== eclate) { this.eclate = ecl; this.eclateSeul = seul; this.appliquer(); } };
+    if (this.groupeCroquis) this.groupeCroquis.visible = false;
+    const remettre = () => { if (this.esquisse) this.esquisse.visible = esqV; if (this.groupeCroquis) this.groupeCroquis.visible = crqV; if (ecl !== eclate) { this.eclate = ecl; this.eclateSeul = seul; this.appliquer(); } };
     const b = new THREE.Box3();
     this.scene.updateMatrixWorld(true);
     for (const [id, g] of Object.entries(this.groupes || {})) if (!ids || ids.includes(id)) for (const m of g.children) if (m.visible) b.expandByObject(m);

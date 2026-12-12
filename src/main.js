@@ -14,7 +14,7 @@ import { echantillonner as echantillonnerCAD, joindre as joindreCAD, sommetsDe a
 import { nouveauProjet, ajouterModule, dupliquer, superposer, supprimer, aplatir, instances, suivreTraces, plan2dPiece, versContour, typesPourCourbe, boiteModule, aimanter, genererModule } from './model/projet.js';
 import { ficheDeDebit, nomenclatureQuinc, totaux, exportCSV } from './model/debit.js';
 import { exporterExcel } from './export/excel.js';
-import { genererFeuille, FORMATS, TRAITS } from './plans/plans.js';
+import { genererFeuille, FORMATS, TRAITS, texteEchelle } from './plans/plans.js';
 import { MATERIAUX, MATERIAUX_ORIGINE, CHANTS, couleurApercu, appliquerBibliotheque } from './data/materiaux.js';
 import { REGLAGES_DEFAUT, piecesACalepiner, calepiner, svgPanneau } from './model/calepinage.js';
 import { CAMIONS_DEFAUT, REGLAGES_CHARGEMENT, colisDuProjet, charger, svgCamion } from './model/chargement.js';
@@ -65,7 +65,7 @@ function preparerProjet() {
   etatMeubles();
 }
 // ---------- Liste des plans (comme des calques) : chaque plan garde son contenu, son format, son échelle, son éclaté et ses retouches de cotes
-const PLAN_DEFAUT = { portee: 'projet', choix: [], format: 'A3', orientation: 'paysage', facades: true, echelle: 0, nomenclature: false, perspective: true, eclate: 0, niveaux: [true, true, true] };
+const PLAN_DEFAUT = { portee: 'projet', choix: [], format: 'A3', orientation: 'paysage', facades: true, echelle: 0, nomenclature: false, perspective: true, eclate: 0, niveaux: [true, true, true], vues: {}, effaces: [], taillePersp: 1 };
 const copieJ = (x) => JSON.parse(JSON.stringify(x));
 function nouveauPlan(o = {}) {
   projet.plansCompteur = (projet.plansCompteur || projet.plans?.length || 0) + 1;
@@ -2743,7 +2743,7 @@ window.addEventListener('keydown', (e) => {
   const t = e.target, champ = t?.matches?.('input, textarea, select, [contenteditable="true"]');
   if (champ && (t.value || t.tagName === 'SELECT' || t.isContentEditable || !['', 'text', 'search', undefined].includes(t.type))) return;
   if (onglet === 'croquis') return; // géré par l'onglet Croquis 3D
-  if (onglet === 'plans') { if (coteSel) { e.preventDefault(); e.stopImmediatePropagation(); effacerCote(coteSel); } return; }
+  if (onglet === 'plans') { if (selPlan) { e.preventDefault(); e.stopImmediatePropagation(); effacerSelPlan(); } return; }
   if (onglet === 'dessin') {
     if (cad?.sel.length && !cad.attente) { e.preventDefault(); e.stopImmediatePropagation(); cad.lancer('supprimer'); }
     return;
@@ -2765,7 +2765,7 @@ document.addEventListener('keydown', (e) => {
     if (modeAligner) finAligner();
     else if (vue.outilPousser) $('#btn-pousser').click();
     else if (outil) choisirOutil(null);
-    else if (onglet === 'plans' && coteSel) choisirCote(null);
+    else if (onglet === 'plans' && selPlan) choisirPlan(null);
     else if (onglet !== 'dessin') { esqSel = null; if (cad) cad.sel = []; choisir({ moduleId: null, pieceId: null }); }
   }
   if ((e.key === 'Delete' || e.key === 'Backspace') && onglet === '3d' && !sel.moduleId && cad?.sel.length) { e.preventDefault(); supprimerEsquisses(); }
@@ -2842,7 +2842,7 @@ function nomPlan(pl) {
     : m ? `${pl.eclate ? 'Éclaté' : 'Fabrication'} ${m.id} · ${nomTypo(m)}` : `${pl.portee} (meuble supprimé)`;
   return pl.eclate && !m ? base + ' — éclaté' : base;
 }
-const echelleTexte = (pl) => (pl.echelle ? (pl.echelleCalc && pl.echelleCalc !== pl.echelle ? `1:${pl.echelleCalc} ⚠` : `1:${pl.echelle}`) : pl.echelleCalc ? `auto 1:${pl.echelleCalc}` : 'auto');
+const echelleTexte = (pl) => (pl.echelle ? (pl.echelleCalc && pl.echelleCalc !== pl.echelle ? `${texteEchelle(pl.echelleCalc)} ⚠` : texteEchelle(pl.echelle)) : pl.echelleCalc ? `auto ${texteEchelle(pl.echelleCalc)}` : 'auto');
 
 function listePlans() {
   const el = $('#plans-liste');
@@ -2913,7 +2913,7 @@ function listePlans() {
 }
 function activerPlan(id) {
   projet.planActif = id;
-  coteSel = null; clicsCote = [];
+  coteSel = null; selPlan = null; clicsCote = [];
   if (outil) choisirOutil(null);
   sauver();
   panneauPlans();
@@ -2931,7 +2931,7 @@ function panneauPlans() {
       <div class="ligne-btn"><button class="btn-mini" id="pl-prendre" title="Les meubles sélectionnés dans la vue 3D (Maj+clic, fenêtre)">Prendre la sélection 3D</button><button class="btn-mini" id="pl-aucun">Aucun</button></div>` : ''}
       <div class="champ"><label>Format</label><div class="segment" id="pl-format">${Object.keys(FORMATS).map((f) => `<button data-v="${f}" class="${optionsPlan.format === f ? 'actif' : ''}">${f}</button>`).join('')}</div></div>
       <div class="champ"><label>Orientation</label><div class="segment" id="pl-orient"><button data-v="paysage" class="${optionsPlan.orientation === 'paysage' ? 'actif' : ''}">Paysage</button><button data-v="portrait" class="${optionsPlan.orientation === 'portrait' ? 'actif' : ''}">Portrait</button></div></div>
-      <div class="champ"><label>Échelle</label><select id="pl-echelle"><option value="0">Automatique</option>${[1, 2, 5, 10, 15, 20, 25, 50, 100].map((e) => `<option value="${e}" ${optionsPlan.echelle === e ? 'selected' : ''}>1:${e}</option>`).join('')}</select></div>
+      <div class="champ"><label>Échelle</label><select id="pl-echelle"><option value="0">Automatique</option>${[0.2, 0.5, 1, 2, 5, 10, 15, 20, 25, 50, 100].map((e) => `<option value="${e}" ${optionsPlan.echelle === e ? 'selected' : ''}>${texteEchelle(e)}</option>`).join('')}</select></div>
       <div class="note" id="pl-ech-note" style="margin:-2px 0 6px"></div>
       <label class="champ-case"><input type="checkbox" id="pl-eclate" ${pl.eclate ? 'checked' : ''}> Vue éclatée (pièces écartées, repères)</label>
       ${pl.eclate ? `<div class="champ"><label>Écartement</label><input type="range" id="pl-ecl-n" min="0.2" max="1.6" step="0.1" value="${pl.eclate}"><span class="mono" id="pl-ecl-v">${Math.round(pl.eclate * 260)} mm</span></div>
@@ -2946,6 +2946,7 @@ function panneauPlans() {
       Clic sur une cote : la choisir · <b>glisser</b> : la déplacer · <b>double-clic</b> : changer son texte · <b>Suppr</b> : l’effacer (même une cote automatique). « Rétablir » remet les cotes automatiques de la feuille. Les cotes ajoutées à la main sont en orange.</div>
       <div class="note" style="margin-top:4px">${pl.cotes.ajout.length} ajoutée(s) · ${pl.cotes.masquees.length} effacée(s) · ${Object.keys(pl.cotes.placees).length} déplacée(s)</div>
     </div>
+    <div class="carte" id="pl-carte-vues"></div>
     <div class="carte"><h2>Cartouche</h2>
       <div class="ligne-btn" style="margin-bottom:8px"><button class="btn-mini" id="pl-sig">✎ ${signatureImage ? 'Changer ma signature' : 'Ajouter une signature (image)'}</button>${signatureImage ? '<button class="btn-mini danger" id="pl-sig-x">✕ Retirer</button>' : ''}<input type="file" id="pl-sig-f" accept="image/*" hidden></div>
       ${champs.map(([k, l]) => `<div class="champ"><label>${l}</label><input type="text" data-cart="${k}" value="${(c[k] || '').replace(/"/g, '&quot;')}"></div>`).join('')}</div>
@@ -2971,6 +2972,7 @@ function panneauPlans() {
     $('#pl-ecl-n').oninput = (e) => { $('#pl-ecl-v').textContent = Math.round(+e.target.value * 260) + ' mm'; };
     $('#pl-ecl-n').onchange = (e) => { pl.eclate = +e.target.value; sauver(); dessinerPlan(); };
   }
+  majCarteVues();
   $('#pl-nom').onchange = (e) => { optionsPlan.nomenclature = e.target.checked; sauver(); dessinerPlan(); };
   $('#pl-facades').onchange = (e) => { optionsPlan.facades = e.target.checked; sauver(); dessinerPlan(); };
   $('#pl-photo').onclick = () => { imagePlan = vue.capture(1400, 900); imagePerso = true; dessinerPlan(); };
@@ -2988,6 +2990,17 @@ function panneauPlans() {
   listePlans();
 }
 
+// carte « Vues de la feuille » : remise à jour après chaque dessin (la liste dépend de la feuille)
+function majCarteVues() {
+  const el = $('#pl-carte-vues'), pl = planActif();
+  if (!el) return;
+  el.innerHTML = `<h2>Vues de la feuille</h2>
+      ${(feuilleCourante?.toutesVues || []).map((v) => `<label class="champ-case" style="margin:2px 0"><input type="checkbox" data-vuepl="${v.id}" ${pl.vues?.[v.id]?.cache ? '' : 'checked'}> ${escH(v.titre)}${pl.vues?.[v.id]?.dx || pl.vues?.[v.id]?.dy ? ' <span class="note">(déplacée)</span>' : ''}</label>`).join('')}
+      ${pl.perspective !== false ? `<div class="champ"><label>Taille perspective</label><input type="range" id="pl-tpersp" min="0.4" max="1.6" step="0.1" value="${pl.taillePersp || 1}"></div>` : ''}
+      <div class="note">Glisser le <b>titre</b> d’une vue (ou l’outil ✥ Vues) la déplace. Clic sur un trait ou une vue puis <b>Suppr</b> : l’enlever. ${pl.effaces?.length ? `${pl.effaces.length} trait(s) effacé(s).` : ''}</div>`;
+  el.querySelectorAll('[data-vuepl]').forEach((c) => (c.onchange = () => { const r = ((pl.vues ||= {})[c.dataset.vuepl] ||= {}); r.cache = !c.checked; histoire.nom = c.checked ? 'Vue remise' : 'Vue retirée'; sauver(); dessinerPlan(); }));
+  if ($('#pl-tpersp')) $('#pl-tpersp').onchange = (e) => { pl.taillePersp = +e.target.value; sauver(); dessinerPlan(); };
+}
 function feuillePour(pl, numero) {
   const portee = pl.portee, fab = portee !== 'projet' && portee !== 'choix', choix = portee === 'choix' ? choixDe(pl) : null;
   // la feuille de fabrication d'un meuble se dessine dans son propre repère (rotation ignorée)
@@ -3003,6 +3016,7 @@ function feuillePour(pl, numero) {
       ...pl, moduleId: fab ? portee : null, modules: choix,
       image: pl.perspective === false || (portee === 'choix' && !choix.length) ? null : imagePour(portee, choix, pl.eclate),
       decalages: pl.eclate ? vue.decalagesEclate(pl.eclate, fab) : null,
+      vuesReglages: pl.vues, elementsMasques: pl.effaces,
       niveaux: pl.niveaux, cotesManuelles: pl.cotes.ajout, cotesMasquees: pl.cotes.masquees, cotesPlacees: pl.cotes.placees, cotesTextes: pl.cotes.textes,
       masques: [...vue.masques], feuille: numero || `${projet.plans.indexOf(pl) + 1}/${projet.plans.length}`,
     },
@@ -3018,11 +3032,12 @@ function dessinerPlan(recentrer) {
   feuilleCourante = feuillePour(pl);
   pl.echelleCalc = feuilleCourante.echelle;
   $('#feuille').innerHTML = feuilleCourante.svg;
-  if (coteSel) $(`#feuille .cote[data-cote="${CSS.escape(coteSel)}"]`)?.classList.add('sel');
+  marquerSelPlan();
   if (recentrer || !zoom.init) ajusterZoom(); else appliquerZoom();
   majBoutonsNiveaux();
+  majCarteVues();
   const note = $('#pl-ech-note');
-  if (note) note.textContent = !pl.echelle ? `Choisie automatiquement : 1:${feuilleCourante.echelle}` : feuilleCourante.echelle !== pl.echelle ? `1:${pl.echelle} ne tient pas sur la feuille : 1:${feuilleCourante.echelle} utilisée` : '';
+  if (note) note.textContent = !pl.echelle ? `Choisie automatiquement : ${texteEchelle(feuilleCourante.echelle)}` : feuilleCourante.echelle !== pl.echelle ? `${texteEchelle(pl.echelle)} ne tient pas sur la feuille : ${texteEchelle(feuilleCourante.echelle)} utilisée` : '';
   listePlans();
 }
 function ajusterZoom() {
@@ -3056,12 +3071,12 @@ $('#pl-z0').onclick = () => ajusterZoom();
   histoire.nom = `Cotes niveau ${i}`; sauver(); dessinerPlan();
 }));
 $('#pl-retablir').onclick = () => {
-  const c = planActif().cotes;
+  const pl = planActif(), c = pl.cotes;
   c.masquees = []; c.placees = {}; c.textes = {};
-  planActif().niveaux = [true, true, true];
-  coteSel = null;
-  histoire.nom = 'Cotes automatiques rétablies'; sauver(); panneauPlans(); dessinerPlan();
-  $('#pl-aide').textContent = 'Cotes automatiques rétablies (les cotes ajoutées à la main sont gardées).';
+  pl.vues = {}; pl.effaces = []; pl.taillePersp = 1;
+  choisirPlan(null);
+  histoire.nom = 'Feuille rétablie'; sauver(); panneauPlans(); dessinerPlan();
+  $('#pl-aide').textContent = 'Mise en page, traits et cotes automatiques rétablis (les cotes ajoutées à la main sont gardées).';
 };
 // Modèle 3D : Ctrl+molette, Ctrl +/−, +/− (molette de la tablette) zooment la vue sous le curseur, jamais la page du navigateur.
 // On renvoie une molette simple à la vue : même zoom que la molette de la souris (vers le curseur).
@@ -3121,11 +3136,19 @@ window.addEventListener('keydown', (e) => {
   if (plus || k === 'PageUp') { e.preventDefault(); zoomPlanEn(1.2); }
   else if (moins || k === 'PageDown') { e.preventDefault(); zoomPlanEn(1 / 1.2); }
 }, { capture: true });
-let glisse = null;
+let glisse = null, dragVue = null, elBas = null;
 $('#feuille-wrap').addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
   const g = e.target.closest?.('#feuille .cote');
   if (g && e.button === 0 && !outil) { dragCote = { g, x0: e.clientX, y0: e.clientY, p0: pointPapier(e), bouge: false }; return; }
+  // vue : par son titre, par la perspective, ou n'importe où avec l'outil « Vues »
+  const gv = e.target.closest?.('#feuille .vue-plan');
+  if (gv && e.button === 0 && (!outil || outil === 'vues') && (outil === 'vues' || e.target.closest('.titre-zone, .titre, .persp'))) {
+    dragVue = { g: gv, x0: e.clientX, y0: e.clientY, p0: pointPapier(e), bouge: false }; return;
+  }
   if (outil && e.button === 0) return;
+  const el = e.button === 0 && e.target.closest?.('#feuille [data-el]');
+  elBas = el ? { el, vue: el.closest('.vue-plan')?.dataset.vue } : null;
   glisse = { x: e.clientX, y: e.clientY, zx: zoom.x, zy: zoom.y, bouge: false };
 });
 window.addEventListener('pointermove', (e) => {
@@ -3139,6 +3162,19 @@ window.addEventListener('pointermove', (e) => {
     }
     return;
   }
+  if (dragVue) {
+    if (Math.hypot(e.clientX - dragVue.x0, e.clientY - dragVue.y0) > 3) dragVue.bouge = true;
+    if (dragVue.bouge) {
+      const p = pointPapier(e);
+      dragVue.d = [p.x - dragVue.p0.x, p.y - dragVue.p0.y];
+      // les cotes ajoutées à la main de cette vue suivent
+      const id = dragVue.g.dataset.vue;
+      dragVue.g.setAttribute('transform', `translate(${dragVue.d[0]} ${dragVue.d[1]})`);
+      document.querySelectorAll('#feuille .cote.man').forEach((c) => { if (c.dataset.vue === id) c.setAttribute('transform', `translate(${dragVue.d[0]} ${dragVue.d[1]})`); });
+      dragVue.g.classList.add('sel');
+    }
+    return;
+  }
   if (glisse) { if (Math.hypot(e.clientX - glisse.x, e.clientY - glisse.y) > 3) glisse.bouge = true; zoom.x = glisse.zx + e.clientX - glisse.x; zoom.y = glisse.zy + e.clientY - glisse.y; appliquerZoom(); }
   if (outil === 'cote' && clicsCote.length) apercuCote(e);
 });
@@ -3148,7 +3184,7 @@ window.addEventListener('pointerup', () => {
     dragCote = null;
     const id = g.dataset.cote;
     if (bouge && id) {
-      const v = feuilleCourante.vues.find((x) => x.id === g.dataset.vue);
+      const v = feuilleCourante.vues.find((x) => x.id === g.dataset.vue && !x.image);
       if (v) {
         const l = +g.dataset.l + d, pos = g.dataset.sens === 'h' ? v.V(l) : v.U(l);
         if (id.startsWith('man:')) { const c = planActif().cotes.ajout[+id.slice(4)]; if (c) c.pos = pos; }
@@ -3157,24 +3193,63 @@ window.addEventListener('pointerup', () => {
       }
     }
     if (bouge) dessinerPlan();
-    choisirCote(id); // sans redessiner sur un simple clic : le double-clic garde sa cible
+    choisirPlan('cote', id); // sans redessiner sur un simple clic : le double-clic garde sa cible
     return;
   }
-  if (glisse && !glisse.bouge && !outil && coteSel) { choisirCote(null); }
-  glisse = null;
+  if (dragVue) {
+    const { g, bouge, d } = dragVue;
+    dragVue = null;
+    const id = g.dataset.vue;
+    if (bouge) {
+      const pl = planActif(), r = ((pl.vues ||= {})[id] ||= {});
+      r.dx = (r.dx || 0) + d[0]; r.dy = (r.dy || 0) + d[1];
+      histoire.nom = 'Vue déplacée'; sauver(); dessinerPlan();
+    }
+    choisirPlan('vue', id);
+    return;
+  }
+  if (glisse && !glisse.bouge && !outil) {
+    if (elBas) choisirPlan('el', elBas.vue + '|' + elBas.el.dataset.el);
+    else choisirPlan(null);
+  }
+  glisse = null; elBas = null;
 });
-function choisirCote(id) {
-  coteSel = id || null;
-  document.querySelectorAll('#feuille .cote.sel').forEach((x) => x.classList.remove('sel'));
-  if (coteSel) $(`#feuille .cote[data-cote="${CSS.escape(coteSel)}"]`)?.classList.add('sel');
-  $('#pl-aide').textContent = coteSel ? 'Cote choisie : glisser pour la déplacer · double-clic pour changer le texte · Suppr pour l’effacer' : '';
+// sélection sur la feuille : une cote, un trait (pièce dans une vue) ou une vue entière
+let selPlan = null;
+function choisirPlan(type, id) {
+  selPlan = type ? { type, id } : null;
+  coteSel = type === 'cote' ? id : null;
+  marquerSelPlan();
+  $('#pl-aide').textContent = !type ? ''
+    : type === 'cote' ? 'Cote choisie : glisser pour la déplacer · double-clic pour changer le texte · Suppr pour l’effacer'
+    : type === 'el' ? 'Trait choisi : Suppr pour l’effacer de cette vue (« Rétablir » le remet)'
+    : 'Vue choisie : glisser son titre pour la déplacer · Suppr pour la retirer de la feuille';
+}
+const choisirCote = (id) => choisirPlan(id ? 'cote' : null, id);
+function marquerSelPlan() {
+  document.querySelectorAll('#feuille .sel').forEach((x) => x.classList.remove('sel'));
+  if (!selPlan) return;
+  const { type, id } = selPlan;
+  if (type === 'cote') $(`#feuille .cote[data-cote="${CSS.escape(id)}"]`)?.classList.add('sel');
+  if (type === 'vue') $(`#feuille .vue-plan[data-vue="${CSS.escape(id)}"]`)?.classList.add('sel');
+  if (type === 'el') { const [v, el] = [id.slice(0, id.indexOf('|')), id.slice(id.indexOf('|') + 1)]; document.querySelectorAll(`#feuille .vue-plan[data-vue="${CSS.escape(v)}"] [data-el="${CSS.escape(el)}"]`).forEach((x) => x.classList.add('sel')); }
+}
+function effacerSelPlan() {
+  if (!selPlan) return;
+  const { type, id } = selPlan, pl = planActif();
+  if (type === 'cote') return effacerCote(id);
+  if (type === 'el') { (pl.effaces ||= []).includes(id) || pl.effaces.push(id); histoire.nom = 'Trait effacé'; }
+  if (type === 'vue') { ((pl.vues ||= {})[id] ||= {}).cache = true; histoire.nom = 'Vue retirée'; }
+  selPlan = null; coteSel = null;
+  sauver(); panneauPlans(); dessinerPlan();
+  $('#pl-aide').textContent = type === 'el' ? 'Trait effacé de la vue (« Rétablir » le remet).' : 'Vue retirée (la remettre dans « Vues de la feuille », à droite).';
 }
 function effacerCote(id) {
   if (!id) return;
   const c = planActif().cotes;
   if (id.startsWith('man:')) c.ajout.splice(+id.slice(4), 1);
   else { if (!c.masquees.includes(id)) c.masquees.push(id); delete c.placees[id]; delete c.textes[id]; }
-  coteSel = null;
+  coteSel = null; selPlan = null;
   histoire.nom = 'Cote effacée'; sauver(); dessinerPlan();
   $('#pl-aide').textContent = id.startsWith('man:') ? 'Cote effacée.' : 'Cote automatique effacée (« Rétablir » la remet).';
 }
@@ -3208,13 +3283,16 @@ function choisirOutil(o) {
   clicsCote = [];
   $('#pl-cote').classList.toggle('actif', outil === 'cote');
   $('#pl-gomme').classList.toggle('actif', outil === 'gomme');
+  $('#pl-vues').classList.toggle('actif', outil === 'vues');
   $('#feuille-wrap').classList.toggle('outil', !!outil);
   $('#feuille-wrap').classList.toggle('gomme', outil === 'gomme');
-  $('#pl-aide').textContent = outil === 'cote' ? '1er point (s’accroche aux angles)…' : outil === 'gomme' ? 'Clique sur une cote (automatique ou ajoutée) pour l’effacer.' : '';
+  $('#feuille-wrap').classList.toggle('outil-vues', outil === 'vues');
+  $('#pl-aide').textContent = outil === 'cote' ? '1er point (s’accroche aux angles)…' : outil === 'gomme' ? 'Clique sur une cote ou un trait pour l’effacer.' : outil === 'vues' ? 'Glisse une vue pour la déplacer · clic puis Suppr pour la retirer.' : '';
   document.querySelector('#feuille .apercu')?.remove();
 }
 $('#pl-cote').onclick = () => choisirOutil('cote');
 $('#pl-gomme').onclick = () => choisirOutil('gomme');
+$('#pl-vues').onclick = () => choisirOutil('vues');
 
 function pointPapier(e) {
   const svg = $('#feuille svg');
@@ -3222,7 +3300,7 @@ function pointPapier(e) {
   return pt.matrixTransform(svg.getScreenCTM().inverse());
 }
 function vueSous(p) {
-  return feuilleCourante.vues.find((v) => !v.clipCercle && p.x >= v.X(v.ext.u0) - 8 && p.x <= v.X(v.ext.u1) + 8 && p.y >= v.Y(v.ext.v1) - 8 && p.y <= v.Y(v.ext.v0) + 8);
+  return feuilleCourante.vues.find((v) => !v.image && !v.clipCercle && p.x >= v.X(v.ext.u0) - 8 && p.x <= v.X(v.ext.u1) + 8 && p.y >= v.Y(v.ext.v1) - 8 && p.y <= v.Y(v.ext.v0) + 8);
 }
 function accrocher(v, p) {
   let best = null, dmin = 2.5;
@@ -3233,12 +3311,13 @@ function accrocher(v, p) {
   return best || [Math.round(v.U(p.x)), Math.round(v.V(p.y))];
 }
 $('#feuille-wrap').addEventListener('click', (e) => {
-  if (!outil || !feuilleCourante) return;
+  if (!outil || outil === 'vues' || !feuilleCourante) return;
   const p = pointPapier(e);
   const liste = planActif().cotes.ajout;
   if (outil === 'gomme') {
-    const g = e.target.closest?.('#feuille .cote');
+    const g = e.target.closest?.('#feuille .cote'), el = e.target.closest?.('#feuille [data-el]');
     if (g) effacerCote(g.dataset.cote);
+    else if (el) { selPlan = { type: 'el', id: el.closest('.vue-plan').dataset.vue + '|' + el.dataset.el }; effacerSelPlan(); }
     return;
   }
   const v = clicsCote[0]?.vue ? feuilleCourante.vues.find((x) => x.id === clicsCote[0].vue) : vueSous(p);
@@ -4757,6 +4836,14 @@ if (q.has('testfen')) setTimeout(async () => {
   } catch (err) { res.push('ERREUR ' + err.stack); }
   console.log('TESTCAD ' + res.join(' | '));
 }, 500);
+// petit objet loin du mur (boîtier 100 × 70 × 28) : pour vérifier la mise en page des plans
+if (q.has('demopetit')) {
+  projet = nouveauProjet(); preparerProjet();
+  const libre = (L, H, ep, y, nom) => { projet.compteur++; const m = { id: 'M' + projet.compteur, typo: 'libre', surcharges: {}, position: [0, y, 650], params: { ...TYPOLOGIES.libre.defauts, nom, orientation: 'plat', L, H, ep, contours: [[[0, 0], [L, 0], [L, H], [0, H]]] } }; projet.modules.push(m); return m; };
+  libre(100, 70, 25, 0, 'Boîtier'); libre(100, 70, 3, 25, 'Couvercle');
+  Object.assign(projet.cartouche, { projet: 'Boîtier', designation: 'Boîtier électronique', client: '' });
+  vue.cadre = false; recalculer(true);
+}
 if (q.has('demopodium')) {
   projet = nouveauProjet(); preparerProjet();
   const b = ajouterModule(projet, 'podium');

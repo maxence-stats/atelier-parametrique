@@ -193,6 +193,15 @@ details.groupe[open] summary::after { content: '–'; }
 .feuille-wrap.outil #feuille .cote { cursor: crosshair; }
 .feuille-wrap.gomme #feuille .cote { cursor: not-allowed; }
 .feuille-wrap.gomme #feuille .cote:hover line:not(.hit), .feuille-wrap.gomme #feuille .cote:hover text { stroke: #c0392b; fill: #c0392b; }
+#feuille [data-el] { cursor: pointer; }
+#feuille [data-el]:hover { stroke: #2a7de1; }
+#feuille [data-el].sel, #feuille [data-el].sel rect { stroke: #2a7de1; stroke-width: .6; fill: rgba(42,125,225,.08); }
+#feuille .titre-zone { cursor: move; pointer-events: all; }
+#feuille .vue-plan .titre { cursor: move; }
+#feuille .vue-plan image.persp { cursor: move; }
+#feuille .vue-plan.sel > .titre { fill: #2a7de1; }
+#feuille .vue-plan.sel > image.persp { outline: .5px dashed #2a7de1; }
+.feuille-wrap.outil-vues #feuille .vue-plan { cursor: move; }
 .pl-texte-cote { position: absolute; z-index: 5; width: 150px; padding: 4px 6px; border: 1px solid #2a7de1; border-radius: 5px; font: 13px system-ui; }
 .feuille-wrap { flex: 1; overflow: hidden; position: relative; cursor: grab; }
 .feuille-wrap.outil { cursor: crosshair; }

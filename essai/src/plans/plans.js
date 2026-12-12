@@ -10,7 +10,9 @@
 import { MATERIAUX } from '../data/materiaux.js';
 
 export const FORMATS = { A4: [297, 210], A3: [420, 297] };
-const ECHELLES = [1, 2, 5, 10, 15, 20, 25, 50, 100, 200]; // ISO 5455 (1:15 et 1:25 restent possibles à la main)
+const ECHELLES = [0.2, 0.5, 1, 2, 5, 10, 15, 20, 25, 50, 100, 200]; // ISO 5455, agrandissements 5:1 et 2:1 pour les petits objets
+// dénominateur → texte d'échelle (0.5 → 2:1, 20 → 1:20)
+export const texteEchelle = (den) => (den < 1 ? `${Math.round(1 / den)}:1` : `1:${den}`);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const r2 = (n) => Math.round(n * 100) / 100;
 
@@ -95,10 +97,11 @@ function boitesModele(plat, filtre, decal) {
       cat: p.categorie === 'garnissage' ? 'facade' : p.categorie, mat: p.materiau, id: p.moduleId + '/' + p.id, moduleId: p.moduleId });
   }
   if (decal) return out;
-  for (const o of plat.objets) {
-    if (!filtre(o)) continue;
+  plat.objets.forEach((o, n) => {
+    if (!filtre(o)) return;
     const [x, y, z] = o.monde;
-    const q = (c, t) => out.push({ c, t, cat: 'quinc', mat: null, moduleId: o.moduleId, type: o.type });
+    let k = 0;
+    const q = (c, t) => out.push({ c, t, cat: 'quinc', mat: null, moduleId: o.moduleId, type: o.type, id: `${o.moduleId}/q${n}-${k++}` });
     if (o.type === 'poignee-barre') { q([x, y, z + 18], [12, (o.entraxe || 160) + 40, 36]); }
     else if (o.type === 'poignee-bouton') q([x, y, z + 14], [30, 30, 28]);
     else if (o.type === 'pied' || o.type === 'pied-inox') q([x, o.hauteur / 2, z], [30, o.hauteur, 30]);
@@ -110,7 +113,7 @@ function boitesModele(plat, filtre, decal) {
       q([(x + xc) / 2, y, (z + zE) / 2], [Math.abs(xc - x) + 14, 16, Math.abs(z - zE) + 10]); // bras
       q([xc - o.sens * 5, y, zE], [10, 52, 22]);                         // embase
     } else if (o.type === 'rail') q([x, y, z], [o.longueur, 60, 10]);
-  }
+  });
   return out;
 }
 
@@ -185,14 +188,15 @@ class Vue {
     if (this.mur) s += this.mur(this);
     for (const it of vus) {
       const cls = it.b.cat === 'quinc' ? 'vu q' : it.b.cat === 'facade' ? 'vu fac' : 'vu';
-      if (it.b.polyCote && (this.axes === 'gauche' || this.axes === 'droite')) { const sg = this.axes === 'gauche' ? 1 : -1; s += `<path d="${it.b.polyCote.map((c) => 'M' + c.map(([z, y]) => `${r2(X(sg * z))} ${r2(Y(y))}`).join(' L') + ' Z').join(' ')}" class="${cls}"/>`; continue; }
-      if (it.b.poly && this.axes === 'dessus') { s += `<path d="${it.b.poly.map((c) => 'M' + c.map(([x, z]) => `${r2(X(x))} ${r2(Y(-z))}`).join(' L') + ' Z').join(' ')}" fill-rule="evenodd" class="${cls}"/>`; continue; }
-      s += `<rect x="${r2(X(it.u0))}" y="${r2(Y(it.v1))}" width="${r2((it.u1 - it.u0) * this.k)}" height="${r2((it.v1 - it.v0) * this.k)}" class="${cls}"/>`;
+      const el = it.b.id ? ` data-el="${esc(it.b.id)}"` : '';
+      if (it.b.polyCote && (this.axes === 'gauche' || this.axes === 'droite')) { const sg = this.axes === 'gauche' ? 1 : -1; s += `<path${el} d="${it.b.polyCote.map((c) => 'M' + c.map(([z, y]) => `${r2(X(sg * z))} ${r2(Y(y))}`).join(' L') + ' Z').join(' ')}" class="${cls}"/>`; continue; }
+      if (it.b.poly && this.axes === 'dessus') { s += `<path${el} d="${it.b.poly.map((c) => 'M' + c.map(([x, z]) => `${r2(X(x))} ${r2(Y(-z))}`).join(' L') + ' Z').join(' ')}" fill-rule="evenodd" class="${cls}"/>`; continue; }
+      s += `<rect${el} x="${r2(X(it.u0))}" y="${r2(Y(it.v1))}" width="${r2((it.u1 - it.u0) * this.k)}" height="${r2((it.v1 - it.v0) * this.k)}" class="${cls}"/>`;
     }
     for (const it of coupes) {
       const h = it.b.cat === 'quinc' ? 'metal' : hachureDe(it.b.mat);
       const att = `x="${r2(X(it.u0))}" y="${r2(Y(it.v1))}" width="${r2((it.u1 - it.u0) * this.k)}" height="${r2((it.v1 - it.v0) * this.k)}"`;
-      s += `<rect ${att} fill="#fff"/><rect ${att} fill="url(#h-${h})"/><rect ${att} class="coupe" fill="none"/>`;
+      s += `<g${it.b.id ? ` data-el="${esc(it.b.id)}"` : ''}><rect ${att} fill="#fff"/><rect ${att} fill="url(#h-${h})"/><rect ${att} class="coupe" fill="none"/></g>`;
     }
     if (this.sol) {
       const x0 = X(this.ext.u0) - 6, x1 = X(this.ext.u1) + 6, y = Y(this.solV);
@@ -292,6 +296,11 @@ const COTES = ['bas', 'haut', 'gauche', 'droite'];
 function etagerCotes(vue, o) {
   const niv = o.niveaux || [true, true, true], masq = new Set(o.cotesMasquees || []);
   vue.cotes = vue.cotes.filter((c) => !c.id || (!masq.has(c.id) && niv[(c.niveau || 2) - 1] !== false));
+  // une cote qui répète exactement une cote d'un niveau plus haut (même côté) ne sert à rien
+  const seg = (c) => `${c.sens}|${c.pos?.cote}|${Math.round(c.sens === 'h' ? c.a[0] : c.a[1])}|${Math.round(c.sens === 'h' ? c.b[0] : c.b[1])}`;
+  const meilleur = new Map();
+  for (const c of vue.cotes) if (c.id) meilleur.set(seg(c), Math.max(meilleur.get(seg(c)) || 0, c.niveau || 2));
+  vue.cotes = vue.cotes.filter((c) => !c.id || (c.niveau || 2) >= meilleur.get(seg(c)));
   const besoin = {};
   for (const cote of COTES) {
     const ici = vue.cotes.filter((c) => c.id && typeof c.pos === 'object' && c.pos.cote === cote);
@@ -421,14 +430,14 @@ function ranger(vues, zone, bloc, k) {
   return meilleur;
 }
 // Plus grand rectangle libre, au format de l'image, pour la perspective
-function placeImage(places, zone, bloc, ratio, maxW) {
+function placeImage(places, zone, bloc, ratio, maxW, maxH = 1e4) {
   const X0 = zone.x0 + 4, Y0 = zone.y0 + 3, X1 = zone.x1 - 4, Y1 = zone.y1 - 4, titre = 6;
   const obs = [...places, { x: bloc.x0, y: bloc.y0, w: 1e4, h: 1e4 }];
   const xs = [X0, ...places.map((p) => p.x + p.w + GAP)], ys = [Y0, ...places.map((p) => p.y + p.h + GAP)];
   const xe = [X1, bloc.x0 - GAP, ...places.map((p) => p.x - GAP)], ye = [Y1, bloc.y0 - GAP, ...places.map((p) => p.y - GAP)];
   let m = null;
   for (const x of xs) for (const y of ys) for (const xf of xe) for (const yf of ye) {
-    const w = Math.min(xf - x, (yf - y - titre) * ratio, maxW);
+    const w = Math.min(xf - x, (yf - y - titre) * ratio, maxW, maxH * ratio);
     if (w < 40 || (m && w <= m.w + 1e-6)) continue;
     const c = { x, y, w, h: w / ratio + titre };
     if (!obs.some((o) => chevauche(c, o))) m = c;
@@ -477,7 +486,15 @@ export function genererFeuille({ plat, lignes, cartouche: ca, options }) {
   const filtre = (p) => (!options.moduleId || p.moduleId === options.moduleId) && (!choix || choix.has(p.moduleId)) && !(options.masques || []).includes(p.moduleId + '/' + p.id);
 
   const vues = options.eclate ? vuesEclate(plat, filtre, options, modPlat) : type === 'fabrication' ? vuesFabrication(plat, modPlat, filtre, options) : vuesImplantation(plat, filtre, options);
-  for (const v of vues) if (!v.image && v.cotes) etagerCotes(v, options);
+  const toutes = vues.map((v) => ({ id: v.id, titre: v.titre }));
+  // vues retirées à la main, traits (pièces) effacés d'une vue : réglages de la feuille
+  const regV = options.vuesReglages || {}, effaces = new Set(options.elementsMasques || []);
+  for (let i = vues.length - 1; i >= 0; i--) if (regV[vues[i].id]?.cache) vues.splice(i, 1);
+  for (const v of vues) {
+    if (v.image || !v.items) continue;
+    v.items = v.items.filter((it) => !effaces.has(v.id + '|' + it.b.id));
+    if (v.cotes) etagerCotes(v, options);
+  }
 
   // Nomenclature + légende + cartouche
   const cart = cartouche(null, ca, zone.x1, zone.y1, '', format, options.feuille || '1/1');
@@ -512,7 +529,11 @@ export function genererFeuille({ plat, lignes, cartouche: ca, options }) {
   }
   if (!places) { den = options.echelle || 100; places = []; }
   if (image) {
-    const ou = placeImage(places, zone, bloc, image.ratio, (zone.x1 - zone.x0) * 0.62);
+    // perspective à taille raisonnable : pas plus grande que les vues cotées qui l'accompagnent
+    const surf = places.reduce((a, p) => a + p.w * p.h, 0);
+    const maxH = Math.max(50, Math.min((zone.y1 - zone.y0) * 0.5, Math.sqrt(surf / image.ratio) * 1.1));
+    const fp = options.taillePersp || 1;
+    const ou = placeImage(places, zone, bloc, image.ratio, (zone.x1 - zone.x0) * 0.45 * fp, maxH * fp);
     if (ou) places.push({ v: image, ...ou });
   }
   aerer(places, zone, bloc);
@@ -523,20 +544,26 @@ export function genererFeuille({ plat, lignes, cartouche: ca, options }) {
     const y0 = Math.max(zone.y0 + 3, ...autres.filter((o) => o.y < im.y).map((o) => o.y + o.h + GAP)), y1 = Math.min(zone.y1 - 4, ...autres.filter((o) => o.y > im.y).map((o) => o.y - GAP));
     im.y = Math.max(y0, (y0 + y1 - im.h) / 2);
   }
+  // vues déplacées à la main (mm papier, par rapport à la place automatique)
+  for (const p of places) { const r = regV[p.v.id]; if (r?.dx || r?.dy) { p.x += r.dx || 0; p.y += r.dy || 0; } }
   const k = 1 / den;
 
   let corps = '';
   const meta = [];
   for (const p of places) {
     const v = p.v, kv = v.k || k;
+    // chaque vue dans son groupe : on peut la choisir, la déplacer (par son titre) ou la retirer
+    const titre = (t) => `<rect x="${r2(p.x)}" y="${r2(p.y)}" width="${r2(Math.max(30, t.length * 2.6))}" height="5" class="cible titre-zone"/><text x="${p.x}" y="${p.y + 3.5}" class="titre">${t}</text>`;
+    corps += `<g class="vue-plan" data-vue="${esc(v.id)}">`;
     if (v.image) {
-      corps += `<image href="${v.image}" x="${r2(p.x)}" y="${r2(p.y + 6)}" width="${r2(p.w)}" height="${r2(p.h - 6)}" preserveAspectRatio="xMidYMid meet"/>`;
-      corps += `<text x="${p.x}" y="${p.y + 3.5}" class="titre">${v.titre}</text>`;
+      corps += `<image href="${v.image}" x="${r2(p.x)}" y="${r2(p.y + 6)}" width="${r2(p.w)}" height="${r2(p.h - 6)}" preserveAspectRatio="xMidYMid meet" class="persp"/>`;
+      corps += titre(v.titre) + '</g>';
+      meta.push({ id: v.id, image: true, titre: v.titre });
       continue;
     }
     v.placer(kv, p.x + v.marges.g, p.y + v.marges.h);
     const echelleV = kv === k ? '' : `  ${kv >= 1 ? `${Math.round(kv)}:1` : `1:${Math.round(1 / kv)}`}`;
-    corps += `<text x="${p.x}" y="${p.y + 3.5}" class="titre">${v.titre}${echelleV}</text>`;
+    corps += titre(v.titre + echelleV);
     if (v.clipCercle) {
       const [cu, cv, R] = v.clipCercle;
       const id = 'clip-' + v.id;
@@ -545,20 +572,21 @@ export function genererFeuille({ plat, lignes, cartouche: ca, options }) {
       for (const c of v.cotes) corps += v.dessinerCote(c);
       v.cotes = [];
     } else corps += v.svg();
+    corps += '</g>';
     meta.push(v);
   }
   // Cotes manuelles
   (options.cotesManuelles || []).forEach((cm, i) => {
-    const v = meta.find((x) => x.id === cm.vue);
+    const v = meta.find((x) => x.id === cm.vue && !x.image);
     if (v) corps += v.dessinerCote({ ...cm, man: true, id: 'man:' + i });
   });
   const caF = modPlat ? { ...ca, designation: `${modPlat.gen.nomMeuble.replace(' · ', ' — ')} · ${options.eclate ? 'éclaté' : 'fabrication'}` }
     : options.eclate ? { ...ca, designation: `${ca.designation || ''} · éclaté` } : ca;
-  const cartF = cartouche(null, caF, zone.x1, zone.y1, `1:${den}`, format, options.feuille || '1/1');
+  const cartF = cartouche(null, caF, zone.x1, zone.y1, texteEchelle(den), format, options.feuille || '1/1');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L} ${H}" width="${L}mm" height="${H}mm" font-family="Arial, Helvetica, sans-serif">
 ${styleFeuille()}${DEFS}${sCadre}${corps}${leg.s}${nom.s}${cartF.s}</svg>`;
   const boites = places.map((p) => ({ id: p.v.id, x: p.x, y: p.y, w: p.w, h: p.h }));
-  return { svg, vues: meta, L, H, echelle: den, echelleDemandee: options.echelle || 0, boites, bloc, zone };
+  return { svg, vues: meta, toutesVues: toutes, L, H, echelle: den, echelleDemandee: options.echelle || 0, boites, bloc, zone };
 }
 
 // ---------- Éclaté : pièces écartées comme dans la 3D (jamais en biais), repères et nomenclature des pièces
@@ -604,13 +632,19 @@ function vuesImplantation(plat, filtre, options) {
   const marges = { g: 16, d: 16, h: 12, b: 20 };
   const concernes = plat.modules.filter(({ module: m }) => filtre({ moduleId: m.id, id: '' }));
   const isole = concernes.length > 0 && concernes.every(({ module: m }) => ['banque', 'fauteuil'].includes(m.typo)); // une banque n'est pas contre un mur
+  // le mur n'est dessiné que si les meubles sont posés contre (dos à moins de 60 mm du mur, z = 0)
+  const zDos = Math.min(...bs.map((b) => b.c[2] - b.t[2] / 2));
+  const sansMur = isole || Math.abs(zDos) > 60;
   const face = new Vue({ id: 'face', titre: 'ÉLÉVATION', axes: 'face', boites: bs, sol: true });
   const xs = [], xsH = [];
   for (const { module: m } of plat.modules) {
     if (!filtre({ moduleId: m.id, id: '' })) continue;
     if (isole) continue;
-    const l = m.params.largeur;
-    (m.position[1] >= 1000 ? xsH : xs).push(m.position[0] - l / 2, m.position[0] + l / 2);
+    // largeur réelle du meuble d'après ses pièces (marche aussi pour les panneaux dessinés)
+    const mb = bs.filter((b) => b.moduleId === m.id && b.cat !== 'quinc');
+    if (!mb.length) continue;
+    const x0 = Math.min(...mb.map((b) => b.c[0] - b.t[0] / 2)), x1 = Math.max(...mb.map((b) => b.c[0] + b.t[0] / 2));
+    (m.position[1] >= 1000 ? xsH : xs).push(x0, x1);
   }
   face.chaine(xs, 'h', 'bas', 7);
   if (xsH.length) face.chaine(xsH, 'h', 'haut', 6);
@@ -623,14 +657,14 @@ function vuesImplantation(plat, filtre, options) {
   face.marges = { ...marges, h: 15 };
 
   const dessus = new Vue({ id: 'dessus', titre: 'VUE DE DESSUS', axes: 'dessus', boites: bs });
-  dessus.murVisible = !isole;
-  if (!isole) dessus.mur = (v) => {
+  dessus.murVisible = !sansMur;
+  if (!sansMur) dessus.mur = (v) => {
     const y0 = v.Y(0), x0 = v.X(v.ext.u0) - 6, x1 = v.X(v.ext.u1) + 6;
     return `<rect x="${r2(x0)}" y="${r2(y0 - 4)}" width="${r2(x1 - x0)}" height="4" fill="url(#h-mur)" class="coupe"/>`;
   };
-  if (!isole) dessus.ext.v1 = Math.max(dessus.ext.v1, 0) + 45;
+  if (!sansMur) dessus.ext.v1 = Math.max(dessus.ext.v1, 0) + 45;
   dessus.chaine([dessus.ext.u0, dessus.ext.u1], 'h', 'bas', 7, undefined, 3);
-  dessus.chaine([dessus.ext.v0, isole ? dessus.ext.v1 : 0], 'v', 'droite', 7, undefined, 3);
+  dessus.chaine([dessus.ext.v0, sansMur ? dessus.ext.v1 : 0], 'v', 'droite', 7, undefined, 3);
   dessus.chaineDetail('h', 'bas'); dessus.chaineDetail('v', 'droite');
   for (const { module: m, gen } of concernes) if (gen.coteRayon) dessus.extra.push((v) => {
     // cote de rayon de la façade, flèche sur la ligne client, texte dans le comptoir
@@ -644,13 +678,13 @@ function vuesImplantation(plat, filtre, options) {
   dessus.marges = { ...marges };
 
   const gauche = new Vue({ id: 'gauche', titre: 'VUE DE GAUCHE', axes: 'gauche', boites: bs, sol: true });
-  gauche.murVisible = !isole;
-  if (!isole) gauche.mur = (v) => {
+  gauche.murVisible = !sansMur;
+  if (!sansMur) gauche.mur = (v) => {
     const x = v.X(0), y0 = v.Y(v.ext.v1) - 4, y1 = v.Y(v.solV);
     return `<rect x="${r2(x - 4)}" y="${r2(y0)}" width="4" height="${r2(y1 - y0)}" fill="url(#h-mur)" class="coupe"/>`;
   };
-  if (!isole) gauche.ext.u0 = Math.min(gauche.ext.u0, 0) - 45;
-  gauche.chaine([isole ? gauche.ext.u0 : 0, gauche.ext.u1], 'h', 'bas', 7, undefined, 3);
+  if (!sansMur) gauche.ext.u0 = Math.min(gauche.ext.u0, 0) - 45;
+  gauche.chaine([sansMur ? gauche.ext.u0 : 0, gauche.ext.u1], 'h', 'bas', 7, undefined, 3);
   gauche.chaine([gauche.solV, gauche.ext.v1], 'v', 'droite', 7, undefined, 3);
   gauche.chaineDetail('h', 'bas'); gauche.chaineDetail('v', 'droite');
   gauche.marges = { ...marges, h: 15 }; // même hauteur que l'élévation : les deux sols sont sur la même ligne

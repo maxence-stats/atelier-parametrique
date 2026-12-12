@@ -22,7 +22,6 @@ ORDRE = [
     "src/data/quincaillerie.js",
     "src/model/caisson.js",
     "src/croquis/ajustement.js",
-    "src/croquis/espace3d.js",
     "src/cad/geometrie.js",
     "src/cad/menu.js",
     "src/model/banque.js",
@@ -36,6 +35,7 @@ ORDRE = [
     "src/model/calepinage.js",
     "src/model/chargement.js",
     "src/model/dessin.js",
+    "src/croquis/espace3d.js",  # après dessin.js : il en importe chargerClipper
     "src/model/montage.js",
     "src/export/excel.js",
     "src/plans/signature.js",
