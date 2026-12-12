@@ -824,6 +824,20 @@ export class Visionneuse {
     }
     return out;
   }
+  // Décalages de l'éclaté pour les plans : { 'M1/piece': [dx, dy, dz] } en mm, repère du projet (local = repère du meuble)
+  decalagesEclate(niveau = 1, local = false) {
+    const seul = this.eclateSeul; this.eclateSeul = false;
+    const vecs = this.vecteursEclate(); this.eclateSeul = seul;
+    const out = {};
+    for (const [mid, g] of Object.entries(this.groupes || {})) for (const o of g.children) {
+      const v = vecs.get(o);
+      if (!v || !o.userData.pieceId) continue;
+      const w = v.clone().multiplyScalar(niveau * DIST_ECLATE);
+      if (!local) w.applyQuaternion(g.quaternion);
+      out[mid + '/' + o.userData.pieceId] = [w.x, w.y, w.z];
+    }
+    return out;
+  }
   // pièces à surligner pendant le réglage de l'éclaté (clés 'M1/piece' ou 'M1')
   setSurlignage(cles) { this.surlignerCles = cles ? new Set(cles) : null; this.majCadre(); }
   setEclate(k) { this.eclate = k; this.appliquer(); }
@@ -1927,15 +1941,16 @@ export class Visionneuse {
   }
 
   // Perspective cadrée sur les meubles demandés (tous si rien), sur fond blanc : pour les plans
-  captureCadree(ids = null) {
+  captureCadree(ids = null, eclate = 0) {
     const etat = { pos: this.camera.position.clone(), quat: this.camera.quaternion.clone(), fond: this.scene.background, fog: this.scene.fog, sol: this.sol.visible, decor: this.decor.visible, aspect: this.camera.aspect };
     const cache = Object.entries(this.groupes || {}).filter(([id, g]) => g.visible && ids && !ids.includes(id)).map(([, g]) => g);
     cache.forEach((g) => (g.visible = false));
     // la perspective du plan : meubles assemblés (pas éclatés), sans les esquisses
-    const ecl = this.eclate, esqV = this.esquisse?.visible;
-    if (ecl) { this.eclate = 0; this.appliquer(); }
+    // (sauf plan d'éclaté : eclate = niveau voulu)
+    const ecl = this.eclate, esqV = this.esquisse?.visible, seul = this.eclateSeul;
+    if (ecl !== eclate) { this.eclate = eclate; this.eclateSeul = false; this.appliquer(); }
     if (this.esquisse) this.esquisse.visible = false;
-    const remettre = () => { if (this.esquisse) this.esquisse.visible = esqV; if (ecl) { this.eclate = ecl; this.appliquer(); } };
+    const remettre = () => { if (this.esquisse) this.esquisse.visible = esqV; if (ecl !== eclate) { this.eclate = ecl; this.eclateSeul = seul; this.appliquer(); } };
     const b = new THREE.Box3();
     this.scene.updateMatrixWorld(true);
     for (const [id, g] of Object.entries(this.groupes || {})) if (!ids || ids.includes(id)) for (const m of g.children) if (m.visible) b.expandByObject(m);

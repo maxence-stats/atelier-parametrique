@@ -61,8 +61,36 @@ function preparerProjet() {
   projet.camions = JSON.parse(JSON.stringify({ ...CAMIONS_DEFAUT, ...(projet.camions || {}) }));
   appliquerBibliotheque(projet.biblio);
   projet.rendu3d ||= 'texture';
+  preparerPlans();
   etatMeubles();
 }
+// ---------- Liste des plans (comme des calques) : chaque plan garde son contenu, son format, son échelle, son éclaté et ses retouches de cotes
+const PLAN_DEFAUT = { portee: 'projet', choix: [], format: 'A3', orientation: 'paysage', facades: true, echelle: 0, nomenclature: false, perspective: true, eclate: 0, niveaux: [true, true, true] };
+const copieJ = (x) => JSON.parse(JSON.stringify(x));
+function nouveauPlan(o = {}) {
+  projet.plansCompteur = (projet.plansCompteur || projet.plans?.length || 0) + 1;
+  // implantation : chaînes de détail coupées par défaut (trop chargées à cette échelle), à rallumer d'un clic
+  const ens = !o.portee || o.portee === 'projet' || o.portee === 'choix';
+  return { id: 'P' + projet.plansCompteur, nom: '', ...copieJ(PLAN_DEFAUT), niveaux: [!ens || !!o.eclate, true, true], cotes: { ajout: [], masquees: [], placees: {}, textes: {} }, imprimer: true, ...o };
+}
+function preparerPlans() {
+  if (!Array.isArray(projet.plans) || !projet.plans.length) {
+    // ancien projet : les cotes ajoutées à la main étaient rangées par contenu de feuille
+    const anc = projet.cotesManuelles || {};
+    projet.plans = [];
+    projet.plans.push(nouveauPlan({ cotes: { ajout: anc.projet || [], masquees: [], placees: {}, textes: {} } }));
+    for (const [k, l] of Object.entries(anc)) if (k !== 'projet' && l?.length) {
+      const ch = k.startsWith('choix:');
+      projet.plans.push(nouveauPlan({ portee: ch ? 'choix' : k, choix: ch ? k.slice(6).split(',') : [], cotes: { ajout: l, masquees: [], placees: {}, textes: {} } }));
+    }
+  }
+  for (const pl of projet.plans) {
+    for (const [k, v] of Object.entries(PLAN_DEFAUT)) if (pl[k] === undefined) pl[k] = copieJ(v);
+    pl.cotes ||= {}; pl.cotes.ajout ||= []; pl.cotes.masquees ||= []; pl.cotes.placees ||= {}; pl.cotes.textes ||= {};
+  }
+  if (!projet.plans.some((p) => p.id === projet.planActif)) projet.planActif = projet.plans[0].id;
+}
+const planActif = () => projet.plans.find((p) => p.id === projet.planActif) || projet.plans[0];
 // Calques des meubles et extrusions : même arborescence que les esquisses (couleur, caché, verrouillé, calque actif)
 // Un seul jeu de calques pour tout (comme Rhino) : esquisses ET meubles / extrusions, dans projet.esquisse.calques
 function etatMeubles() {
@@ -210,7 +238,8 @@ const nombreFr = (t) => parseFloat(String(t ?? '').replace(/\s/g, '').replace(',
 const matsChoisissables = () => Object.entries(MATERIAUX).filter(([, v]) => !v.feuille);
 let sel = { moduleId: projet.modules[0]?.id || null, pieceId: null };
 let plat, lignes, quinc, boite, onglet = '3d';
-const optionsPlan = { choix: [], portee: 'projet', format: 'A3', orientation: 'paysage', facades: true, echelle: 0, nomenclature: false };
+// réglages de la feuille affichée = ceux du plan actif de la liste
+const optionsPlan = new Proxy({}, { get: (_, k) => planActif()?.[k], set: (_, k, v) => { const pl = planActif(); if (pl) pl[k] = v; return true; } });
 
 const vue = new Visionneuse($('#canvas-3d'));
 // ce qui est masqué ou caché dans la 3D fait partie du projet (les plans en tiennent compte)
@@ -319,6 +348,7 @@ function restaurer(p) {
     sel = { moduleId: ids[0] || null, pieceId: ids[0] === sel.moduleId ? sel.pieceId : null, multi: ids.length > 1 ? ids : undefined, ouverts: sel.ouverts, calques: sel.calques };
     recalculer(true);
     if (onglet === 'dessin' && cad) { cad.dessiner(); panneauDessin(); }
+    if (onglet === 'plans') panneauPlans();
     if (croquis3d) croquis3d.rafraichir();
     majCroquisModele();
   } finally {
@@ -2713,6 +2743,7 @@ window.addEventListener('keydown', (e) => {
   const t = e.target, champ = t?.matches?.('input, textarea, select, [contenteditable="true"]');
   if (champ && (t.value || t.tagName === 'SELECT' || t.isContentEditable || !['', 'text', 'search', undefined].includes(t.type))) return;
   if (onglet === 'croquis') return; // géré par l'onglet Croquis 3D
+  if (onglet === 'plans') { if (coteSel) { e.preventDefault(); e.stopImmediatePropagation(); effacerCote(coteSel); } return; }
   if (onglet === 'dessin') {
     if (cad?.sel.length && !cad.attente) { e.preventDefault(); e.stopImmediatePropagation(); cad.lancer('supprimer'); }
     return;
@@ -2734,6 +2765,7 @@ document.addEventListener('keydown', (e) => {
     if (modeAligner) finAligner();
     else if (vue.outilPousser) $('#btn-pousser').click();
     else if (outil) choisirOutil(null);
+    else if (onglet === 'plans' && coteSel) choisirCote(null);
     else if (onglet !== 'dessin') { esqSel = null; if (cad) cad.sel = []; choisir({ moduleId: null, pieceId: null }); }
   }
   if ((e.key === 'Delete' || e.key === 'Backspace') && onglet === '3d' && !sel.moduleId && cad?.sel.length) { e.preventDefault(); supprimerEsquisses(); }
@@ -2790,60 +2822,159 @@ async function lireSignature(fichier) {
 }
 let imagePlan = null, imagePerso = false, feuilleCourante = null;
 const imagesModules = new Map();
-function imagePour(portee) {
-  if (portee === 'projet' && imagePerso) return { url: imagePlan, ratio: 14 / 9 };
-  const ids = portee === 'choix' ? choixPlan() : null;
-  const cle = portee + ids + JSON.stringify(portee === 'projet' || ids ? projet.modules : projet.modules.find((m) => m.id === portee)) + [...vue.masques] + [...vue.modulesCaches] + [...(vue.calquesCaches || [])] + [...vue.matsCaches] + projet.rendu3d + vue.mode + vue.eclate;
-  if (!imagesModules.has(cle)) { if (imagesModules.size > 40) imagesModules.clear(); imagesModules.set(cle, vue.captureCadree(portee === 'projet' ? null : ids || [portee])); }
+function imagePour(portee, ids = null, eclate = 0) {
+  if (portee === 'projet' && imagePerso && !eclate) return { url: imagePlan, ratio: 14 / 9 };
+  const cle = portee + ids + eclate + JSON.stringify(portee === 'projet' || ids ? projet.modules : projet.modules.find((m) => m.id === portee)) + JSON.stringify(projet.eclate || {}) + [...vue.masques] + [...vue.modulesCaches] + [...(vue.calquesCaches || [])] + [...vue.matsCaches] + projet.rendu3d + vue.mode + vue.eclate;
+  if (!imagesModules.has(cle)) { if (imagesModules.size > 40) imagesModules.clear(); imagesModules.set(cle, vue.captureCadree(portee === 'projet' ? null : ids || [portee], eclate || 0)); }
   return imagesModules.get(cle);
 }
 const zoom = { z: 1, x: 20, y: 20 };
-let outil = null, clicsCote = [];
-const cleFeuille = () => (optionsPlan.portee === 'choix' ? 'choix:' + choixPlan().join(',') : optionsPlan.portee);
+let outil = null, clicsCote = [], coteSel = null, dragCote = null;
+const escH = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 // plusieurs meubles choisis pour une même mise en plan (les groupes GR comptent en entier)
-const choixPlan = () => (optionsPlan.choix || []).filter((id) => projet.modules.some((m) => m.id === id));
+const choixDe = (pl) => (pl.choix || []).filter((id) => projet.modules.some((m) => m.id === id));
+const choixPlan = () => choixDe(planActif());
+const porteeValide = (pl) => ['projet', 'choix'].includes(pl.portee) || projet.modules.some((m) => m.id === pl.portee);
+function nomPlan(pl) {
+  if (pl.nom) return pl.nom;
+  const m = projet.modules.find((x) => x.id === pl.portee);
+  const base = pl.portee === 'projet' ? 'Implantation' : pl.portee === 'choix' ? `Meubles ${choixDe(pl).join(', ') || '(à choisir)'}`
+    : m ? `${pl.eclate ? 'Éclaté' : 'Fabrication'} ${m.id} · ${nomTypo(m)}` : `${pl.portee} (meuble supprimé)`;
+  return pl.eclate && !m ? base + ' — éclaté' : base;
+}
+const echelleTexte = (pl) => (pl.echelle ? (pl.echelleCalc && pl.echelleCalc !== pl.echelle ? `1:${pl.echelleCalc} ⚠` : `1:${pl.echelle}`) : pl.echelleCalc ? `auto 1:${pl.echelleCalc}` : 'auto');
+
+function listePlans() {
+  const el = $('#plans-liste');
+  if (!el) return;
+  const act = planActif();
+  el.innerHTML = `<div class="pl-tete"><b>Plans</b><span class="note">${projet.plans.length} feuille${projet.plans.length > 1 ? 's' : ''}</span></div>
+    <div class="pl-lignes">${projet.plans.map((p, i) => `<div class="pl-ligne${p === act ? ' actif' : ''}" data-plan="${p.id}" draggable="true" title="Clic : ouvrir · Double-clic : renommer · Glisser : changer l’ordre · Case : dans le dossier imprimé">
+      <input type="checkbox" data-impr ${p.imprimer !== false ? 'checked' : ''}><span class="pl-num">${i + 1}</span><span class="pl-nom">${escH(nomPlan(p))}</span><span class="pl-ech">${echelleTexte(p)}</span></div>`).join('')}</div>
+    <select id="pl-ajout"><option value="">＋ Nouveau plan…</option><option value="projet">Implantation</option><option value="projet|e">Implantation éclatée</option><option value="choix">Plusieurs meubles</option>
+      ${projet.modules.map((m) => `<option value="${m.id}">Fabrication ${m.id} · ${escH(nomTypo(m))}</option><option value="${m.id}|e">Éclaté ${m.id} · ${escH(nomTypo(m))}</option>`).join('')}</select>
+    <div class="ligne-btn"><button class="btn-mini" id="pl-dup" title="Copie du plan actif (avec ses cotes)">⧉ Dupliquer</button><button class="btn-mini" id="pl-monter" title="Monter">↑</button><button class="btn-mini" id="pl-descendre" title="Descendre">↓</button><button class="btn-mini danger" id="pl-suppr" title="Supprimer le plan actif">✕</button></div>
+    <button class="btn-mini" id="pl-completer" title="Ajoute les plans qui manquent : implantation + fabrication de chaque meuble">Compléter le dossier</button>`;
+  el.querySelectorAll('.pl-ligne').forEach((l) => {
+    const pl = projet.plans.find((p) => p.id === l.dataset.plan);
+    l.onclick = (e) => { if (e.target.matches('input')) return; if (pl !== planActif()) activerPlan(pl.id); };
+    l.querySelector('[data-impr]').onchange = (e) => { pl.imprimer = e.target.checked; sauver(); };
+    l.querySelector('.pl-nom').ondblclick = (e) => {
+      e.stopPropagation();
+      const sp = e.currentTarget, inp = document.createElement('input');
+      inp.value = nomPlan(pl); inp.className = 'pl-renom';
+      sp.replaceWith(inp); inp.focus(); inp.select();
+      let fini = false;
+      const fin = (ok) => { if (fini) return; fini = true; if (ok) { const v = inp.value.trim(); pl.nom = v && v !== nomPlan({ ...pl, nom: '' }) ? v : ''; sauver(); } listePlans(); dessinerPlan(); };
+      inp.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') fin(true); if (ev.key === 'Escape') fin(false); };
+      inp.onblur = () => fin(true);
+    };
+    l.ondragstart = (e) => { e.dataTransfer.setData('text/plain', pl.id); e.dataTransfer.effectAllowed = 'move'; };
+    l.ondragover = (e) => { e.preventDefault(); const r = l.getBoundingClientRect(); l.classList.toggle('avant', e.clientY < r.top + r.height / 2); l.classList.toggle('apres', e.clientY >= r.top + r.height / 2); };
+    l.ondragleave = () => l.classList.remove('avant', 'apres');
+    l.ondrop = (e) => {
+      e.preventDefault();
+      const id = e.dataTransfer.getData('text/plain'), src = projet.plans.find((p) => p.id === id);
+      if (!src || src === pl) return listePlans();
+      const r = l.getBoundingClientRect(), apres = e.clientY >= r.top + r.height / 2;
+      projet.plans.splice(projet.plans.indexOf(src), 1);
+      projet.plans.splice(projet.plans.indexOf(pl) + (apres ? 1 : 0), 0, src);
+      histoire.nom = 'Ordre des plans'; sauver(); listePlans(); dessinerPlan();
+    };
+  });
+  $('#pl-ajout').onchange = (e) => {
+    if (!e.target.value) return;
+    const [portee, ecl] = e.target.value.split('|');
+    const pl = nouveauPlan({ portee, eclate: ecl ? 0.6 : 0, nomenclature: !!ecl, choix: portee === 'choix' && idsSel().length > 1 ? [...idsSel()] : [] });
+    projet.plans.splice(projet.plans.indexOf(planActif()) + 1, 0, pl);
+    histoire.nom = 'Nouveau plan'; activerPlan(pl.id);
+  };
+  $('#pl-dup').onclick = () => {
+    const src = planActif(), pl = { ...copieJ(src), id: nouveauPlan().id, nom: src.nom ? src.nom + ' (copie)' : '' };
+    projet.plans.splice(projet.plans.indexOf(src) + 1, 0, pl);
+    histoire.nom = 'Plan dupliqué'; activerPlan(pl.id);
+  };
+  const bouger = (d) => { const i = projet.plans.indexOf(planActif()), j = i + d; if (j < 0 || j >= projet.plans.length) return; [projet.plans[i], projet.plans[j]] = [projet.plans[j], projet.plans[i]]; sauver(); listePlans(); dessinerPlan(); };
+  $('#pl-monter').onclick = () => bouger(-1);
+  $('#pl-descendre').onclick = () => bouger(1);
+  $('#pl-suppr').onclick = () => {
+    if (projet.plans.length < 2) { $('#pl-aide').textContent = 'Il faut garder au moins un plan.'; return; }
+    const i = projet.plans.indexOf(planActif());
+    projet.plans.splice(i, 1);
+    histoire.nom = 'Plan supprimé'; activerPlan(projet.plans[Math.min(i, projet.plans.length - 1)].id);
+  };
+  $('#pl-completer').onclick = () => {
+    let n = 0;
+    if (!projet.plans.some((p) => p.portee === 'projet' && !p.eclate)) { projet.plans.unshift(nouveauPlan()); n++; }
+    for (const m of projet.modules) if (!projet.plans.some((p) => p.portee === m.id && !p.eclate)) { projet.plans.push(nouveauPlan({ portee: m.id })); n++; }
+    histoire.nom = 'Dossier complété'; sauver(); listePlans();
+    $('#pl-aide').textContent = n ? `${n} plan(s) ajouté(s).` : 'Le dossier a déjà tous ses plans.';
+  };
+}
+function activerPlan(id) {
+  projet.planActif = id;
+  coteSel = null; clicsCote = [];
+  if (outil) choisirOutil(null);
+  sauver();
+  panneauPlans();
+  dessinerPlan(true);
+}
 
 function panneauPlans() {
-  const c = projet.cartouche;
+  const c = projet.cartouche, pl = planActif();
   const champs = [['signature', 'Signature'], ['societe', 'Établissement'], ['projet', 'Projet'], ['client', 'Client'], ['designation', 'Titre'], ['numero', 'N° de document'], ['indice', 'Indice'], ['date', 'Date'], ['dessine', 'Dessiné par'], ['verifie', 'Vérifié par']];
   $('#panneau-plans').innerHTML = `
-    <div class="carte"><h2>Feuille</h2>
-      <div class="champ"><label>Contenu</label><select id="pl-portee"><option value="projet">Implantation (projet)</option><option value="choix">Plusieurs meubles (choisis)</option>${projet.modules.map((m) => `<option value="${m.id}">Fabrication ${m.id} · ${nomTypo(m)}</option>`).join('')}</select></div>
+    <div class="carte"><h2>Feuille <span class="note" style="font-weight:400">· ${escH(nomPlan(pl))}</span></h2>
+      <div class="champ"><label>Contenu</label><select id="pl-portee"><option value="projet">Implantation (projet)</option><option value="choix">Plusieurs meubles (choisis)</option>${projet.modules.map((m) => `<option value="${m.id}">${pl.eclate ? 'Meuble' : 'Fabrication'} ${m.id} · ${nomTypo(m)}</option>`).join('')}</select></div>
       ${optionsPlan.portee === 'choix' ? `<div class="note" style="margin:4px 0">Coche les meubles de la feuille (un groupe se coche en entier) :</div>
       <div class="pl-choix" style="max-height:170px;overflow:auto;border:1px solid var(--ligne);border-radius:6px;padding:4px 8px">${[...new Set(projet.modules.map((m) => m.groupe).filter(Boolean))].map((g) => `<label class="champ-case" style="margin:3px 0"><input type="checkbox" data-plg="${g}" ${projet.modules.filter((m) => m.groupe === g).every((m) => choixPlan().includes(m.id)) ? 'checked' : ''}> <b>Groupe ${g}</b> (${projet.modules.filter((m) => m.groupe === g).map((m) => m.id).join(', ')})</label>`).join('')}${projet.modules.map((m) => `<label class="champ-case" style="margin:3px 0"><input type="checkbox" data-plm="${m.id}" ${choixPlan().includes(m.id) ? 'checked' : ''}> ${m.id} · ${nomTypo(m)}</label>`).join('')}</div>
       <div class="ligne-btn"><button class="btn-mini" id="pl-prendre" title="Les meubles sélectionnés dans la vue 3D (Maj+clic, fenêtre)">Prendre la sélection 3D</button><button class="btn-mini" id="pl-aucun">Aucun</button></div>` : ''}
       <div class="champ"><label>Format</label><div class="segment" id="pl-format">${Object.keys(FORMATS).map((f) => `<button data-v="${f}" class="${optionsPlan.format === f ? 'actif' : ''}">${f}</button>`).join('')}</div></div>
       <div class="champ"><label>Orientation</label><div class="segment" id="pl-orient"><button data-v="paysage" class="${optionsPlan.orientation === 'paysage' ? 'actif' : ''}">Paysage</button><button data-v="portrait" class="${optionsPlan.orientation === 'portrait' ? 'actif' : ''}">Portrait</button></div></div>
-      <div class="champ"><label>Échelle</label><select id="pl-echelle"><option value="0">Automatique</option>${[2, 5, 10, 15, 20, 25, 50].map((e) => `<option value="${e}" ${optionsPlan.echelle === e ? 'selected' : ''}>1:${e}</option>`).join('')}</select></div>
+      <div class="champ"><label>Échelle</label><select id="pl-echelle"><option value="0">Automatique</option>${[1, 2, 5, 10, 15, 20, 25, 50, 100].map((e) => `<option value="${e}" ${optionsPlan.echelle === e ? 'selected' : ''}>1:${e}</option>`).join('')}</select></div>
+      <div class="note" id="pl-ech-note" style="margin:-2px 0 6px"></div>
+      <label class="champ-case"><input type="checkbox" id="pl-eclate" ${pl.eclate ? 'checked' : ''}> Vue éclatée (pièces écartées, repères)</label>
+      ${pl.eclate ? `<div class="champ"><label>Écartement</label><input type="range" id="pl-ecl-n" min="0.2" max="1.6" step="0.1" value="${pl.eclate}"><span class="mono" id="pl-ecl-v">${Math.round(pl.eclate * 260)} mm</span></div>
+      <div class="note" style="margin-bottom:6px">Le sens de chaque pièce suit les réglages de l’éclaté 3D (outil EC / Régler).</div>` : ''}
       <label class="champ-case"><input type="checkbox" id="pl-nom" ${optionsPlan.nomenclature ? 'checked' : ''}> Nomenclature</label>
-      <label class="champ-case"><input type="checkbox" id="pl-facades" ${optionsPlan.facades ? 'checked' : ''}> Façades (implantation)</label>
+      <label class="champ-case"><input type="checkbox" id="pl-facades" ${optionsPlan.facades ? 'checked' : ''}> Façades</label>
       <label class="champ-case"><input type="checkbox" id="pl-persp" ${optionsPlan.perspective !== false ? 'checked' : ''}> Perspective</label>
       <div class="ligne-btn"><button class="btn-mini" id="pl-photo" title="Implantation : remplace la perspective cadrée automatiquement par l’angle actuel de la vue 3D">📷 Perspective depuis la vue 3D</button></div>
-      <div class="note" style="margin-top:6px">La feuille « Fabrication » d’un meuble donne la vue de face sans façade avec repères, les coupes A-A et B-B hachurées, la porte vue de l’intérieur avec ses usinages et un détail agrandi de la charnière. Les pièces masquées dans la 3D disparaissent aussi des plans.</div>
+    </div>
+    <div class="carte"><h2>Cotes</h2>
+      <div class="note">Chaînes automatiques sur 3 niveaux (boutons 1 · 2 · 3 en haut) : <b>1 détail</b> (chaque pièce), <b>2 intermédiaire</b> (meubles, vides), <b>3 hors tout</b>.<br>
+      Clic sur une cote : la choisir · <b>glisser</b> : la déplacer · <b>double-clic</b> : changer son texte · <b>Suppr</b> : l’effacer (même une cote automatique). « Rétablir » remet les cotes automatiques de la feuille. Les cotes ajoutées à la main sont en orange.</div>
+      <div class="note" style="margin-top:4px">${pl.cotes.ajout.length} ajoutée(s) · ${pl.cotes.masquees.length} effacée(s) · ${Object.keys(pl.cotes.placees).length} déplacée(s)</div>
     </div>
     <div class="carte"><h2>Cartouche</h2>
       <div class="ligne-btn" style="margin-bottom:8px"><button class="btn-mini" id="pl-sig">✎ ${signatureImage ? 'Changer ma signature' : 'Ajouter une signature (image)'}</button>${signatureImage ? '<button class="btn-mini danger" id="pl-sig-x">✕ Retirer</button>' : ''}<input type="file" id="pl-sig-f" accept="image/*" hidden></div>
       ${champs.map(([k, l]) => `<div class="champ"><label>${l}</label><input type="text" data-cart="${k}" value="${(c[k] || '').replace(/"/g, '&quot;')}"></div>`).join('')}</div>
     <div class="ligne-btn">
       <button class="btn btn-plein" id="pl-imprimer">Imprimer / PDF</button>
-      <button class="btn" id="pl-dossier" title="Implantation + une feuille de fabrication par meuble">Imprimer le dossier complet</button>
+      <button class="btn" id="pl-dossier" title="Tous les plans cochés de la liste, dans l’ordre">Imprimer le dossier (${projet.plans.filter((p) => p.imprimer !== false && porteeValide(p)).length})</button>
       <button class="btn" id="pl-svg">SVG</button>
     </div>
-    <div class="note" style="margin-top:8px">PDF : « Imprimer » puis « Enregistrer au format PDF », marges : aucune. Les cotes ajoutées à la main (en orange) sont gardées avec le projet.</div>`;
+    <div class="note" style="margin-top:8px">PDF : « Imprimer » puis « Enregistrer au format PDF », marges : aucune.</div>`;
+  const redessiner = (recentrer) => { sauver(); panneauPlans(); dessinerPlan(recentrer); };
   $('#pl-portee').value = optionsPlan.portee;
-  $('#pl-portee').onchange = (e) => { optionsPlan.portee = e.target.value; if (e.target.value === 'choix' && !choixPlan().length) optionsPlan.choix = idsSel().length > 1 ? [...idsSel()] : []; panneauPlans(); dessinerPlan(true); };
-  const majChoix = (ids) => { optionsPlan.choix = projet.modules.map((m) => m.id).filter((id) => ids.includes(id)); panneauPlans(); dessinerPlan(true); };
+  $('#pl-portee').onchange = (e) => { optionsPlan.portee = e.target.value; if (e.target.value === 'choix' && !choixPlan().length) optionsPlan.choix = idsSel().length > 1 ? [...idsSel()] : []; redessiner(true); };
+  const majChoix = (ids) => { optionsPlan.choix = projet.modules.map((m) => m.id).filter((id) => ids.includes(id)); redessiner(true); };
   document.querySelectorAll('[data-plm]').forEach((c) => (c.onchange = () => majChoix(c.checked ? [...choixPlan(), c.dataset.plm] : choixPlan().filter((x) => x !== c.dataset.plm))));
   document.querySelectorAll('[data-plg]').forEach((c) => (c.onchange = () => { const mb = projet.modules.filter((m) => m.groupe === c.dataset.plg).map((m) => m.id); majChoix(c.checked ? [...choixPlan(), ...mb] : choixPlan().filter((x) => !mb.includes(x))); }));
   if ($('#pl-prendre')) $('#pl-prendre').onclick = () => { const g = etendreGroupes(); majChoix(g?.mods || idsSel()); };
   if ($('#pl-aucun')) $('#pl-aucun').onclick = () => majChoix([]);
-  document.querySelectorAll('#pl-format button').forEach((b) => (b.onclick = () => { optionsPlan.format = b.dataset.v; panneauPlans(); dessinerPlan(true); }));
-  document.querySelectorAll('#pl-orient button').forEach((b) => (b.onclick = () => { optionsPlan.orientation = b.dataset.v; panneauPlans(); dessinerPlan(true); }));
-  $('#pl-echelle').onchange = (e) => { optionsPlan.echelle = +e.target.value; dessinerPlan(); };
-  $('#pl-nom').onchange = (e) => { optionsPlan.nomenclature = e.target.checked; dessinerPlan(); };
-  $('#pl-facades').onchange = (e) => { optionsPlan.facades = e.target.checked; dessinerPlan(); };
+  document.querySelectorAll('#pl-format button').forEach((b) => (b.onclick = () => { optionsPlan.format = b.dataset.v; redessiner(true); }));
+  document.querySelectorAll('#pl-orient button').forEach((b) => (b.onclick = () => { optionsPlan.orientation = b.dataset.v; redessiner(true); }));
+  $('#pl-echelle').onchange = (e) => { optionsPlan.echelle = +e.target.value; sauver(); dessinerPlan(); };
+  $('#pl-eclate').onchange = (e) => { pl.eclate = e.target.checked ? 0.6 : 0; if (e.target.checked) pl.nomenclature = true; redessiner(true); };
+  if ($('#pl-ecl-n')) {
+    $('#pl-ecl-n').oninput = (e) => { $('#pl-ecl-v').textContent = Math.round(+e.target.value * 260) + ' mm'; };
+    $('#pl-ecl-n').onchange = (e) => { pl.eclate = +e.target.value; sauver(); dessinerPlan(); };
+  }
+  $('#pl-nom').onchange = (e) => { optionsPlan.nomenclature = e.target.checked; sauver(); dessinerPlan(); };
+  $('#pl-facades').onchange = (e) => { optionsPlan.facades = e.target.checked; sauver(); dessinerPlan(); };
   $('#pl-photo').onclick = () => { imagePlan = vue.capture(1400, 900); imagePerso = true; dessinerPlan(); };
-  $('#pl-persp').onchange = (e) => { optionsPlan.perspective = e.target.checked; dessinerPlan(); };
+  $('#pl-persp').onchange = (e) => { optionsPlan.perspective = e.target.checked; sauver(); dessinerPlan(); };
   $('#pl-sig').onclick = () => $('#pl-sig-f').click();
   $('#pl-sig-f').onchange = async (e) => {
     try { changerSignature(await lireSignature(e.target.files[0])); } catch (err) { alert('Signature illisible : ' + err.message); }
@@ -2851,12 +2982,14 @@ function panneauPlans() {
   };
   if ($('#pl-sig-x')) $('#pl-sig-x').onclick = () => { changerSignature(null); panneauPlans(); dessinerPlan(); };
   document.querySelectorAll('[data-cart]').forEach((i) => (i.oninput = () => { projet.cartouche[i.dataset.cart] = i.value; sauver(); dessinerPlan(); }));
-  $('#pl-imprimer').onclick = () => imprimer([optionsPlan.portee]);
-  $('#pl-dossier').onclick = () => imprimer(['projet', ...projet.modules.map((m) => m.id)]);
-  $('#pl-svg').onclick = () => telecharger(feuilleCourante.svg, `plan-${nomBase()}-${optionsPlan.portee}.svg`, 'image/svg+xml');
+  $('#pl-imprimer').onclick = () => imprimer([planActif()]);
+  $('#pl-dossier').onclick = () => imprimer(projet.plans.filter((p) => p.imprimer !== false && porteeValide(p)));
+  $('#pl-svg').onclick = () => telecharger(feuilleCourante.svg, `plan-${nomBase()}-${nomPlan(planActif()).toLowerCase().replace(/[^a-z0-9]+/gi, '-')}.svg`, 'image/svg+xml');
+  listePlans();
 }
 
-function feuillePour(portee, numero) {
+function feuillePour(pl, numero) {
+  const portee = pl.portee, fab = portee !== 'projet' && portee !== 'choix', choix = portee === 'choix' ? choixDe(pl) : null;
   // la feuille de fabrication d'un meuble se dessine dans son propre repère (rotation ignorée)
   let platF = plat;
   const mod = projet.modules.find((m) => m.id === portee);
@@ -2867,17 +3000,30 @@ function feuillePour(portee, numero) {
   return genererFeuille({
     plat: platF, lignes, cartouche: { ...projet.cartouche, signatureImage },
     options: {
-      ...optionsPlan, moduleId: portee === 'projet' || portee === 'choix' ? null : portee, modules: portee === 'choix' ? choixPlan() : null,
-      image: optionsPlan.perspective === false || (portee === 'choix' && !choixPlan().length) ? null : imagePour(portee),
-      cotesManuelles: projet.cotesManuelles[portee === 'choix' ? 'choix:' + choixPlan().join(',') : portee] || [], masques: [...vue.masques], feuille: numero || '1/1',
+      ...pl, moduleId: fab ? portee : null, modules: choix,
+      image: pl.perspective === false || (portee === 'choix' && !choix.length) ? null : imagePour(portee, choix, pl.eclate),
+      decalages: pl.eclate ? vue.decalagesEclate(pl.eclate, fab) : null,
+      niveaux: pl.niveaux, cotesManuelles: pl.cotes.ajout, cotesMasquees: pl.cotes.masquees, cotesPlacees: pl.cotes.placees, cotesTextes: pl.cotes.textes,
+      masques: [...vue.masques], feuille: numero || `${projet.plans.indexOf(pl) + 1}/${projet.plans.length}`,
     },
   });
 }
+function majBoutonsNiveaux() {
+  const n = planActif().niveaux;
+  [1, 2, 3].forEach((i) => $('#pl-n' + i)?.classList.toggle('actif', n[i - 1] !== false));
+}
 function dessinerPlan(recentrer) {
-  if (!['projet', 'choix'].includes(optionsPlan.portee) && !projet.modules.some((m) => m.id === optionsPlan.portee)) optionsPlan.portee = 'projet';
-  feuilleCourante = feuillePour(optionsPlan.portee);
+  const pl = planActif();
+  if (!porteeValide(pl)) pl.portee = 'projet';
+  feuilleCourante = feuillePour(pl);
+  pl.echelleCalc = feuilleCourante.echelle;
   $('#feuille').innerHTML = feuilleCourante.svg;
+  if (coteSel) $(`#feuille .cote[data-cote="${CSS.escape(coteSel)}"]`)?.classList.add('sel');
   if (recentrer || !zoom.init) ajusterZoom(); else appliquerZoom();
+  majBoutonsNiveaux();
+  const note = $('#pl-ech-note');
+  if (note) note.textContent = !pl.echelle ? `Choisie automatiquement : 1:${feuilleCourante.echelle}` : feuilleCourante.echelle !== pl.echelle ? `1:${pl.echelle} ne tient pas sur la feuille : 1:${feuilleCourante.echelle} utilisée` : '';
+  listePlans();
 }
 function ajusterZoom() {
   const w = $('#feuille-wrap').clientWidth, h = $('#feuille-wrap').clientHeight;
@@ -2904,6 +3050,19 @@ function zoomer(f, cx, cy) {
 $('#pl-zp').onclick = () => zoomer(1.25);
 $('#pl-zm').onclick = () => zoomer(0.8);
 $('#pl-z0').onclick = () => ajusterZoom();
+[1, 2, 3].forEach((i) => ($('#pl-n' + i).onclick = () => {
+  const pl = planActif();
+  pl.niveaux = [...pl.niveaux]; pl.niveaux[i - 1] = pl.niveaux[i - 1] === false;
+  histoire.nom = `Cotes niveau ${i}`; sauver(); dessinerPlan();
+}));
+$('#pl-retablir').onclick = () => {
+  const c = planActif().cotes;
+  c.masquees = []; c.placees = {}; c.textes = {};
+  planActif().niveaux = [true, true, true];
+  coteSel = null;
+  histoire.nom = 'Cotes automatiques rétablies'; sauver(); panneauPlans(); dessinerPlan();
+  $('#pl-aide').textContent = 'Cotes automatiques rétablies (les cotes ajoutées à la main sont gardées).';
+};
 $('#feuille-wrap').addEventListener('wheel', (e) => {
   e.preventDefault();
   const r = $('#feuille-wrap').getBoundingClientRect();
@@ -2911,14 +3070,85 @@ $('#feuille-wrap').addEventListener('wheel', (e) => {
 }, { passive: false });
 let glisse = null;
 $('#feuille-wrap').addEventListener('pointerdown', (e) => {
+  const g = e.target.closest?.('#feuille .cote');
+  if (g && e.button === 0 && !outil) { dragCote = { g, x0: e.clientX, y0: e.clientY, p0: pointPapier(e), bouge: false }; return; }
   if (outil && e.button === 0) return;
-  glisse = { x: e.clientX, y: e.clientY, zx: zoom.x, zy: zoom.y };
+  glisse = { x: e.clientX, y: e.clientY, zx: zoom.x, zy: zoom.y, bouge: false };
 });
 window.addEventListener('pointermove', (e) => {
-  if (glisse) { zoom.x = glisse.zx + e.clientX - glisse.x; zoom.y = glisse.zy + e.clientY - glisse.y; appliquerZoom(); }
+  if (dragCote) {
+    if (Math.hypot(e.clientX - dragCote.x0, e.clientY - dragCote.y0) > 3) dragCote.bouge = true;
+    if (dragCote.bouge) {
+      const p = pointPapier(e), h = dragCote.g.dataset.sens === 'h';
+      dragCote.d = h ? p.y - dragCote.p0.y : p.x - dragCote.p0.x;
+      dragCote.g.setAttribute('transform', h ? `translate(0 ${dragCote.d})` : `translate(${dragCote.d} 0)`);
+      dragCote.g.classList.add('sel');
+    }
+    return;
+  }
+  if (glisse) { if (Math.hypot(e.clientX - glisse.x, e.clientY - glisse.y) > 3) glisse.bouge = true; zoom.x = glisse.zx + e.clientX - glisse.x; zoom.y = glisse.zy + e.clientY - glisse.y; appliquerZoom(); }
   if (outil === 'cote' && clicsCote.length) apercuCote(e);
 });
-window.addEventListener('pointerup', () => (glisse = null));
+window.addEventListener('pointerup', () => {
+  if (dragCote) {
+    const { g, bouge, d } = dragCote;
+    dragCote = null;
+    const id = g.dataset.cote;
+    if (bouge && id) {
+      const v = feuilleCourante.vues.find((x) => x.id === g.dataset.vue);
+      if (v) {
+        const l = +g.dataset.l + d, pos = g.dataset.sens === 'h' ? v.V(l) : v.U(l);
+        if (id.startsWith('man:')) { const c = planActif().cotes.ajout[+id.slice(4)]; if (c) c.pos = pos; }
+        else planActif().cotes.placees[id] = pos;
+        histoire.nom = 'Cote déplacée'; sauver();
+      }
+    }
+    if (bouge) dessinerPlan();
+    choisirCote(id); // sans redessiner sur un simple clic : le double-clic garde sa cible
+    return;
+  }
+  if (glisse && !glisse.bouge && !outil && coteSel) { choisirCote(null); }
+  glisse = null;
+});
+function choisirCote(id) {
+  coteSel = id || null;
+  document.querySelectorAll('#feuille .cote.sel').forEach((x) => x.classList.remove('sel'));
+  if (coteSel) $(`#feuille .cote[data-cote="${CSS.escape(coteSel)}"]`)?.classList.add('sel');
+  $('#pl-aide').textContent = coteSel ? 'Cote choisie : glisser pour la déplacer · double-clic pour changer le texte · Suppr pour l’effacer' : '';
+}
+function effacerCote(id) {
+  if (!id) return;
+  const c = planActif().cotes;
+  if (id.startsWith('man:')) c.ajout.splice(+id.slice(4), 1);
+  else { if (!c.masquees.includes(id)) c.masquees.push(id); delete c.placees[id]; delete c.textes[id]; }
+  coteSel = null;
+  histoire.nom = 'Cote effacée'; sauver(); dessinerPlan();
+  $('#pl-aide').textContent = id.startsWith('man:') ? 'Cote effacée.' : 'Cote automatique effacée (« Rétablir » la remet).';
+}
+// double-clic sur une cote : texte imposé (vide = la vraie mesure)
+$('#feuille-wrap').addEventListener('dblclick', (e) => {
+  const g = e.target.closest?.('#feuille .cote');
+  if (!g || outil) return;
+  const id = g.dataset.cote, c = planActif().cotes, man = id.startsWith('man:') ? c.ajout[+id.slice(4)] : null;
+  const r = $('#feuille-wrap').getBoundingClientRect();
+  const inp = document.createElement('input');
+  inp.className = 'pl-texte-cote';
+  inp.placeholder = 'texte (vide = mesure)';
+  inp.value = man ? man.texte ?? '' : c.textes[id] ?? '';
+  Object.assign(inp.style, { left: e.clientX - r.left - 60 + 'px', top: e.clientY - r.top - 34 + 'px' });
+  $('#feuille-wrap').append(inp); inp.focus(); inp.select();
+  let fini = false;
+  const fin = (ok) => {
+    if (fini) return; fini = true; inp.remove();
+    if (!ok) return;
+    const v = inp.value.trim();
+    if (man) { if (v) man.texte = v; else delete man.texte; } else if (v) c.textes[id] = v; else delete c.textes[id];
+    histoire.nom = 'Texte de cote'; sauver(); dessinerPlan();
+  };
+  inp.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') fin(true); if (ev.key === 'Escape') fin(false); };
+  inp.onpointerdown = (ev) => ev.stopPropagation();
+  inp.onblur = () => fin(true);
+});
 
 function choisirOutil(o) {
   outil = outil === o ? null : o;
@@ -2926,7 +3156,8 @@ function choisirOutil(o) {
   $('#pl-cote').classList.toggle('actif', outil === 'cote');
   $('#pl-gomme').classList.toggle('actif', outil === 'gomme');
   $('#feuille-wrap').classList.toggle('outil', !!outil);
-  $('#pl-aide').textContent = outil === 'cote' ? '1er point (s’accroche aux angles)…' : outil === 'gomme' ? 'Clique sur une cote orange pour l’effacer.' : '';
+  $('#feuille-wrap').classList.toggle('gomme', outil === 'gomme');
+  $('#pl-aide').textContent = outil === 'cote' ? '1er point (s’accroche aux angles)…' : outil === 'gomme' ? 'Clique sur une cote (automatique ou ajoutée) pour l’effacer.' : '';
   document.querySelector('#feuille .apercu')?.remove();
 }
 $('#pl-cote').onclick = () => choisirOutil('cote');
@@ -2951,18 +3182,10 @@ function accrocher(v, p) {
 $('#feuille-wrap').addEventListener('click', (e) => {
   if (!outil || !feuilleCourante) return;
   const p = pointPapier(e);
-  const liste = (projet.cotesManuelles[cleFeuille()] ||= []);
+  const liste = planActif().cotes.ajout;
   if (outil === 'gomme') {
-    let iBest = -1, dmin = 3;
-    liste.forEach((c, i) => {
-      const v = feuilleCourante.vues.find((x) => x.id === c.vue);
-      if (!v) return;
-      const d = c.sens === 'h'
-        ? (p.x >= Math.min(v.X(c.a[0]), v.X(c.b[0])) - 2 && p.x <= Math.max(v.X(c.a[0]), v.X(c.b[0])) + 2 ? Math.abs(p.y - v.Y(c.pos)) : 99)
-        : (p.y >= Math.min(v.Y(c.a[1]), v.Y(c.b[1])) - 2 && p.y <= Math.max(v.Y(c.a[1]), v.Y(c.b[1])) + 2 ? Math.abs(p.x - v.X(c.pos)) : 99);
-      if (d < dmin) { dmin = d; iBest = i; }
-    });
-    if (iBest >= 0) { liste.splice(iBest, 1); sauver(); dessinerPlan(); }
+    const g = e.target.closest?.('#feuille .cote');
+    if (g) effacerCote(g.dataset.cote);
     return;
   }
   const v = clicsCote[0]?.vue ? feuilleCourante.vues.find((x) => x.id === clicsCote[0].vue) : vueSous(p);
@@ -2975,7 +3198,7 @@ $('#feuille-wrap').addEventListener('click', (e) => {
   const [a, b] = clicsCote.map((c) => c.pt);
   const sens = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]) ? 'h' : 'v';
   liste.push({ vue: v.id, a, b, sens, pos: sens === 'h' ? v.V(p.y) : v.U(p.x) });
-  sauver();
+  histoire.nom = 'Cote ajoutée'; sauver();
   clicsCote = [];
   $('#pl-aide').textContent = 'Cote ajoutée. 1er point de la suivante… (Échap pour finir)';
   dessinerPlan();
@@ -2992,14 +3215,17 @@ function apercuCote(e) {
   svg.appendChild(g);
 }
 
-function imprimer(portees) {
-  const n = portees.length;
-  const [a, b] = FORMATS[optionsPlan.format];
-  const [L, H] = optionsPlan.orientation === 'portrait' ? [b, a] : [a, b];
+function imprimer(plans) {
+  const n = plans.length;
+  if (!n) return;
+  // chaque feuille garde son format ; la page d'impression prend celui de la première
+  const dims = (pl) => { const [a, b] = FORMATS[pl.format || 'A3']; return pl.orientation === 'portrait' ? [b, a] : [a, b]; };
+  const [L, H] = dims(plans[0]);
   $('#style-page').textContent = `@page { size: ${L}mm ${H}mm; margin: 0 }`;
-  $('#impression').innerHTML = portees.map((p, i) => feuillePour(p, `${i + 1}/${n}`).svg).join('');
+  $('#impression').innerHTML = plans.map((p, i) => feuillePour(p, `${i + 1}/${n}`).svg).join('');
   setTimeout(() => window.print(), 100);
 }
+
 
 // ---------- Fiche de débit (onglet)
 const filtreFiche = { module: '', materiau: '' };

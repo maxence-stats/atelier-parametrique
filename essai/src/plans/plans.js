@@ -78,16 +78,23 @@ const styleFeuille = (T = TRAITS) => `<style>
   .nomh{font-size:2px;fill:#1d1d1f;font-weight:bold}
   .detail{fill:none;stroke:#1d1d1f;stroke-width:.18}
   .cible{fill:transparent;stroke:none}
+  .hit{stroke:transparent;stroke-width:2.6;fill:none;pointer-events:stroke}
   .signature{font-family:'Caveat','Segoe Script','Brush Script MT',cursive;font-size:6.2px;fill:#1d1d1f}
 </style>`;
 
 // ---------- Boîtes du modèle (coordonnées pièce, mm)
-function boitesModele(plat, filtre) {
+// decal : { 'M1/piece': [dx, dy, dz] } pour les plans éclatés (la quincaillerie n'y est pas dessinée)
+function boitesModele(plat, filtre, decal) {
   const out = [];
   for (const p of plat.panneaux) {
     if (!filtre(p)) continue;
-    out.push({ c: p.boite?.c || p.monde, t: p.boite?.t || p.taille, poly: p.poly, polyCote: p.polyCote, cat: p.categorie === 'garnissage' ? 'facade' : p.categorie, mat: p.materiau, id: p.moduleId + '/' + p.id, moduleId: p.moduleId });
+    const d = decal?.[p.moduleId + '/' + p.id] || [0, 0, 0], c = p.boite?.c || p.monde;
+    out.push({ c: [c[0] + d[0], c[1] + d[1], c[2] + d[2]], t: p.boite?.t || p.taille,
+      poly: p.poly && (decal ? p.poly.map((cc) => cc.map(([x, z]) => [x + d[0], z + d[2]])) : p.poly),
+      polyCote: p.polyCote && (decal ? p.polyCote.map((cc) => cc.map(([z, y]) => [z + d[2], y + d[1]])) : p.polyCote),
+      cat: p.categorie === 'garnissage' ? 'facade' : p.categorie, mat: p.materiau, id: p.moduleId + '/' + p.id, moduleId: p.moduleId });
   }
+  if (decal) return out;
   for (const o of plat.objets) {
     if (!filtre(o)) continue;
     const [x, y, z] = o.monde;
@@ -204,10 +211,14 @@ class Vue {
     }
     const man = c.man ? ' man' : '';
     const T = 1.3;
-    const val = c.texte ?? Math.round(c.sens === 'h' ? Math.abs(c.b[0] - c.a[0]) : Math.abs(c.b[1] - c.a[1]));
-    if (!val && val !== 0) return '';
+    const val = esc(c.texte ?? Math.round(c.sens === 'h' ? Math.abs(c.b[0] - c.a[0]) : Math.abs(c.b[1] - c.a[1])));
+    if (!val && val !== '0') return '';
     let s = '';
+    // groupe cliquable (déplacer, effacer, changer le texte) : trait invisible plus épais pour viser facilement
+    const ouvrir = (ligne) => `<g class="cote${man}" data-cote="${esc(c.id || '')}" data-vue="${esc(this.id)}" data-sens="${c.sens}" data-l="${r2(ligne)}">`;
     if (c.sens === 'h') {
+      const yl = Y(c.pos), x0 = Math.min(X(c.a[0]), X(c.b[0])), x1 = Math.max(X(c.a[0]), X(c.b[0]));
+      s += ouvrir(yl) + `<line x1="${r2(x0 - 1.5)}" y1="${r2(yl)}" x2="${r2(x1 + 1.5)}" y2="${r2(yl)}" class="hit"/>`;
       const y = Y(c.pos), xa = X(c.a[0]), xb = X(c.b[0]);
       for (const [x, v] of [[xa, c.a[1]], [xb, c.b[1]]]) {
         const yp = Y(v); const sg = Math.sign(y - yp) || 1;
@@ -219,6 +230,8 @@ class Vue {
       const xt = court ? Math.max(xa, xb) + 4 : (xa + xb) / 2;
       s += `<text x="${r2(xt)}" y="${r2(y - 0.9 - (court && c.etage ? 2.7 : 0))}" class="tc${man}" text-anchor="middle">${val}</text>`;
     } else {
+      const xl = X(c.pos), y0 = Math.min(Y(c.a[1]), Y(c.b[1])), y1 = Math.max(Y(c.a[1]), Y(c.b[1]));
+      s += ouvrir(xl) + `<line x1="${r2(xl)}" y1="${r2(y0 - 1.5)}" x2="${r2(xl)}" y2="${r2(y1 + 1.5)}" class="hit"/>`;
       const x = X(c.pos), ya = Y(c.a[1]), yb = Y(c.b[1]);
       for (const [y, u] of [[ya, c.a[0]], [yb, c.b[0]]]) {
         const xp = X(u); const sg = Math.sign(x - xp) || 1;
@@ -231,24 +244,69 @@ class Vue {
       const yt = court ? Math.min(ya, yb) - 3 : (ya + yb) / 2;
       s += `<text x="${r2(x - dec)}" y="${r2(yt)}" class="tc${man}" text-anchor="middle" transform="rotate(-90 ${r2(x - dec)} ${r2(yt)})">${val}</text>`;
     }
-    return s;
+    return s + '</g>';
   }
   // Chaîne de cotes horizontale (valeurs u) ou verticale (valeurs v), décalée de `ecart` mm papier.
-  chaine(valeurs, sens, cote, ecart, attache) {
+  // niveau : 1 = détail, 2 = intermédiaire, 3 = hors tout (chaque niveau s'affiche ou non, voir etagerCotes)
+  chaine(valeurs, sens, cote, ecart, attache, niveau = 2) {
     const vs = [...new Set(valeurs.map((x) => Math.round(x * 10) / 10))].sort((a, b) => a - b);
     const pos = { cote, ecart }; // résolu au dessin, quand l'échelle est connue
     for (let i = 0; i < vs.length - 1; i++) {
       if (vs[i + 1] - vs[i] < 0.5) continue;
-      if (sens === 'h') this.cotes.push({ a: [vs[i], attache ?? (cote === 'bas' ? this.ext.v0 : this.ext.v1)], b: [vs[i + 1], attache ?? (cote === 'bas' ? this.ext.v0 : this.ext.v1)], pos, sens, etage: i % 2 });
-      else this.cotes.push({ a: [attache ?? (cote === 'gauche' ? this.ext.u0 : this.ext.u1), vs[i]], b: [attache ?? (cote === 'gauche' ? this.ext.u0 : this.ext.u1), vs[i + 1]], pos, sens, etage: i % 2 });
+      const id = `${this.id}:${sens}:${cote}:${Math.round(vs[i])}:${Math.round(vs[i + 1])}`;
+      const base = { pos, sens, etage: i % 2, niveau, cote, ecart0: ecart, id };
+      if (sens === 'h') this.cotes.push({ ...base, a: [vs[i], attache ?? (cote === 'bas' ? this.ext.v0 : this.ext.v1)], b: [vs[i + 1], attache ?? (cote === 'bas' ? this.ext.v0 : this.ext.v1)] });
+      else this.cotes.push({ ...base, a: [attache ?? (cote === 'gauche' ? this.ext.u0 : this.ext.u1), vs[i]], b: [attache ?? (cote === 'gauche' ? this.ext.u0 : this.ext.u1), vs[i + 1]] });
     }
+  }
+  // Valeurs (bords des pièces) d'une chaîne de détail, sans la quincaillerie ; bords à moins de 1 mm fondus
+  // (sans façades ni quincaillerie : on cote le corps ; jeux de moins de 4 mm fondus)
+  bords(sens) {
+    const vs = this.items.filter((i) => i.b.cat !== 'quinc' && i.b.cat !== 'facade').flatMap((i) => (sens === 'h' ? [i.u0, i.u1] : [i.v0, i.v1])).sort((a, b) => a - b);
+    const out = [];
+    for (const x of vs) if (!out.length || x - out[out.length - 1] >= 4) out.push(x);
+    return out;
+  }
+  // Chaîne de détail automatique (niveau 1) : tous les bords des pièces, sauf si elle répète une chaîne déjà là
+  chaineDetail(sens, cote) {
+    const vs = this.bords(sens).map((x) => Math.round(x));
+    const deja = new Set(this.cotes.filter((c) => c.sens === sens).map((c) => Math.round(sens === 'h' ? c.a[0] : c.a[1]) + '|' + Math.round(sens === 'h' ? c.b[0] : c.b[1])));
+    const segs = vs.slice(1).map((x, i) => vs[i] + '|' + x);
+    if (vs.length < 3 || segs.every((s) => deja.has(s))) return;
+    this.chaine(vs, sens, cote, 4, undefined, 1);
   }
 }
 
 // ---------- Cotes faciles
 function coteHorsTout(vue, rangH = 2, rangV = 2) {
-  vue.chaine([vue.ext.u0, vue.ext.u1], 'h', 'bas', 6 + 6 * rangH);
-  vue.chaine([vue.ext.v0, vue.ext.v1], 'v', 'gauche', 6 + 6 * rangV);
+  vue.chaine([vue.ext.u0, vue.ext.u1], 'h', 'bas', 6 + 6 * rangH, undefined, 3);
+  vue.chaine([vue.ext.v0, vue.ext.v1], 'v', 'gauche', 6 + 6 * rangV, undefined, 3);
+}
+
+// ---------- Niveaux de cotes et retouches faites à la main sur la feuille
+// niveaux [détail, intermédiaire, hors tout] (true/false) ; cotesMasquees : ids effacés ; cotesPlacees : id → position (mm réels) ;
+// cotesTextes : id → texte imposé. Les chaînes restantes se rangent de l'intérieur vers l'extérieur, sans trou.
+const COTES = ['bas', 'haut', 'gauche', 'droite'];
+function etagerCotes(vue, o) {
+  const niv = o.niveaux || [true, true, true], masq = new Set(o.cotesMasquees || []);
+  vue.cotes = vue.cotes.filter((c) => !c.id || (!masq.has(c.id) && niv[(c.niveau || 2) - 1] !== false));
+  const besoin = {};
+  for (const cote of COTES) {
+    const ici = vue.cotes.filter((c) => c.id && typeof c.pos === 'object' && c.pos.cote === cote);
+    const cle = (c) => (c.niveau || 2) * 1000 + c.ecart0;
+    const cles = [...new Set(ici.map(cle))].sort((a, b) => a - b);
+    for (const c of ici) c.pos = { cote, ecart: 6 + 7 * cles.indexOf(cle(c)) };
+    besoin[cote] = cles.length ? 6 + 7 * (cles.length - 1) + 4.5 : 0;
+  }
+  for (const c of vue.cotes) {
+    if (!c.id) continue;
+    if (o.cotesPlacees?.[c.id] !== undefined) c.pos = o.cotesPlacees[c.id];
+    if (o.cotesTextes?.[c.id] !== undefined && o.cotesTextes[c.id] !== '') c.texte = o.cotesTextes[c.id];
+  }
+  if (!vue.marges || vue.clipCercle) return;
+  const porte = String(vue.id).startsWith('porte');
+  vue.marges = { ...vue.marges, b: Math.max(9, besoin.bas), g: Math.max(9, besoin.gauche), d: Math.max(9, besoin.droite),
+    h: Math.max(porte ? 16 : 10, besoin.haut + 7) };
 }
 
 // ---------- Mise en page de la feuille
@@ -416,16 +474,17 @@ export function genererFeuille({ plat, lignes, cartouche: ca, options }) {
   const choix = options.modules?.length ? new Set(options.modules) : null; // plusieurs meubles choisis
   const filtre = (p) => (!options.moduleId || p.moduleId === options.moduleId) && (!choix || choix.has(p.moduleId)) && !(options.masques || []).includes(p.moduleId + '/' + p.id);
 
-  const vues = type === 'fabrication' ? vuesFabrication(plat, modPlat, filtre, options) : vuesImplantation(plat, filtre, options);
+  const vues = options.eclate ? vuesEclate(plat, filtre, options, modPlat) : type === 'fabrication' ? vuesFabrication(plat, modPlat, filtre, options) : vuesImplantation(plat, filtre, options);
+  for (const v of vues) if (!v.image && v.cotes) etagerCotes(v, options);
 
   // Nomenclature + légende + cartouche
   const cart = cartouche(null, ca, zone.x1, zone.y1, '', format, options.feuille || '1/1');
   const W = cart.largeur;
   let lignesNom, colonnes;
-  if (modPlat) {
-    const ls = lignes.filter((l) => l.moduleId === options.moduleId);
+  if (modPlat || options.eclate) {
+    const ls = lignes.filter((l) => (modPlat ? l.moduleId === options.moduleId : (!choix || choix.has(l.moduleId))));
     colonnes = [['REP.', 12], ['QTÉ', 9], ['DÉSIGNATION', 40], ['MATÉRIAU', 52], ['L × l × ép.', 37], ['CHANTS', 30]];
-    lignesNom = ls.map((l) => [l.repere.split('-')[1], l.qte, l.nom.slice(0, 26), l.materiau.slice(0, 34), `${l.longueur} × ${l.largeur} × ${l.ep}`,
+    lignesNom = ls.map((l) => [modPlat ? l.repere.split('-')[1] : l.repere, l.qte, l.nom.slice(0, 26), l.materiau.slice(0, 34), `${l.longueur} × ${l.largeur} × ${l.ep}`,
       ['L1', 'L2', 'l1', 'l2'].filter((r) => l.chants[r]).join(' ') || '—']);
   } else {
     colonnes = [['REP.', 12], ['QTÉ', 9], ['DÉSIGNATION', 52], ['L × H × P', 40], ['FAÇADE', 67]];
@@ -487,16 +546,53 @@ export function genererFeuille({ plat, lignes, cartouche: ca, options }) {
     meta.push(v);
   }
   // Cotes manuelles
-  for (const cm of options.cotesManuelles || []) {
+  (options.cotesManuelles || []).forEach((cm, i) => {
     const v = meta.find((x) => x.id === cm.vue);
-    if (v) corps += v.dessinerCote({ ...cm, man: true });
-  }
-  const caF = modPlat ? { ...ca, designation: `${modPlat.gen.nomMeuble.replace(' · ', ' — ')} · fabrication` } : ca;
+    if (v) corps += v.dessinerCote({ ...cm, man: true, id: 'man:' + i });
+  });
+  const caF = modPlat ? { ...ca, designation: `${modPlat.gen.nomMeuble.replace(' · ', ' — ')} · ${options.eclate ? 'éclaté' : 'fabrication'}` }
+    : options.eclate ? { ...ca, designation: `${ca.designation || ''} · éclaté` } : ca;
   const cartF = cartouche(null, caF, zone.x1, zone.y1, `1:${den}`, format, options.feuille || '1/1');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L} ${H}" width="${L}mm" height="${H}mm" font-family="Arial, Helvetica, sans-serif">
 ${styleFeuille()}${DEFS}${sCadre}${corps}${leg.s}${nom.s}${cartF.s}</svg>`;
   const boites = places.map((p) => ({ id: p.v.id, x: p.x, y: p.y, w: p.w, h: p.h }));
-  return { svg, vues: meta, L, H, echelle: den, boites, bloc, zone };
+  return { svg, vues: meta, L, H, echelle: den, echelleDemandee: options.echelle || 0, boites, bloc, zone };
+}
+
+// ---------- Éclaté : pièces écartées comme dans la 3D (jamais en biais), repères et nomenclature des pièces
+function vuesEclate(plat, filtre, options, modPlat) {
+  const bs = boitesModele(plat, (p) => filtre(p) && (options.facades !== false || p.categorie !== 'facade'), options.decalages || {});
+  if (!bs.length) return [];
+  const repereDe = {};
+  plat.lignesFiche?.forEach((l) => l.ids.forEach((id) => (repereDe[id] = modPlat ? l.repere.split('-')[1] : l.repere)));
+  const marges = { g: 12, d: 12, h: 12, b: 12 };
+  const bulles = (v) => {
+    let s = '';
+    const posees = [];
+    const items = [...v.items].sort((a, b) => b.d1 - a.d1); // les pièces de devant d'abord
+    for (const it of items) {
+      const r = repereDe[it.b.id];
+      if (!r) continue;
+      const cx = v.X((it.u0 + it.u1) / 2), cy = v.Y((it.v0 + it.v1) / 2);
+      let bx = cx, by = cy;
+      const R = r.length > 3 ? 3.4 : 2.4;
+      for (let n = 0; n < 8 && posees.some(([x, y]) => Math.hypot(x - bx, y - by) < 2 * R + 0.6); n++) by += 2 * R + 0.8;
+      posees.push([bx, by]);
+      if (by !== cy) s += `<line x1="${r2(cx)}" y1="${r2(cy)}" x2="${r2(bx)}" y2="${r2(by - R)}" class="att"/><circle cx="${r2(cx)}" cy="${r2(cy)}" r=".35" class="hp"/>`;
+      s += `<circle cx="${r2(bx)}" cy="${r2(by)}" r="${R}" class="bulle"/><text x="${r2(bx)}" y="${r2(by + 0.8)}" class="tb" text-anchor="middle">${esc(r)}</text>`;
+    }
+    return s;
+  };
+  const vues = [['face', 'ÉCLATÉ — VUE DE FACE'], ['gauche', 'ÉCLATÉ — VUE DE GAUCHE'], ['dessus', 'ÉCLATÉ — VUE DE DESSUS']].map(([id, titre]) => {
+    const v = new Vue({ id, titre, axes: id, boites: bs });
+    v.chaine([v.ext.u0, v.ext.u1], 'h', 'bas', 7, undefined, 3);
+    v.chaine([v.ext.v0, v.ext.v1], 'v', id === 'gauche' ? 'droite' : 'gauche', 7, undefined, 3);
+    v.marges = { ...marges };
+    return v;
+  });
+  vues[0].extra.push(bulles);
+  if (options.image) vues.push({ id: 'persp', titre: 'PERSPECTIVE ÉCLATÉE', image: options.image.url, ratio: options.image.ratio, items: [] });
+  return vues;
 }
 
 // ---------- Implantation : face, gauche, dessus, perspective
@@ -516,11 +612,12 @@ function vuesImplantation(plat, filtre, options) {
   }
   face.chaine(xs, 'h', 'bas', 7);
   if (xsH.length) face.chaine(xsH, 'h', 'haut', 6);
-  face.chaine([face.ext.u0, face.ext.u1], 'h', 'bas', 14);
+  face.chaine([face.ext.u0, face.ext.u1], 'h', 'bas', 14, undefined, 3);
   const ys = [0];
   for (const { module: m, gen } of plat.modules) if (filtre({ moduleId: m.id, id: '' })) ys.push(m.position[1], m.position[1] + gen.encombrement.hauteur);
   face.chaine(ys, 'v', 'droite', 7);
-  face.chaine([0, face.ext.v1], 'v', 'gauche', 7);
+  face.chaine([0, face.ext.v1], 'v', 'gauche', 7, undefined, 3);
+  face.chaineDetail('h', 'bas'); face.chaineDetail('v', 'droite');
   face.marges = { ...marges, h: 15 };
 
   const dessus = new Vue({ id: 'dessus', titre: 'VUE DE DESSUS', axes: 'dessus', boites: bs });
@@ -530,8 +627,9 @@ function vuesImplantation(plat, filtre, options) {
     return `<rect x="${r2(x0)}" y="${r2(y0 - 4)}" width="${r2(x1 - x0)}" height="4" fill="url(#h-mur)" class="coupe"/>`;
   };
   if (!isole) dessus.ext.v1 = Math.max(dessus.ext.v1, 0) + 45;
-  dessus.chaine([dessus.ext.u0, dessus.ext.u1], 'h', 'bas', 7);
-  dessus.chaine([dessus.ext.v0, isole ? dessus.ext.v1 : 0], 'v', 'droite', 7);
+  dessus.chaine([dessus.ext.u0, dessus.ext.u1], 'h', 'bas', 7, undefined, 3);
+  dessus.chaine([dessus.ext.v0, isole ? dessus.ext.v1 : 0], 'v', 'droite', 7, undefined, 3);
+  dessus.chaineDetail('h', 'bas'); dessus.chaineDetail('v', 'droite');
   for (const { module: m, gen } of concernes) if (gen.coteRayon) dessus.extra.push((v) => {
     // cote de rayon de la façade, flèche sur la ligne client, texte dans le comptoir
     const c = gen.coteRayon, q = ((m.rotation || 0) * Math.PI) / 180;
@@ -550,8 +648,9 @@ function vuesImplantation(plat, filtre, options) {
     return `<rect x="${r2(x - 4)}" y="${r2(y0)}" width="4" height="${r2(y1 - y0)}" fill="url(#h-mur)" class="coupe"/>`;
   };
   if (!isole) gauche.ext.u0 = Math.min(gauche.ext.u0, 0) - 45;
-  gauche.chaine([isole ? gauche.ext.u0 : 0, gauche.ext.u1], 'h', 'bas', 7);
-  gauche.chaine([0, gauche.ext.v1], 'v', 'droite', 7);
+  gauche.chaine([isole ? gauche.ext.u0 : 0, gauche.ext.u1], 'h', 'bas', 7, undefined, 3);
+  gauche.chaine([0, gauche.ext.v1], 'v', 'droite', 7, undefined, 3);
+  gauche.chaineDetail('h', 'bas'); gauche.chaineDetail('v', 'droite');
   gauche.marges = { ...marges, h: 15 }; // même hauteur que l'élévation : les deux sols sont sur la même ligne
 
   const vues = [face, gauche, dessus];
@@ -561,9 +660,9 @@ function vuesImplantation(plat, filtre, options) {
     const bx = gen.profil.map((q) => ({ c: [q.coupe ? 0 : 20, (q.y0 + q.y1) / 2 + m.position[1], (q.z0 + q.z1) / 2 + m.position[2]], t: [10, q.y1 - q.y0, q.z1 - q.z0], cat: 'corps', mat: q.mat }));
     const cp = new Vue({ id: 'coupeA', titre: 'COUPE A-A (au milieu)', axes: 'gauche', boites: bx, plan: 0, sol: true });
     const z = (i, c) => gen.profil[i][c] + m.position[2], y = (i, c) => gen.profil[i][c] + m.position[1];
-    cp.chaine([z(0, 'z0'), z(3, 'z1'), z(6, 'z0'), z(6, 'z1')], 'h', 'bas', 7);
-    cp.chaine([cp.ext.u0, cp.ext.u1], 'h', 'bas', 14);
-    cp.chaine([y(0, 'y0'), y(0, 'y1'), y(3, 'y0'), y(3, 'y1')], 'v', 'gauche', 7);
+    cp.chaine([z(0, 'z0'), z(3, 'z1'), z(6, 'z0'), z(6, 'z1')], 'h', 'bas', 7, undefined, 1);
+    cp.chaine([cp.ext.u0, cp.ext.u1], 'h', 'bas', 14, undefined, 3);
+    cp.chaine([y(0, 'y0'), y(0, 'y1'), y(3, 'y0'), y(3, 'y1')], 'v', 'gauche', 7, undefined, 1);
     cp.chaine([y(0, 'y0'), y(5, 'y0'), y(5, 'y1')], 'v', 'droite', 7);
     cp.chaine([z(5, 'z0'), z(5, 'z1')], 'h', 'haut', 6);
     cp.marges = { ...marges, h: 15 };
@@ -589,11 +688,13 @@ function vuesFabrication(plat, mp, filtre, options) {
   // FACE sans façade, avec repères
   const face = new Vue({ id: 'face', titre: 'VUE DE FACE (sans façade)', axes: 'face', boites: sansFac, sol: true });
   const xg = ox - W / 2, xd = ox + W / 2;
-  face.chaine([xg, xg + e, xd - e, xd], 'h', 'bas', 7);
-  face.chaine([xg, xd], 'h', 'bas', 14);
+  face.chaine([xg, xg + e, xd - e, xd], 'h', 'bas', 7, undefined, 1);
+  face.chaine([xg + e, xd - e], 'h', 'bas', 10, undefined, 2);
+  face.chaine([xg, xd], 'h', 'bas', 14, undefined, 3);
   const ysEt = (gen.yEtageres || []).map((y) => y + oy);
-  face.chaine([0, oy + y0, oy + y0 + e, ...ysEt.flatMap((y) => [y - e / 2, y + e / 2]), oy + y0 + H - e, oy + y0 + H, ...(p.plan ? [oy + y0 + H + p.epPlan] : [])], 'v', 'droite', 7);
-  face.chaine([0, face.ext.v1], 'v', 'gauche', 7);
+  face.chaine([0, oy + y0, oy + y0 + e, ...ysEt.flatMap((y) => [y - e / 2, y + e / 2]), oy + y0 + H - e, oy + y0 + H, ...(p.plan ? [oy + y0 + H + p.epPlan] : [])], 'v', 'droite', 7, undefined, 1);
+  face.chaine([0, oy + y0, oy + y0 + H, ...(p.plan ? [oy + y0 + H + p.epPlan] : [])], 'v', 'droite', 10, undefined, 2);
+  face.chaine([0, face.ext.v1], 'v', 'gauche', 7, undefined, 3);
   face.extra.push((v) => {
     let s = '';
     for (const it of v.items) {
@@ -622,13 +723,14 @@ function vuesFabrication(plat, mp, filtre, options) {
   const sgn = vueDroite ? -1 : 1; // u = sgn * z
   const zAr = oz - P / 2, zAvC = oz + P / 2;
   const zs = [zAr, ...(p.fond === 'rainure' ? [zAr + 16, zAr + 24] : []), zAvC, ...(p.porte ? [zAvC + 2, zAvC + 2 + p.epPorte] : [])];
-  coupeA.chaine(zs.map((z) => sgn * z), 'h', 'bas', 7);
-  coupeA.chaine([coupeA.ext.u0, coupeA.ext.u1], 'h', 'bas', 14);
-  coupeA.chaine([0, oy + y0, oy + y0 + e, ...ysEt, oy + y0 + H - e, oy + y0 + H], 'v', vueDroite ? 'droite' : 'gauche', 7);
+  coupeA.chaine(zs.map((z) => sgn * z), 'h', 'bas', 7, undefined, 1);
+  coupeA.chaine([coupeA.ext.u0, coupeA.ext.u1], 'h', 'bas', 14, undefined, 3);
+  coupeA.chaine([0, oy + y0, oy + y0 + e, ...ysEt, oy + y0 + H - e, oy + y0 + H], 'v', vueDroite ? 'droite' : 'gauche', 7, undefined, 1);
+  coupeA.chaine([0, coupeA.ext.v1], 'v', vueDroite ? 'droite' : 'gauche', 14, undefined, 3);
   if (charnieres.length) {
     const yP0 = oy + y0 + p.jeu, yP1 = oy + y0 + H - p.jeu;
     const ysCh = charnieres.filter((o) => Math.abs(o.monde[0] - xA) < 1).map((o) => o.monde[1]);
-    coupeA.chaine([yP0, ...ysCh, yP1], 'v', vueDroite ? 'gauche' : 'droite', 7);
+    coupeA.chaine([yP0, ...ysCh, yP1], 'v', vueDroite ? 'gauche' : 'droite', 7, undefined, 1);
   }
   coupeA.marges = { ...marges };
   vues.push(coupeA);
@@ -637,8 +739,10 @@ function vuesFabrication(plat, mp, filtre, options) {
   const hInt = H - 2 * e;
   const yB = oy + y0 + e + (ysEt.length ? (ysEt[0] - oy - y0 - e) / 2 : hInt / 2);
   const coupeB = new Vue({ id: 'coupeB', titre: 'COUPE B-B', axes: 'dessus', boites: tout, plan: yB, lettre: 'B' });
-  coupeB.chaine([xg, xg + e, xd - e, xd], 'h', 'bas', 7);
-  coupeB.chaine(zs.map((z) => -z), 'v', 'droite', 7);
+  coupeB.chaine([xg, xg + e, xd - e, xd], 'h', 'bas', 7, undefined, 1);
+  coupeB.chaine([xg, xd], 'h', 'bas', 14, undefined, 3);
+  coupeB.chaine(zs.map((z) => -z), 'v', 'droite', 7, undefined, 1);
+  coupeB.chaine([coupeB.ext.v0, coupeB.ext.v1], 'v', 'droite', 14, undefined, 3);
   coupeB.marges = { ...marges };
   vues.push(coupeB);
 
@@ -682,15 +786,15 @@ function vuesFabrication(plat, mp, filtre, options) {
       + `<text x="${r2(vv.X0 - vv.marges.g)}" y="${r2(vv.Y0 - vv.marges.h + 7)}" class="soust">${[ups.length ? `${ups.length}× Ø35 prof. 13` : '', trous.length ? `${trous.length}× Ø5 trav.` : ''].filter(Boolean).join(' · ')}</text>`);
     const bordCh = ups.length ? (ups[0].sens < 0 ? cx - Lp / 2 : cx + Lp / 2) : null;
     if (ups.length) {
-      v.chaine([-bordCh, -ups[0].monde[0]], 'h', 'haut', 6);
-      v.chaine([cy - Hp / 2, ...ups.map((o) => o.monde[1]), cy + Hp / 2], 'v', ups[0].sens < 0 ? 'droite' : 'gauche', 7);
+      v.chaine([-bordCh, -ups[0].monde[0]], 'h', 'haut', 6, undefined, 1);
+      v.chaine([cy - Hp / 2, ...ups.map((o) => o.monde[1]), cy + Hp / 2], 'v', ups[0].sens < 0 ? 'droite' : 'gauche', 7, undefined, 1);
     }
     if (trous.length) {
       const bordP = ups.length ? (ups[0].sens < 0 ? cx + Lp / 2 : cx - Lp / 2) : cx + Lp / 2;
-      v.chaine([-bordP, -trous[0][0]], 'h', 'haut', 6);
-      v.chaine([cy - Hp / 2, ...trous.map((t) => t[1]), cy + Hp / 2], 'v', ups.length && ups[0].sens < 0 ? 'gauche' : 'droite', 7);
+      v.chaine([-bordP, -trous[0][0]], 'h', 'haut', 6, undefined, 1);
+      v.chaine([cy - Hp / 2, ...trous.map((t) => t[1]), cy + Hp / 2], 'v', ups.length && ups[0].sens < 0 ? 'gauche' : 'droite', 7, undefined, 1);
     }
-    v.chaine([v.ext.u0, v.ext.u1], 'h', 'bas', 7);
+    v.chaine([v.ext.u0, v.ext.u1], 'h', 'bas', 7, undefined, 3);
     v.marges = { g: 14, d: 14, h: 16, b: 12 };
     vues.push(v);
   });

@@ -287,6 +287,32 @@ details.groupe[open] summary::after { content: '–'; }
 .vue-plans { background: #d9d5cf; overflow: hidden; display: flex; flex-direction: column; }
 .plans-outils { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--ligne); }
 .plans-outils .btn-mini.actif { background: var(--texte); color: white; border-color: var(--texte); }
+.plans-corps { flex: 1; display: flex; min-height: 0; }
+.plans-liste { width: 230px; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px; background: var(--surface); border-right: 1px solid var(--ligne); overflow: auto; }
+.plans-liste .pl-tete { display: flex; justify-content: space-between; align-items: baseline; }
+.plans-liste .pl-lignes { display: flex; flex-direction: column; gap: 2px; }
+.pl-ligne { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 6px; cursor: pointer; font-size: 12.5px; border: 1px solid transparent; user-select: none; }
+.pl-ligne:hover { background: var(--survol, #f1eee9); }
+.pl-ligne.actif { background: #e9e2d6; border-color: #c9bca6; font-weight: 600; }
+.pl-ligne.avant { box-shadow: inset 0 2px 0 #b5652d; }
+.pl-ligne.apres { box-shadow: inset 0 -2px 0 #b5652d; }
+.pl-ligne input[type=checkbox] { margin: 0; }
+.pl-num { width: 16px; text-align: right; color: #8a857c; font-variant-numeric: tabular-nums; }
+.pl-nom { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-ech { font-size: 11px; color: #8a857c; white-space: nowrap; }
+.pl-renom { flex: 1; min-width: 0; font: inherit; padding: 1px 4px; }
+.plans-liste select { width: 100%; }
+.plans-outils .niv.actif { background: #b5652d; border-color: #b5652d; color: #fff; }
+.plans-outils { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+#pl-aide { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#feuille .cote { cursor: move; }
+#feuille .cote:hover line:not(.hit), #feuille .cote.sel line:not(.hit) { stroke: #2a7de1; }
+#feuille .cote:hover text, #feuille .cote.sel text { fill: #2a7de1; }
+#feuille .cote.sel .hit { stroke: rgba(42,125,225,.15); }
+.feuille-wrap.outil #feuille .cote { cursor: crosshair; }
+.feuille-wrap.gomme #feuille .cote { cursor: not-allowed; }
+.feuille-wrap.gomme #feuille .cote:hover line:not(.hit), .feuille-wrap.gomme #feuille .cote:hover text { stroke: #c0392b; fill: #c0392b; }
+.pl-texte-cote { position: absolute; z-index: 5; width: 150px; padding: 4px 6px; border: 1px solid #2a7de1; border-radius: 5px; font: 13px system-ui; }
 .feuille-wrap { flex: 1; overflow: hidden; position: relative; cursor: grab; }
 .feuille-wrap.outil { cursor: crosshair; }
 #feuille { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
@@ -568,6 +594,8 @@ html.sombre .vp { box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); }
 html.sombre .vp.active { box-shadow: inset 0 0 0 1.5px rgba(217,132,70,.75); }
 html.sombre .vp-titre select { color: var(--texte); }
 html.sombre .vue-plans { background: #101113; }
+html.sombre .pl-ligne:hover { background: var(--survol); }
+html.sombre .pl-ligne.actif { background: #3a3631; border-color: #5a5247; }
 html.sombre #feuille svg { box-shadow: 0 10px 40px rgba(0,0,0,.6); }
 html.sombre table.fiche th { background: #212328; }
 html.sombre table.fiche td { border-bottom-color: #2a2d32; }
@@ -739,13 +767,22 @@ html.sombre .cq-info { color: #bdbbb6; background: rgba(30,31,34,.7); }
     <section class="vue vue-plans" id="vue-plans" hidden>
       <div class="plans-outils">
         <button class="btn-mini" id="pl-cote" title="Cliquer deux points puis la position de la ligne de cote">⟷ Ajouter une cote</button>
-        <button class="btn-mini" id="pl-gomme" title="Cliquer sur une cote ajoutée pour l'effacer">⌫ Effacer une cote</button>
+        <button class="btn-mini" id="pl-gomme" title="Cliquer sur une cote (automatique ou ajoutée) pour l'effacer">⌫ Effacer une cote</button>
+        <span class="sep"></span>
+        <span class="note">Cotes auto</span>
+        <button class="btn-mini niv" id="pl-n1" title="Niveau 1 : détail (chaque pièce, épaisseurs)">1 Détail</button>
+        <button class="btn-mini niv" id="pl-n2" title="Niveau 2 : intermédiaire (meubles, vides intérieurs)">2 Intermédiaire</button>
+        <button class="btn-mini niv" id="pl-n3" title="Niveau 3 : cotes hors tout">3 Hors tout</button>
+        <button class="btn-mini" id="pl-retablir" title="Remet les cotes automatiques effacées, déplacées ou renommées de cette feuille">↺ Rétablir</button>
         <span class="sep"></span>
         <button class="btn-mini" id="pl-zm">−</button><span id="pl-zoom" class="mono">100 %</span><button class="btn-mini" id="pl-zp">+</button>
         <button class="btn-mini" id="pl-z0">Ajuster</button>
         <span id="pl-aide" class="note"></span>
       </div>
-      <div class="feuille-wrap" id="feuille-wrap"><div id="feuille"></div></div>
+      <div class="plans-corps">
+        <aside class="plans-liste" id="plans-liste"></aside>
+        <div class="feuille-wrap" id="feuille-wrap"><div id="feuille"></div></div>
+      </div>
     </section>
 
     <section class="vue vue-fiche" id="vue-fiche" hidden>
@@ -18217,16 +18254,23 @@ const styleFeuille = (T = TRAITS) => `<style>
   .nomh{font-size:2px;fill:#1d1d1f;font-weight:bold}
   .detail{fill:none;stroke:#1d1d1f;stroke-width:.18}
   .cible{fill:transparent;stroke:none}
+  .hit{stroke:transparent;stroke-width:2.6;fill:none;pointer-events:stroke}
   .signature{font-family:'Caveat','Segoe Script','Brush Script MT',cursive;font-size:6.2px;fill:#1d1d1f}
 </style>`;
 
 // ---------- Boîtes du modèle (coordonnées pièce, mm)
-function boitesModele(plat, filtre) {
+// decal : { 'M1/piece': [dx, dy, dz] } pour les plans éclatés (la quincaillerie n'y est pas dessinée)
+function boitesModele(plat, filtre, decal) {
   const out = [];
   for (const p of plat.panneaux) {
     if (!filtre(p)) continue;
-    out.push({ c: p.boite?.c || p.monde, t: p.boite?.t || p.taille, poly: p.poly, polyCote: p.polyCote, cat: p.categorie === 'garnissage' ? 'facade' : p.categorie, mat: p.materiau, id: p.moduleId + '/' + p.id, moduleId: p.moduleId });
+    const d = decal?.[p.moduleId + '/' + p.id] || [0, 0, 0], c = p.boite?.c || p.monde;
+    out.push({ c: [c[0] + d[0], c[1] + d[1], c[2] + d[2]], t: p.boite?.t || p.taille,
+      poly: p.poly && (decal ? p.poly.map((cc) => cc.map(([x, z]) => [x + d[0], z + d[2]])) : p.poly),
+      polyCote: p.polyCote && (decal ? p.polyCote.map((cc) => cc.map(([z, y]) => [z + d[2], y + d[1]])) : p.polyCote),
+      cat: p.categorie === 'garnissage' ? 'facade' : p.categorie, mat: p.materiau, id: p.moduleId + '/' + p.id, moduleId: p.moduleId });
   }
+  if (decal) return out;
   for (const o of plat.objets) {
     if (!filtre(o)) continue;
     const [x, y, z] = o.monde;
@@ -18343,10 +18387,14 @@ class Vue {
     }
     const man = c.man ? ' man' : '';
     const T = 1.3;
-    const val = c.texte ?? Math.round(c.sens === 'h' ? Math.abs(c.b[0] - c.a[0]) : Math.abs(c.b[1] - c.a[1]));
-    if (!val && val !== 0) return '';
+    const val = esc(c.texte ?? Math.round(c.sens === 'h' ? Math.abs(c.b[0] - c.a[0]) : Math.abs(c.b[1] - c.a[1])));
+    if (!val && val !== '0') return '';
     let s = '';
+    // groupe cliquable (déplacer, effacer, changer le texte) : trait invisible plus épais pour viser facilement
+    const ouvrir = (ligne) => `<g class="cote${man}" data-cote="${esc(c.id || '')}" data-vue="${esc(this.id)}" data-sens="${c.sens}" data-l="${r2(ligne)}">`;
     if (c.sens === 'h') {
+      const yl = Y(c.pos), x0 = Math.min(X(c.a[0]), X(c.b[0])), x1 = Math.max(X(c.a[0]), X(c.b[0]));
+      s += ouvrir(yl) + `<line x1="${r2(x0 - 1.5)}" y1="${r2(yl)}" x2="${r2(x1 + 1.5)}" y2="${r2(yl)}" class="hit"/>`;
       const y = Y(c.pos), xa = X(c.a[0]), xb = X(c.b[0]);
       for (const [x, v] of [[xa, c.a[1]], [xb, c.b[1]]]) {
         const yp = Y(v); const sg = Math.sign(y - yp) || 1;
@@ -18358,6 +18406,8 @@ class Vue {
       const xt = court ? Math.max(xa, xb) + 4 : (xa + xb) / 2;
       s += `<text x="${r2(xt)}" y="${r2(y - 0.9 - (court && c.etage ? 2.7 : 0))}" class="tc${man}" text-anchor="middle">${val}</text>`;
     } else {
+      const xl = X(c.pos), y0 = Math.min(Y(c.a[1]), Y(c.b[1])), y1 = Math.max(Y(c.a[1]), Y(c.b[1]));
+      s += ouvrir(xl) + `<line x1="${r2(xl)}" y1="${r2(y0 - 1.5)}" x2="${r2(xl)}" y2="${r2(y1 + 1.5)}" class="hit"/>`;
       const x = X(c.pos), ya = Y(c.a[1]), yb = Y(c.b[1]);
       for (const [y, u] of [[ya, c.a[0]], [yb, c.b[0]]]) {
         const xp = X(u); const sg = Math.sign(x - xp) || 1;
@@ -18370,24 +18420,69 @@ class Vue {
       const yt = court ? Math.min(ya, yb) - 3 : (ya + yb) / 2;
       s += `<text x="${r2(x - dec)}" y="${r2(yt)}" class="tc${man}" text-anchor="middle" transform="rotate(-90 ${r2(x - dec)} ${r2(yt)})">${val}</text>`;
     }
-    return s;
+    return s + '</g>';
   }
   // Chaîne de cotes horizontale (valeurs u) ou verticale (valeurs v), décalée de `ecart` mm papier.
-  chaine(valeurs, sens, cote, ecart, attache) {
+  // niveau : 1 = détail, 2 = intermédiaire, 3 = hors tout (chaque niveau s'affiche ou non, voir etagerCotes)
+  chaine(valeurs, sens, cote, ecart, attache, niveau = 2) {
     const vs = [...new Set(valeurs.map((x) => Math.round(x * 10) / 10))].sort((a, b) => a - b);
     const pos = { cote, ecart }; // résolu au dessin, quand l'échelle est connue
     for (let i = 0; i < vs.length - 1; i++) {
       if (vs[i + 1] - vs[i] < 0.5) continue;
-      if (sens === 'h') this.cotes.push({ a: [vs[i], attache ?? (cote === 'bas' ? this.ext.v0 : this.ext.v1)], b: [vs[i + 1], attache ?? (cote === 'bas' ? this.ext.v0 : this.ext.v1)], pos, sens, etage: i % 2 });
-      else this.cotes.push({ a: [attache ?? (cote === 'gauche' ? this.ext.u0 : this.ext.u1), vs[i]], b: [attache ?? (cote === 'gauche' ? this.ext.u0 : this.ext.u1), vs[i + 1]], pos, sens, etage: i % 2 });
+      const id = `${this.id}:${sens}:${cote}:${Math.round(vs[i])}:${Math.round(vs[i + 1])}`;
+      const base = { pos, sens, etage: i % 2, niveau, cote, ecart0: ecart, id };
+      if (sens === 'h') this.cotes.push({ ...base, a: [vs[i], attache ?? (cote === 'bas' ? this.ext.v0 : this.ext.v1)], b: [vs[i + 1], attache ?? (cote === 'bas' ? this.ext.v0 : this.ext.v1)] });
+      else this.cotes.push({ ...base, a: [attache ?? (cote === 'gauche' ? this.ext.u0 : this.ext.u1), vs[i]], b: [attache ?? (cote === 'gauche' ? this.ext.u0 : this.ext.u1), vs[i + 1]] });
     }
+  }
+  // Valeurs (bords des pièces) d'une chaîne de détail, sans la quincaillerie ; bords à moins de 1 mm fondus
+  // (sans façades ni quincaillerie : on cote le corps ; jeux de moins de 4 mm fondus)
+  bords(sens) {
+    const vs = this.items.filter((i) => i.b.cat !== 'quinc' && i.b.cat !== 'facade').flatMap((i) => (sens === 'h' ? [i.u0, i.u1] : [i.v0, i.v1])).sort((a, b) => a - b);
+    const out = [];
+    for (const x of vs) if (!out.length || x - out[out.length - 1] >= 4) out.push(x);
+    return out;
+  }
+  // Chaîne de détail automatique (niveau 1) : tous les bords des pièces, sauf si elle répète une chaîne déjà là
+  chaineDetail(sens, cote) {
+    const vs = this.bords(sens).map((x) => Math.round(x));
+    const deja = new Set(this.cotes.filter((c) => c.sens === sens).map((c) => Math.round(sens === 'h' ? c.a[0] : c.a[1]) + '|' + Math.round(sens === 'h' ? c.b[0] : c.b[1])));
+    const segs = vs.slice(1).map((x, i) => vs[i] + '|' + x);
+    if (vs.length < 3 || segs.every((s) => deja.has(s))) return;
+    this.chaine(vs, sens, cote, 4, undefined, 1);
   }
 }
 
 // ---------- Cotes faciles
 function coteHorsTout(vue, rangH = 2, rangV = 2) {
-  vue.chaine([vue.ext.u0, vue.ext.u1], 'h', 'bas', 6 + 6 * rangH);
-  vue.chaine([vue.ext.v0, vue.ext.v1], 'v', 'gauche', 6 + 6 * rangV);
+  vue.chaine([vue.ext.u0, vue.ext.u1], 'h', 'bas', 6 + 6 * rangH, undefined, 3);
+  vue.chaine([vue.ext.v0, vue.ext.v1], 'v', 'gauche', 6 + 6 * rangV, undefined, 3);
+}
+
+// ---------- Niveaux de cotes et retouches faites à la main sur la feuille
+// niveaux [détail, intermédiaire, hors tout] (true/false) ; cotesMasquees : ids effacés ; cotesPlacees : id → position (mm réels) ;
+// cotesTextes : id → texte imposé. Les chaînes restantes se rangent de l'intérieur vers l'extérieur, sans trou.
+const COTES = ['bas', 'haut', 'gauche', 'droite'];
+function etagerCotes(vue, o) {
+  const niv = o.niveaux || [true, true, true], masq = new Set(o.cotesMasquees || []);
+  vue.cotes = vue.cotes.filter((c) => !c.id || (!masq.has(c.id) && niv[(c.niveau || 2) - 1] !== false));
+  const besoin = {};
+  for (const cote of COTES) {
+    const ici = vue.cotes.filter((c) => c.id && typeof c.pos === 'object' && c.pos.cote === cote);
+    const cle = (c) => (c.niveau || 2) * 1000 + c.ecart0;
+    const cles = [...new Set(ici.map(cle))].sort((a, b) => a - b);
+    for (const c of ici) c.pos = { cote, ecart: 6 + 7 * cles.indexOf(cle(c)) };
+    besoin[cote] = cles.length ? 6 + 7 * (cles.length - 1) + 4.5 : 0;
+  }
+  for (const c of vue.cotes) {
+    if (!c.id) continue;
+    if (o.cotesPlacees?.[c.id] !== undefined) c.pos = o.cotesPlacees[c.id];
+    if (o.cotesTextes?.[c.id] !== undefined && o.cotesTextes[c.id] !== '') c.texte = o.cotesTextes[c.id];
+  }
+  if (!vue.marges || vue.clipCercle) return;
+  const porte = String(vue.id).startsWith('porte');
+  vue.marges = { ...vue.marges, b: Math.max(9, besoin.bas), g: Math.max(9, besoin.gauche), d: Math.max(9, besoin.droite),
+    h: Math.max(porte ? 16 : 10, besoin.haut + 7) };
 }
 
 // ---------- Mise en page de la feuille
@@ -18555,16 +18650,17 @@ function genererFeuille({ plat, lignes, cartouche: ca, options }) {
   const choix = options.modules?.length ? new Set(options.modules) : null; // plusieurs meubles choisis
   const filtre = (p) => (!options.moduleId || p.moduleId === options.moduleId) && (!choix || choix.has(p.moduleId)) && !(options.masques || []).includes(p.moduleId + '/' + p.id);
 
-  const vues = type === 'fabrication' ? vuesFabrication(plat, modPlat, filtre, options) : vuesImplantation(plat, filtre, options);
+  const vues = options.eclate ? vuesEclate(plat, filtre, options, modPlat) : type === 'fabrication' ? vuesFabrication(plat, modPlat, filtre, options) : vuesImplantation(plat, filtre, options);
+  for (const v of vues) if (!v.image && v.cotes) etagerCotes(v, options);
 
   // Nomenclature + légende + cartouche
   const cart = cartouche(null, ca, zone.x1, zone.y1, '', format, options.feuille || '1/1');
   const W = cart.largeur;
   let lignesNom, colonnes;
-  if (modPlat) {
-    const ls = lignes.filter((l) => l.moduleId === options.moduleId);
+  if (modPlat || options.eclate) {
+    const ls = lignes.filter((l) => (modPlat ? l.moduleId === options.moduleId : (!choix || choix.has(l.moduleId))));
     colonnes = [['REP.', 12], ['QTÉ', 9], ['DÉSIGNATION', 40], ['MATÉRIAU', 52], ['L × l × ép.', 37], ['CHANTS', 30]];
-    lignesNom = ls.map((l) => [l.repere.split('-')[1], l.qte, l.nom.slice(0, 26), l.materiau.slice(0, 34), `${l.longueur} × ${l.largeur} × ${l.ep}`,
+    lignesNom = ls.map((l) => [modPlat ? l.repere.split('-')[1] : l.repere, l.qte, l.nom.slice(0, 26), l.materiau.slice(0, 34), `${l.longueur} × ${l.largeur} × ${l.ep}`,
       ['L1', 'L2', 'l1', 'l2'].filter((r) => l.chants[r]).join(' ') || '—']);
   } else {
     colonnes = [['REP.', 12], ['QTÉ', 9], ['DÉSIGNATION', 52], ['L × H × P', 40], ['FAÇADE', 67]];
@@ -18626,16 +18722,53 @@ function genererFeuille({ plat, lignes, cartouche: ca, options }) {
     meta.push(v);
   }
   // Cotes manuelles
-  for (const cm of options.cotesManuelles || []) {
+  (options.cotesManuelles || []).forEach((cm, i) => {
     const v = meta.find((x) => x.id === cm.vue);
-    if (v) corps += v.dessinerCote({ ...cm, man: true });
-  }
-  const caF = modPlat ? { ...ca, designation: `${modPlat.gen.nomMeuble.replace(' · ', ' — ')} · fabrication` } : ca;
+    if (v) corps += v.dessinerCote({ ...cm, man: true, id: 'man:' + i });
+  });
+  const caF = modPlat ? { ...ca, designation: `${modPlat.gen.nomMeuble.replace(' · ', ' — ')} · ${options.eclate ? 'éclaté' : 'fabrication'}` }
+    : options.eclate ? { ...ca, designation: `${ca.designation || ''} · éclaté` } : ca;
   const cartF = cartouche(null, caF, zone.x1, zone.y1, `1:${den}`, format, options.feuille || '1/1');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L} ${H}" width="${L}mm" height="${H}mm" font-family="Arial, Helvetica, sans-serif">
 ${styleFeuille()}${DEFS}${sCadre}${corps}${leg.s}${nom.s}${cartF.s}</svg>`;
   const boites = places.map((p) => ({ id: p.v.id, x: p.x, y: p.y, w: p.w, h: p.h }));
-  return { svg, vues: meta, L, H, echelle: den, boites, bloc, zone };
+  return { svg, vues: meta, L, H, echelle: den, echelleDemandee: options.echelle || 0, boites, bloc, zone };
+}
+
+// ---------- Éclaté : pièces écartées comme dans la 3D (jamais en biais), repères et nomenclature des pièces
+function vuesEclate(plat, filtre, options, modPlat) {
+  const bs = boitesModele(plat, (p) => filtre(p) && (options.facades !== false || p.categorie !== 'facade'), options.decalages || {});
+  if (!bs.length) return [];
+  const repereDe = {};
+  plat.lignesFiche?.forEach((l) => l.ids.forEach((id) => (repereDe[id] = modPlat ? l.repere.split('-')[1] : l.repere)));
+  const marges = { g: 12, d: 12, h: 12, b: 12 };
+  const bulles = (v) => {
+    let s = '';
+    const posees = [];
+    const items = [...v.items].sort((a, b) => b.d1 - a.d1); // les pièces de devant d'abord
+    for (const it of items) {
+      const r = repereDe[it.b.id];
+      if (!r) continue;
+      const cx = v.X((it.u0 + it.u1) / 2), cy = v.Y((it.v0 + it.v1) / 2);
+      let bx = cx, by = cy;
+      const R = r.length > 3 ? 3.4 : 2.4;
+      for (let n = 0; n < 8 && posees.some(([x, y]) => Math.hypot(x - bx, y - by) < 2 * R + 0.6); n++) by += 2 * R + 0.8;
+      posees.push([bx, by]);
+      if (by !== cy) s += `<line x1="${r2(cx)}" y1="${r2(cy)}" x2="${r2(bx)}" y2="${r2(by - R)}" class="att"/><circle cx="${r2(cx)}" cy="${r2(cy)}" r=".35" class="hp"/>`;
+      s += `<circle cx="${r2(bx)}" cy="${r2(by)}" r="${R}" class="bulle"/><text x="${r2(bx)}" y="${r2(by + 0.8)}" class="tb" text-anchor="middle">${esc(r)}</text>`;
+    }
+    return s;
+  };
+  const vues = [['face', 'ÉCLATÉ — VUE DE FACE'], ['gauche', 'ÉCLATÉ — VUE DE GAUCHE'], ['dessus', 'ÉCLATÉ — VUE DE DESSUS']].map(([id, titre]) => {
+    const v = new Vue({ id, titre, axes: id, boites: bs });
+    v.chaine([v.ext.u0, v.ext.u1], 'h', 'bas', 7, undefined, 3);
+    v.chaine([v.ext.v0, v.ext.v1], 'v', id === 'gauche' ? 'droite' : 'gauche', 7, undefined, 3);
+    v.marges = { ...marges };
+    return v;
+  });
+  vues[0].extra.push(bulles);
+  if (options.image) vues.push({ id: 'persp', titre: 'PERSPECTIVE ÉCLATÉE', image: options.image.url, ratio: options.image.ratio, items: [] });
+  return vues;
 }
 
 // ---------- Implantation : face, gauche, dessus, perspective
@@ -18655,11 +18788,12 @@ function vuesImplantation(plat, filtre, options) {
   }
   face.chaine(xs, 'h', 'bas', 7);
   if (xsH.length) face.chaine(xsH, 'h', 'haut', 6);
-  face.chaine([face.ext.u0, face.ext.u1], 'h', 'bas', 14);
+  face.chaine([face.ext.u0, face.ext.u1], 'h', 'bas', 14, undefined, 3);
   const ys = [0];
   for (const { module: m, gen } of plat.modules) if (filtre({ moduleId: m.id, id: '' })) ys.push(m.position[1], m.position[1] + gen.encombrement.hauteur);
   face.chaine(ys, 'v', 'droite', 7);
-  face.chaine([0, face.ext.v1], 'v', 'gauche', 7);
+  face.chaine([0, face.ext.v1], 'v', 'gauche', 7, undefined, 3);
+  face.chaineDetail('h', 'bas'); face.chaineDetail('v', 'droite');
   face.marges = { ...marges, h: 15 };
 
   const dessus = new Vue({ id: 'dessus', titre: 'VUE DE DESSUS', axes: 'dessus', boites: bs });
@@ -18669,8 +18803,9 @@ function vuesImplantation(plat, filtre, options) {
     return `<rect x="${r2(x0)}" y="${r2(y0 - 4)}" width="${r2(x1 - x0)}" height="4" fill="url(#h-mur)" class="coupe"/>`;
   };
   if (!isole) dessus.ext.v1 = Math.max(dessus.ext.v1, 0) + 45;
-  dessus.chaine([dessus.ext.u0, dessus.ext.u1], 'h', 'bas', 7);
-  dessus.chaine([dessus.ext.v0, isole ? dessus.ext.v1 : 0], 'v', 'droite', 7);
+  dessus.chaine([dessus.ext.u0, dessus.ext.u1], 'h', 'bas', 7, undefined, 3);
+  dessus.chaine([dessus.ext.v0, isole ? dessus.ext.v1 : 0], 'v', 'droite', 7, undefined, 3);
+  dessus.chaineDetail('h', 'bas'); dessus.chaineDetail('v', 'droite');
   for (const { module: m, gen } of concernes) if (gen.coteRayon) dessus.extra.push((v) => {
     // cote de rayon de la façade, flèche sur la ligne client, texte dans le comptoir
     const c = gen.coteRayon, q = ((m.rotation || 0) * Math.PI) / 180;
@@ -18689,8 +18824,9 @@ function vuesImplantation(plat, filtre, options) {
     return `<rect x="${r2(x - 4)}" y="${r2(y0)}" width="4" height="${r2(y1 - y0)}" fill="url(#h-mur)" class="coupe"/>`;
   };
   if (!isole) gauche.ext.u0 = Math.min(gauche.ext.u0, 0) - 45;
-  gauche.chaine([isole ? gauche.ext.u0 : 0, gauche.ext.u1], 'h', 'bas', 7);
-  gauche.chaine([0, gauche.ext.v1], 'v', 'droite', 7);
+  gauche.chaine([isole ? gauche.ext.u0 : 0, gauche.ext.u1], 'h', 'bas', 7, undefined, 3);
+  gauche.chaine([0, gauche.ext.v1], 'v', 'droite', 7, undefined, 3);
+  gauche.chaineDetail('h', 'bas'); gauche.chaineDetail('v', 'droite');
   gauche.marges = { ...marges, h: 15 }; // même hauteur que l'élévation : les deux sols sont sur la même ligne
 
   const vues = [face, gauche, dessus];
@@ -18700,9 +18836,9 @@ function vuesImplantation(plat, filtre, options) {
     const bx = gen.profil.map((q) => ({ c: [q.coupe ? 0 : 20, (q.y0 + q.y1) / 2 + m.position[1], (q.z0 + q.z1) / 2 + m.position[2]], t: [10, q.y1 - q.y0, q.z1 - q.z0], cat: 'corps', mat: q.mat }));
     const cp = new Vue({ id: 'coupeA', titre: 'COUPE A-A (au milieu)', axes: 'gauche', boites: bx, plan: 0, sol: true });
     const z = (i, c) => gen.profil[i][c] + m.position[2], y = (i, c) => gen.profil[i][c] + m.position[1];
-    cp.chaine([z(0, 'z0'), z(3, 'z1'), z(6, 'z0'), z(6, 'z1')], 'h', 'bas', 7);
-    cp.chaine([cp.ext.u0, cp.ext.u1], 'h', 'bas', 14);
-    cp.chaine([y(0, 'y0'), y(0, 'y1'), y(3, 'y0'), y(3, 'y1')], 'v', 'gauche', 7);
+    cp.chaine([z(0, 'z0'), z(3, 'z1'), z(6, 'z0'), z(6, 'z1')], 'h', 'bas', 7, undefined, 1);
+    cp.chaine([cp.ext.u0, cp.ext.u1], 'h', 'bas', 14, undefined, 3);
+    cp.chaine([y(0, 'y0'), y(0, 'y1'), y(3, 'y0'), y(3, 'y1')], 'v', 'gauche', 7, undefined, 1);
     cp.chaine([y(0, 'y0'), y(5, 'y0'), y(5, 'y1')], 'v', 'droite', 7);
     cp.chaine([z(5, 'z0'), z(5, 'z1')], 'h', 'haut', 6);
     cp.marges = { ...marges, h: 15 };
@@ -18728,11 +18864,13 @@ function vuesFabrication(plat, mp, filtre, options) {
   // FACE sans façade, avec repères
   const face = new Vue({ id: 'face', titre: 'VUE DE FACE (sans façade)', axes: 'face', boites: sansFac, sol: true });
   const xg = ox - W / 2, xd = ox + W / 2;
-  face.chaine([xg, xg + e, xd - e, xd], 'h', 'bas', 7);
-  face.chaine([xg, xd], 'h', 'bas', 14);
+  face.chaine([xg, xg + e, xd - e, xd], 'h', 'bas', 7, undefined, 1);
+  face.chaine([xg + e, xd - e], 'h', 'bas', 10, undefined, 2);
+  face.chaine([xg, xd], 'h', 'bas', 14, undefined, 3);
   const ysEt = (gen.yEtageres || []).map((y) => y + oy);
-  face.chaine([0, oy + y0, oy + y0 + e, ...ysEt.flatMap((y) => [y - e / 2, y + e / 2]), oy + y0 + H - e, oy + y0 + H, ...(p.plan ? [oy + y0 + H + p.epPlan] : [])], 'v', 'droite', 7);
-  face.chaine([0, face.ext.v1], 'v', 'gauche', 7);
+  face.chaine([0, oy + y0, oy + y0 + e, ...ysEt.flatMap((y) => [y - e / 2, y + e / 2]), oy + y0 + H - e, oy + y0 + H, ...(p.plan ? [oy + y0 + H + p.epPlan] : [])], 'v', 'droite', 7, undefined, 1);
+  face.chaine([0, oy + y0, oy + y0 + H, ...(p.plan ? [oy + y0 + H + p.epPlan] : [])], 'v', 'droite', 10, undefined, 2);
+  face.chaine([0, face.ext.v1], 'v', 'gauche', 7, undefined, 3);
   face.extra.push((v) => {
     let s = '';
     for (const it of v.items) {
@@ -18761,13 +18899,14 @@ function vuesFabrication(plat, mp, filtre, options) {
   const sgn = vueDroite ? -1 : 1; // u = sgn * z
   const zAr = oz - P / 2, zAvC = oz + P / 2;
   const zs = [zAr, ...(p.fond === 'rainure' ? [zAr + 16, zAr + 24] : []), zAvC, ...(p.porte ? [zAvC + 2, zAvC + 2 + p.epPorte] : [])];
-  coupeA.chaine(zs.map((z) => sgn * z), 'h', 'bas', 7);
-  coupeA.chaine([coupeA.ext.u0, coupeA.ext.u1], 'h', 'bas', 14);
-  coupeA.chaine([0, oy + y0, oy + y0 + e, ...ysEt, oy + y0 + H - e, oy + y0 + H], 'v', vueDroite ? 'droite' : 'gauche', 7);
+  coupeA.chaine(zs.map((z) => sgn * z), 'h', 'bas', 7, undefined, 1);
+  coupeA.chaine([coupeA.ext.u0, coupeA.ext.u1], 'h', 'bas', 14, undefined, 3);
+  coupeA.chaine([0, oy + y0, oy + y0 + e, ...ysEt, oy + y0 + H - e, oy + y0 + H], 'v', vueDroite ? 'droite' : 'gauche', 7, undefined, 1);
+  coupeA.chaine([0, coupeA.ext.v1], 'v', vueDroite ? 'droite' : 'gauche', 14, undefined, 3);
   if (charnieres.length) {
     const yP0 = oy + y0 + p.jeu, yP1 = oy + y0 + H - p.jeu;
     const ysCh = charnieres.filter((o) => Math.abs(o.monde[0] - xA) < 1).map((o) => o.monde[1]);
-    coupeA.chaine([yP0, ...ysCh, yP1], 'v', vueDroite ? 'gauche' : 'droite', 7);
+    coupeA.chaine([yP0, ...ysCh, yP1], 'v', vueDroite ? 'gauche' : 'droite', 7, undefined, 1);
   }
   coupeA.marges = { ...marges };
   vues.push(coupeA);
@@ -18776,8 +18915,10 @@ function vuesFabrication(plat, mp, filtre, options) {
   const hInt = H - 2 * e;
   const yB = oy + y0 + e + (ysEt.length ? (ysEt[0] - oy - y0 - e) / 2 : hInt / 2);
   const coupeB = new Vue({ id: 'coupeB', titre: 'COUPE B-B', axes: 'dessus', boites: tout, plan: yB, lettre: 'B' });
-  coupeB.chaine([xg, xg + e, xd - e, xd], 'h', 'bas', 7);
-  coupeB.chaine(zs.map((z) => -z), 'v', 'droite', 7);
+  coupeB.chaine([xg, xg + e, xd - e, xd], 'h', 'bas', 7, undefined, 1);
+  coupeB.chaine([xg, xd], 'h', 'bas', 14, undefined, 3);
+  coupeB.chaine(zs.map((z) => -z), 'v', 'droite', 7, undefined, 1);
+  coupeB.chaine([coupeB.ext.v0, coupeB.ext.v1], 'v', 'droite', 14, undefined, 3);
   coupeB.marges = { ...marges };
   vues.push(coupeB);
 
@@ -18821,15 +18962,15 @@ function vuesFabrication(plat, mp, filtre, options) {
       + `<text x="${r2(vv.X0 - vv.marges.g)}" y="${r2(vv.Y0 - vv.marges.h + 7)}" class="soust">${[ups.length ? `${ups.length}× Ø35 prof. 13` : '', trous.length ? `${trous.length}× Ø5 trav.` : ''].filter(Boolean).join(' · ')}</text>`);
     const bordCh = ups.length ? (ups[0].sens < 0 ? cx - Lp / 2 : cx + Lp / 2) : null;
     if (ups.length) {
-      v.chaine([-bordCh, -ups[0].monde[0]], 'h', 'haut', 6);
-      v.chaine([cy - Hp / 2, ...ups.map((o) => o.monde[1]), cy + Hp / 2], 'v', ups[0].sens < 0 ? 'droite' : 'gauche', 7);
+      v.chaine([-bordCh, -ups[0].monde[0]], 'h', 'haut', 6, undefined, 1);
+      v.chaine([cy - Hp / 2, ...ups.map((o) => o.monde[1]), cy + Hp / 2], 'v', ups[0].sens < 0 ? 'droite' : 'gauche', 7, undefined, 1);
     }
     if (trous.length) {
       const bordP = ups.length ? (ups[0].sens < 0 ? cx + Lp / 2 : cx - Lp / 2) : cx + Lp / 2;
-      v.chaine([-bordP, -trous[0][0]], 'h', 'haut', 6);
-      v.chaine([cy - Hp / 2, ...trous.map((t) => t[1]), cy + Hp / 2], 'v', ups.length && ups[0].sens < 0 ? 'gauche' : 'droite', 7);
+      v.chaine([-bordP, -trous[0][0]], 'h', 'haut', 6, undefined, 1);
+      v.chaine([cy - Hp / 2, ...trous.map((t) => t[1]), cy + Hp / 2], 'v', ups.length && ups[0].sens < 0 ? 'gauche' : 'droite', 7, undefined, 1);
     }
-    v.chaine([v.ext.u0, v.ext.u1], 'h', 'bas', 7);
+    v.chaine([v.ext.u0, v.ext.u1], 'h', 'bas', 7, undefined, 3);
     v.marges = { g: 14, d: 14, h: 16, b: 12 };
     vues.push(v);
   });
@@ -20098,6 +20239,20 @@ class Visionneuse {
     }
     return out;
   }
+  // Décalages de l'éclaté pour les plans : { 'M1/piece': [dx, dy, dz] } en mm, repère du projet (local = repère du meuble)
+  decalagesEclate(niveau = 1, local = false) {
+    const seul = this.eclateSeul; this.eclateSeul = false;
+    const vecs = this.vecteursEclate(); this.eclateSeul = seul;
+    const out = {};
+    for (const [mid, g] of Object.entries(this.groupes || {})) for (const o of g.children) {
+      const v = vecs.get(o);
+      if (!v || !o.userData.pieceId) continue;
+      const w = v.clone().multiplyScalar(niveau * DIST_ECLATE);
+      if (!local) w.applyQuaternion(g.quaternion);
+      out[mid + '/' + o.userData.pieceId] = [w.x, w.y, w.z];
+    }
+    return out;
+  }
   // pièces à surligner pendant le réglage de l'éclaté (clés 'M1/piece' ou 'M1')
   setSurlignage(cles) { this.surlignerCles = cles ? new Set(cles) : null; this.majCadre(); }
   setEclate(k) { this.eclate = k; this.appliquer(); }
@@ -21201,15 +21356,16 @@ class Visionneuse {
   }
 
   // Perspective cadrée sur les meubles demandés (tous si rien), sur fond blanc : pour les plans
-  captureCadree(ids = null) {
+  captureCadree(ids = null, eclate = 0) {
     const etat = { pos: this.camera.position.clone(), quat: this.camera.quaternion.clone(), fond: this.scene.background, fog: this.scene.fog, sol: this.sol.visible, decor: this.decor.visible, aspect: this.camera.aspect };
     const cache = Object.entries(this.groupes || {}).filter(([id, g]) => g.visible && ids && !ids.includes(id)).map(([, g]) => g);
     cache.forEach((g) => (g.visible = false));
     // la perspective du plan : meubles assemblés (pas éclatés), sans les esquisses
-    const ecl = this.eclate, esqV = this.esquisse?.visible;
-    if (ecl) { this.eclate = 0; this.appliquer(); }
+    // (sauf plan d'éclaté : eclate = niveau voulu)
+    const ecl = this.eclate, esqV = this.esquisse?.visible, seul = this.eclateSeul;
+    if (ecl !== eclate) { this.eclate = eclate; this.eclateSeul = false; this.appliquer(); }
     if (this.esquisse) this.esquisse.visible = false;
-    const remettre = () => { if (this.esquisse) this.esquisse.visible = esqV; if (ecl) { this.eclate = ecl; this.appliquer(); } };
+    const remettre = () => { if (this.esquisse) this.esquisse.visible = esqV; if (ecl !== eclate) { this.eclate = ecl; this.eclateSeul = seul; this.appliquer(); } };
     const b = new THREE.Box3();
     this.scene.updateMatrixWorld(true);
     for (const [id, g] of Object.entries(this.groupes || {})) if (!ids || ids.includes(id)) for (const m of g.children) if (m.visible) b.expandByObject(m);
@@ -22911,8 +23067,36 @@ function preparerProjet() {
   projet.camions = JSON.parse(JSON.stringify({ ...CAMIONS_DEFAUT, ...(projet.camions || {}) }));
   appliquerBibliotheque(projet.biblio);
   projet.rendu3d ||= 'texture';
+  preparerPlans();
   etatMeubles();
 }
+// ---------- Liste des plans (comme des calques) : chaque plan garde son contenu, son format, son échelle, son éclaté et ses retouches de cotes
+const PLAN_DEFAUT = { portee: 'projet', choix: [], format: 'A3', orientation: 'paysage', facades: true, echelle: 0, nomenclature: false, perspective: true, eclate: 0, niveaux: [true, true, true] };
+const copieJ = (x) => JSON.parse(JSON.stringify(x));
+function nouveauPlan(o = {}) {
+  projet.plansCompteur = (projet.plansCompteur || projet.plans?.length || 0) + 1;
+  // implantation : chaînes de détail coupées par défaut (trop chargées à cette échelle), à rallumer d'un clic
+  const ens = !o.portee || o.portee === 'projet' || o.portee === 'choix';
+  return { id: 'P' + projet.plansCompteur, nom: '', ...copieJ(PLAN_DEFAUT), niveaux: [!ens || !!o.eclate, true, true], cotes: { ajout: [], masquees: [], placees: {}, textes: {} }, imprimer: true, ...o };
+}
+function preparerPlans() {
+  if (!Array.isArray(projet.plans) || !projet.plans.length) {
+    // ancien projet : les cotes ajoutées à la main étaient rangées par contenu de feuille
+    const anc = projet.cotesManuelles || {};
+    projet.plans = [];
+    projet.plans.push(nouveauPlan({ cotes: { ajout: anc.projet || [], masquees: [], placees: {}, textes: {} } }));
+    for (const [k, l] of Object.entries(anc)) if (k !== 'projet' && l?.length) {
+      const ch = k.startsWith('choix:');
+      projet.plans.push(nouveauPlan({ portee: ch ? 'choix' : k, choix: ch ? k.slice(6).split(',') : [], cotes: { ajout: l, masquees: [], placees: {}, textes: {} } }));
+    }
+  }
+  for (const pl of projet.plans) {
+    for (const [k, v] of Object.entries(PLAN_DEFAUT)) if (pl[k] === undefined) pl[k] = copieJ(v);
+    pl.cotes ||= {}; pl.cotes.ajout ||= []; pl.cotes.masquees ||= []; pl.cotes.placees ||= {}; pl.cotes.textes ||= {};
+  }
+  if (!projet.plans.some((p) => p.id === projet.planActif)) projet.planActif = projet.plans[0].id;
+}
+const planActif = () => projet.plans.find((p) => p.id === projet.planActif) || projet.plans[0];
 // Calques des meubles et extrusions : même arborescence que les esquisses (couleur, caché, verrouillé, calque actif)
 // Un seul jeu de calques pour tout (comme Rhino) : esquisses ET meubles / extrusions, dans projet.esquisse.calques
 function etatMeubles() {
@@ -23060,7 +23244,8 @@ const nombreFr = (t) => parseFloat(String(t ?? '').replace(/\s/g, '').replace(',
 const matsChoisissables = () => Object.entries(MATERIAUX).filter(([, v]) => !v.feuille);
 let sel = { moduleId: projet.modules[0]?.id || null, pieceId: null };
 let plat, lignes, quinc, boite, onglet = '3d';
-const optionsPlan = { choix: [], portee: 'projet', format: 'A3', orientation: 'paysage', facades: true, echelle: 0, nomenclature: false };
+// réglages de la feuille affichée = ceux du plan actif de la liste
+const optionsPlan = new Proxy({}, { get: (_, k) => planActif()?.[k], set: (_, k, v) => { const pl = planActif(); if (pl) pl[k] = v; return true; } });
 
 const vue = new Visionneuse($('#canvas-3d'));
 // ce qui est masqué ou caché dans la 3D fait partie du projet (les plans en tiennent compte)
@@ -23169,6 +23354,7 @@ function restaurer(p) {
     sel = { moduleId: ids[0] || null, pieceId: ids[0] === sel.moduleId ? sel.pieceId : null, multi: ids.length > 1 ? ids : undefined, ouverts: sel.ouverts, calques: sel.calques };
     recalculer(true);
     if (onglet === 'dessin' && cad) { cad.dessiner(); panneauDessin(); }
+    if (onglet === 'plans') panneauPlans();
     if (croquis3d) croquis3d.rafraichir();
     majCroquisModele();
   } finally {
@@ -25563,6 +25749,7 @@ window.addEventListener('keydown', (e) => {
   const t = e.target, champ = t?.matches?.('input, textarea, select, [contenteditable="true"]');
   if (champ && (t.value || t.tagName === 'SELECT' || t.isContentEditable || !['', 'text', 'search', undefined].includes(t.type))) return;
   if (onglet === 'croquis') return; // géré par l'onglet Croquis 3D
+  if (onglet === 'plans') { if (coteSel) { e.preventDefault(); e.stopImmediatePropagation(); effacerCote(coteSel); } return; }
   if (onglet === 'dessin') {
     if (cad?.sel.length && !cad.attente) { e.preventDefault(); e.stopImmediatePropagation(); cad.lancer('supprimer'); }
     return;
@@ -25584,6 +25771,7 @@ document.addEventListener('keydown', (e) => {
     if (modeAligner) finAligner();
     else if (vue.outilPousser) $('#btn-pousser').click();
     else if (outil) choisirOutil(null);
+    else if (onglet === 'plans' && coteSel) choisirCote(null);
     else if (onglet !== 'dessin') { esqSel = null; if (cad) cad.sel = []; choisir({ moduleId: null, pieceId: null }); }
   }
   if ((e.key === 'Delete' || e.key === 'Backspace') && onglet === '3d' && !sel.moduleId && cad?.sel.length) { e.preventDefault(); supprimerEsquisses(); }
@@ -25640,60 +25828,159 @@ async function lireSignature(fichier) {
 }
 let imagePlan = null, imagePerso = false, feuilleCourante = null;
 const imagesModules = new Map();
-function imagePour(portee) {
-  if (portee === 'projet' && imagePerso) return { url: imagePlan, ratio: 14 / 9 };
-  const ids = portee === 'choix' ? choixPlan() : null;
-  const cle = portee + ids + JSON.stringify(portee === 'projet' || ids ? projet.modules : projet.modules.find((m) => m.id === portee)) + [...vue.masques] + [...vue.modulesCaches] + [...(vue.calquesCaches || [])] + [...vue.matsCaches] + projet.rendu3d + vue.mode + vue.eclate;
-  if (!imagesModules.has(cle)) { if (imagesModules.size > 40) imagesModules.clear(); imagesModules.set(cle, vue.captureCadree(portee === 'projet' ? null : ids || [portee])); }
+function imagePour(portee, ids = null, eclate = 0) {
+  if (portee === 'projet' && imagePerso && !eclate) return { url: imagePlan, ratio: 14 / 9 };
+  const cle = portee + ids + eclate + JSON.stringify(portee === 'projet' || ids ? projet.modules : projet.modules.find((m) => m.id === portee)) + JSON.stringify(projet.eclate || {}) + [...vue.masques] + [...vue.modulesCaches] + [...(vue.calquesCaches || [])] + [...vue.matsCaches] + projet.rendu3d + vue.mode + vue.eclate;
+  if (!imagesModules.has(cle)) { if (imagesModules.size > 40) imagesModules.clear(); imagesModules.set(cle, vue.captureCadree(portee === 'projet' ? null : ids || [portee], eclate || 0)); }
   return imagesModules.get(cle);
 }
 const zoom = { z: 1, x: 20, y: 20 };
-let outil = null, clicsCote = [];
-const cleFeuille = () => (optionsPlan.portee === 'choix' ? 'choix:' + choixPlan().join(',') : optionsPlan.portee);
+let outil = null, clicsCote = [], coteSel = null, dragCote = null;
+const escH = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 // plusieurs meubles choisis pour une même mise en plan (les groupes GR comptent en entier)
-const choixPlan = () => (optionsPlan.choix || []).filter((id) => projet.modules.some((m) => m.id === id));
+const choixDe = (pl) => (pl.choix || []).filter((id) => projet.modules.some((m) => m.id === id));
+const choixPlan = () => choixDe(planActif());
+const porteeValide = (pl) => ['projet', 'choix'].includes(pl.portee) || projet.modules.some((m) => m.id === pl.portee);
+function nomPlan(pl) {
+  if (pl.nom) return pl.nom;
+  const m = projet.modules.find((x) => x.id === pl.portee);
+  const base = pl.portee === 'projet' ? 'Implantation' : pl.portee === 'choix' ? `Meubles ${choixDe(pl).join(', ') || '(à choisir)'}`
+    : m ? `${pl.eclate ? 'Éclaté' : 'Fabrication'} ${m.id} · ${nomTypo(m)}` : `${pl.portee} (meuble supprimé)`;
+  return pl.eclate && !m ? base + ' — éclaté' : base;
+}
+const echelleTexte = (pl) => (pl.echelle ? (pl.echelleCalc && pl.echelleCalc !== pl.echelle ? `1:${pl.echelleCalc} ⚠` : `1:${pl.echelle}`) : pl.echelleCalc ? `auto 1:${pl.echelleCalc}` : 'auto');
+
+function listePlans() {
+  const el = $('#plans-liste');
+  if (!el) return;
+  const act = planActif();
+  el.innerHTML = `<div class="pl-tete"><b>Plans</b><span class="note">${projet.plans.length} feuille${projet.plans.length > 1 ? 's' : ''}</span></div>
+    <div class="pl-lignes">${projet.plans.map((p, i) => `<div class="pl-ligne${p === act ? ' actif' : ''}" data-plan="${p.id}" draggable="true" title="Clic : ouvrir · Double-clic : renommer · Glisser : changer l’ordre · Case : dans le dossier imprimé">
+      <input type="checkbox" data-impr ${p.imprimer !== false ? 'checked' : ''}><span class="pl-num">${i + 1}</span><span class="pl-nom">${escH(nomPlan(p))}</span><span class="pl-ech">${echelleTexte(p)}</span></div>`).join('')}</div>
+    <select id="pl-ajout"><option value="">＋ Nouveau plan…</option><option value="projet">Implantation</option><option value="projet|e">Implantation éclatée</option><option value="choix">Plusieurs meubles</option>
+      ${projet.modules.map((m) => `<option value="${m.id}">Fabrication ${m.id} · ${escH(nomTypo(m))}</option><option value="${m.id}|e">Éclaté ${m.id} · ${escH(nomTypo(m))}</option>`).join('')}</select>
+    <div class="ligne-btn"><button class="btn-mini" id="pl-dup" title="Copie du plan actif (avec ses cotes)">⧉ Dupliquer</button><button class="btn-mini" id="pl-monter" title="Monter">↑</button><button class="btn-mini" id="pl-descendre" title="Descendre">↓</button><button class="btn-mini danger" id="pl-suppr" title="Supprimer le plan actif">✕</button></div>
+    <button class="btn-mini" id="pl-completer" title="Ajoute les plans qui manquent : implantation + fabrication de chaque meuble">Compléter le dossier</button>`;
+  el.querySelectorAll('.pl-ligne').forEach((l) => {
+    const pl = projet.plans.find((p) => p.id === l.dataset.plan);
+    l.onclick = (e) => { if (e.target.matches('input')) return; if (pl !== planActif()) activerPlan(pl.id); };
+    l.querySelector('[data-impr]').onchange = (e) => { pl.imprimer = e.target.checked; sauver(); };
+    l.querySelector('.pl-nom').ondblclick = (e) => {
+      e.stopPropagation();
+      const sp = e.currentTarget, inp = document.createElement('input');
+      inp.value = nomPlan(pl); inp.className = 'pl-renom';
+      sp.replaceWith(inp); inp.focus(); inp.select();
+      let fini = false;
+      const fin = (ok) => { if (fini) return; fini = true; if (ok) { const v = inp.value.trim(); pl.nom = v && v !== nomPlan({ ...pl, nom: '' }) ? v : ''; sauver(); } listePlans(); dessinerPlan(); };
+      inp.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') fin(true); if (ev.key === 'Escape') fin(false); };
+      inp.onblur = () => fin(true);
+    };
+    l.ondragstart = (e) => { e.dataTransfer.setData('text/plain', pl.id); e.dataTransfer.effectAllowed = 'move'; };
+    l.ondragover = (e) => { e.preventDefault(); const r = l.getBoundingClientRect(); l.classList.toggle('avant', e.clientY < r.top + r.height / 2); l.classList.toggle('apres', e.clientY >= r.top + r.height / 2); };
+    l.ondragleave = () => l.classList.remove('avant', 'apres');
+    l.ondrop = (e) => {
+      e.preventDefault();
+      const id = e.dataTransfer.getData('text/plain'), src = projet.plans.find((p) => p.id === id);
+      if (!src || src === pl) return listePlans();
+      const r = l.getBoundingClientRect(), apres = e.clientY >= r.top + r.height / 2;
+      projet.plans.splice(projet.plans.indexOf(src), 1);
+      projet.plans.splice(projet.plans.indexOf(pl) + (apres ? 1 : 0), 0, src);
+      histoire.nom = 'Ordre des plans'; sauver(); listePlans(); dessinerPlan();
+    };
+  });
+  $('#pl-ajout').onchange = (e) => {
+    if (!e.target.value) return;
+    const [portee, ecl] = e.target.value.split('|');
+    const pl = nouveauPlan({ portee, eclate: ecl ? 0.6 : 0, nomenclature: !!ecl, choix: portee === 'choix' && idsSel().length > 1 ? [...idsSel()] : [] });
+    projet.plans.splice(projet.plans.indexOf(planActif()) + 1, 0, pl);
+    histoire.nom = 'Nouveau plan'; activerPlan(pl.id);
+  };
+  $('#pl-dup').onclick = () => {
+    const src = planActif(), pl = { ...copieJ(src), id: nouveauPlan().id, nom: src.nom ? src.nom + ' (copie)' : '' };
+    projet.plans.splice(projet.plans.indexOf(src) + 1, 0, pl);
+    histoire.nom = 'Plan dupliqué'; activerPlan(pl.id);
+  };
+  const bouger = (d) => { const i = projet.plans.indexOf(planActif()), j = i + d; if (j < 0 || j >= projet.plans.length) return; [projet.plans[i], projet.plans[j]] = [projet.plans[j], projet.plans[i]]; sauver(); listePlans(); dessinerPlan(); };
+  $('#pl-monter').onclick = () => bouger(-1);
+  $('#pl-descendre').onclick = () => bouger(1);
+  $('#pl-suppr').onclick = () => {
+    if (projet.plans.length < 2) { $('#pl-aide').textContent = 'Il faut garder au moins un plan.'; return; }
+    const i = projet.plans.indexOf(planActif());
+    projet.plans.splice(i, 1);
+    histoire.nom = 'Plan supprimé'; activerPlan(projet.plans[Math.min(i, projet.plans.length - 1)].id);
+  };
+  $('#pl-completer').onclick = () => {
+    let n = 0;
+    if (!projet.plans.some((p) => p.portee === 'projet' && !p.eclate)) { projet.plans.unshift(nouveauPlan()); n++; }
+    for (const m of projet.modules) if (!projet.plans.some((p) => p.portee === m.id && !p.eclate)) { projet.plans.push(nouveauPlan({ portee: m.id })); n++; }
+    histoire.nom = 'Dossier complété'; sauver(); listePlans();
+    $('#pl-aide').textContent = n ? `${n} plan(s) ajouté(s).` : 'Le dossier a déjà tous ses plans.';
+  };
+}
+function activerPlan(id) {
+  projet.planActif = id;
+  coteSel = null; clicsCote = [];
+  if (outil) choisirOutil(null);
+  sauver();
+  panneauPlans();
+  dessinerPlan(true);
+}
 
 function panneauPlans() {
-  const c = projet.cartouche;
+  const c = projet.cartouche, pl = planActif();
   const champs = [['signature', 'Signature'], ['societe', 'Établissement'], ['projet', 'Projet'], ['client', 'Client'], ['designation', 'Titre'], ['numero', 'N° de document'], ['indice', 'Indice'], ['date', 'Date'], ['dessine', 'Dessiné par'], ['verifie', 'Vérifié par']];
   $('#panneau-plans').innerHTML = `
-    <div class="carte"><h2>Feuille</h2>
-      <div class="champ"><label>Contenu</label><select id="pl-portee"><option value="projet">Implantation (projet)</option><option value="choix">Plusieurs meubles (choisis)</option>${projet.modules.map((m) => `<option value="${m.id}">Fabrication ${m.id} · ${nomTypo(m)}</option>`).join('')}</select></div>
+    <div class="carte"><h2>Feuille <span class="note" style="font-weight:400">· ${escH(nomPlan(pl))}</span></h2>
+      <div class="champ"><label>Contenu</label><select id="pl-portee"><option value="projet">Implantation (projet)</option><option value="choix">Plusieurs meubles (choisis)</option>${projet.modules.map((m) => `<option value="${m.id}">${pl.eclate ? 'Meuble' : 'Fabrication'} ${m.id} · ${nomTypo(m)}</option>`).join('')}</select></div>
       ${optionsPlan.portee === 'choix' ? `<div class="note" style="margin:4px 0">Coche les meubles de la feuille (un groupe se coche en entier) :</div>
       <div class="pl-choix" style="max-height:170px;overflow:auto;border:1px solid var(--ligne);border-radius:6px;padding:4px 8px">${[...new Set(projet.modules.map((m) => m.groupe).filter(Boolean))].map((g) => `<label class="champ-case" style="margin:3px 0"><input type="checkbox" data-plg="${g}" ${projet.modules.filter((m) => m.groupe === g).every((m) => choixPlan().includes(m.id)) ? 'checked' : ''}> <b>Groupe ${g}</b> (${projet.modules.filter((m) => m.groupe === g).map((m) => m.id).join(', ')})</label>`).join('')}${projet.modules.map((m) => `<label class="champ-case" style="margin:3px 0"><input type="checkbox" data-plm="${m.id}" ${choixPlan().includes(m.id) ? 'checked' : ''}> ${m.id} · ${nomTypo(m)}</label>`).join('')}</div>
       <div class="ligne-btn"><button class="btn-mini" id="pl-prendre" title="Les meubles sélectionnés dans la vue 3D (Maj+clic, fenêtre)">Prendre la sélection 3D</button><button class="btn-mini" id="pl-aucun">Aucun</button></div>` : ''}
       <div class="champ"><label>Format</label><div class="segment" id="pl-format">${Object.keys(FORMATS).map((f) => `<button data-v="${f}" class="${optionsPlan.format === f ? 'actif' : ''}">${f}</button>`).join('')}</div></div>
       <div class="champ"><label>Orientation</label><div class="segment" id="pl-orient"><button data-v="paysage" class="${optionsPlan.orientation === 'paysage' ? 'actif' : ''}">Paysage</button><button data-v="portrait" class="${optionsPlan.orientation === 'portrait' ? 'actif' : ''}">Portrait</button></div></div>
-      <div class="champ"><label>Échelle</label><select id="pl-echelle"><option value="0">Automatique</option>${[2, 5, 10, 15, 20, 25, 50].map((e) => `<option value="${e}" ${optionsPlan.echelle === e ? 'selected' : ''}>1:${e}</option>`).join('')}</select></div>
+      <div class="champ"><label>Échelle</label><select id="pl-echelle"><option value="0">Automatique</option>${[1, 2, 5, 10, 15, 20, 25, 50, 100].map((e) => `<option value="${e}" ${optionsPlan.echelle === e ? 'selected' : ''}>1:${e}</option>`).join('')}</select></div>
+      <div class="note" id="pl-ech-note" style="margin:-2px 0 6px"></div>
+      <label class="champ-case"><input type="checkbox" id="pl-eclate" ${pl.eclate ? 'checked' : ''}> Vue éclatée (pièces écartées, repères)</label>
+      ${pl.eclate ? `<div class="champ"><label>Écartement</label><input type="range" id="pl-ecl-n" min="0.2" max="1.6" step="0.1" value="${pl.eclate}"><span class="mono" id="pl-ecl-v">${Math.round(pl.eclate * 260)} mm</span></div>
+      <div class="note" style="margin-bottom:6px">Le sens de chaque pièce suit les réglages de l’éclaté 3D (outil EC / Régler).</div>` : ''}
       <label class="champ-case"><input type="checkbox" id="pl-nom" ${optionsPlan.nomenclature ? 'checked' : ''}> Nomenclature</label>
-      <label class="champ-case"><input type="checkbox" id="pl-facades" ${optionsPlan.facades ? 'checked' : ''}> Façades (implantation)</label>
+      <label class="champ-case"><input type="checkbox" id="pl-facades" ${optionsPlan.facades ? 'checked' : ''}> Façades</label>
       <label class="champ-case"><input type="checkbox" id="pl-persp" ${optionsPlan.perspective !== false ? 'checked' : ''}> Perspective</label>
       <div class="ligne-btn"><button class="btn-mini" id="pl-photo" title="Implantation : remplace la perspective cadrée automatiquement par l’angle actuel de la vue 3D">📷 Perspective depuis la vue 3D</button></div>
-      <div class="note" style="margin-top:6px">La feuille « Fabrication » d’un meuble donne la vue de face sans façade avec repères, les coupes A-A et B-B hachurées, la porte vue de l’intérieur avec ses usinages et un détail agrandi de la charnière. Les pièces masquées dans la 3D disparaissent aussi des plans.</div>
+    </div>
+    <div class="carte"><h2>Cotes</h2>
+      <div class="note">Chaînes automatiques sur 3 niveaux (boutons 1 · 2 · 3 en haut) : <b>1 détail</b> (chaque pièce), <b>2 intermédiaire</b> (meubles, vides), <b>3 hors tout</b>.<br>
+      Clic sur une cote : la choisir · <b>glisser</b> : la déplacer · <b>double-clic</b> : changer son texte · <b>Suppr</b> : l’effacer (même une cote automatique). « Rétablir » remet les cotes automatiques de la feuille. Les cotes ajoutées à la main sont en orange.</div>
+      <div class="note" style="margin-top:4px">${pl.cotes.ajout.length} ajoutée(s) · ${pl.cotes.masquees.length} effacée(s) · ${Object.keys(pl.cotes.placees).length} déplacée(s)</div>
     </div>
     <div class="carte"><h2>Cartouche</h2>
       <div class="ligne-btn" style="margin-bottom:8px"><button class="btn-mini" id="pl-sig">✎ ${signatureImage ? 'Changer ma signature' : 'Ajouter une signature (image)'}</button>${signatureImage ? '<button class="btn-mini danger" id="pl-sig-x">✕ Retirer</button>' : ''}<input type="file" id="pl-sig-f" accept="image/*" hidden></div>
       ${champs.map(([k, l]) => `<div class="champ"><label>${l}</label><input type="text" data-cart="${k}" value="${(c[k] || '').replace(/"/g, '&quot;')}"></div>`).join('')}</div>
     <div class="ligne-btn">
       <button class="btn btn-plein" id="pl-imprimer">Imprimer / PDF</button>
-      <button class="btn" id="pl-dossier" title="Implantation + une feuille de fabrication par meuble">Imprimer le dossier complet</button>
+      <button class="btn" id="pl-dossier" title="Tous les plans cochés de la liste, dans l’ordre">Imprimer le dossier (${projet.plans.filter((p) => p.imprimer !== false && porteeValide(p)).length})</button>
       <button class="btn" id="pl-svg">SVG</button>
     </div>
-    <div class="note" style="margin-top:8px">PDF : « Imprimer » puis « Enregistrer au format PDF », marges : aucune. Les cotes ajoutées à la main (en orange) sont gardées avec le projet.</div>`;
+    <div class="note" style="margin-top:8px">PDF : « Imprimer » puis « Enregistrer au format PDF », marges : aucune.</div>`;
+  const redessiner = (recentrer) => { sauver(); panneauPlans(); dessinerPlan(recentrer); };
   $('#pl-portee').value = optionsPlan.portee;
-  $('#pl-portee').onchange = (e) => { optionsPlan.portee = e.target.value; if (e.target.value === 'choix' && !choixPlan().length) optionsPlan.choix = idsSel().length > 1 ? [...idsSel()] : []; panneauPlans(); dessinerPlan(true); };
-  const majChoix = (ids) => { optionsPlan.choix = projet.modules.map((m) => m.id).filter((id) => ids.includes(id)); panneauPlans(); dessinerPlan(true); };
+  $('#pl-portee').onchange = (e) => { optionsPlan.portee = e.target.value; if (e.target.value === 'choix' && !choixPlan().length) optionsPlan.choix = idsSel().length > 1 ? [...idsSel()] : []; redessiner(true); };
+  const majChoix = (ids) => { optionsPlan.choix = projet.modules.map((m) => m.id).filter((id) => ids.includes(id)); redessiner(true); };
   document.querySelectorAll('[data-plm]').forEach((c) => (c.onchange = () => majChoix(c.checked ? [...choixPlan(), c.dataset.plm] : choixPlan().filter((x) => x !== c.dataset.plm))));
   document.querySelectorAll('[data-plg]').forEach((c) => (c.onchange = () => { const mb = projet.modules.filter((m) => m.groupe === c.dataset.plg).map((m) => m.id); majChoix(c.checked ? [...choixPlan(), ...mb] : choixPlan().filter((x) => !mb.includes(x))); }));
   if ($('#pl-prendre')) $('#pl-prendre').onclick = () => { const g = etendreGroupes(); majChoix(g?.mods || idsSel()); };
   if ($('#pl-aucun')) $('#pl-aucun').onclick = () => majChoix([]);
-  document.querySelectorAll('#pl-format button').forEach((b) => (b.onclick = () => { optionsPlan.format = b.dataset.v; panneauPlans(); dessinerPlan(true); }));
-  document.querySelectorAll('#pl-orient button').forEach((b) => (b.onclick = () => { optionsPlan.orientation = b.dataset.v; panneauPlans(); dessinerPlan(true); }));
-  $('#pl-echelle').onchange = (e) => { optionsPlan.echelle = +e.target.value; dessinerPlan(); };
-  $('#pl-nom').onchange = (e) => { optionsPlan.nomenclature = e.target.checked; dessinerPlan(); };
-  $('#pl-facades').onchange = (e) => { optionsPlan.facades = e.target.checked; dessinerPlan(); };
+  document.querySelectorAll('#pl-format button').forEach((b) => (b.onclick = () => { optionsPlan.format = b.dataset.v; redessiner(true); }));
+  document.querySelectorAll('#pl-orient button').forEach((b) => (b.onclick = () => { optionsPlan.orientation = b.dataset.v; redessiner(true); }));
+  $('#pl-echelle').onchange = (e) => { optionsPlan.echelle = +e.target.value; sauver(); dessinerPlan(); };
+  $('#pl-eclate').onchange = (e) => { pl.eclate = e.target.checked ? 0.6 : 0; if (e.target.checked) pl.nomenclature = true; redessiner(true); };
+  if ($('#pl-ecl-n')) {
+    $('#pl-ecl-n').oninput = (e) => { $('#pl-ecl-v').textContent = Math.round(+e.target.value * 260) + ' mm'; };
+    $('#pl-ecl-n').onchange = (e) => { pl.eclate = +e.target.value; sauver(); dessinerPlan(); };
+  }
+  $('#pl-nom').onchange = (e) => { optionsPlan.nomenclature = e.target.checked; sauver(); dessinerPlan(); };
+  $('#pl-facades').onchange = (e) => { optionsPlan.facades = e.target.checked; sauver(); dessinerPlan(); };
   $('#pl-photo').onclick = () => { imagePlan = vue.capture(1400, 900); imagePerso = true; dessinerPlan(); };
-  $('#pl-persp').onchange = (e) => { optionsPlan.perspective = e.target.checked; dessinerPlan(); };
+  $('#pl-persp').onchange = (e) => { optionsPlan.perspective = e.target.checked; sauver(); dessinerPlan(); };
   $('#pl-sig').onclick = () => $('#pl-sig-f').click();
   $('#pl-sig-f').onchange = async (e) => {
     try { changerSignature(await lireSignature(e.target.files[0])); } catch (err) { alert('Signature illisible : ' + err.message); }
@@ -25701,12 +25988,14 @@ function panneauPlans() {
   };
   if ($('#pl-sig-x')) $('#pl-sig-x').onclick = () => { changerSignature(null); panneauPlans(); dessinerPlan(); };
   document.querySelectorAll('[data-cart]').forEach((i) => (i.oninput = () => { projet.cartouche[i.dataset.cart] = i.value; sauver(); dessinerPlan(); }));
-  $('#pl-imprimer').onclick = () => imprimer([optionsPlan.portee]);
-  $('#pl-dossier').onclick = () => imprimer(['projet', ...projet.modules.map((m) => m.id)]);
-  $('#pl-svg').onclick = () => telecharger(feuilleCourante.svg, `plan-${nomBase()}-${optionsPlan.portee}.svg`, 'image/svg+xml');
+  $('#pl-imprimer').onclick = () => imprimer([planActif()]);
+  $('#pl-dossier').onclick = () => imprimer(projet.plans.filter((p) => p.imprimer !== false && porteeValide(p)));
+  $('#pl-svg').onclick = () => telecharger(feuilleCourante.svg, `plan-${nomBase()}-${nomPlan(planActif()).toLowerCase().replace(/[^a-z0-9]+/gi, '-')}.svg`, 'image/svg+xml');
+  listePlans();
 }
 
-function feuillePour(portee, numero) {
+function feuillePour(pl, numero) {
+  const portee = pl.portee, fab = portee !== 'projet' && portee !== 'choix', choix = portee === 'choix' ? choixDe(pl) : null;
   // la feuille de fabrication d'un meuble se dessine dans son propre repère (rotation ignorée)
   let platF = plat;
   const mod = projet.modules.find((m) => m.id === portee);
@@ -25717,17 +26006,30 @@ function feuillePour(portee, numero) {
   return genererFeuille({
     plat: platF, lignes, cartouche: { ...projet.cartouche, signatureImage },
     options: {
-      ...optionsPlan, moduleId: portee === 'projet' || portee === 'choix' ? null : portee, modules: portee === 'choix' ? choixPlan() : null,
-      image: optionsPlan.perspective === false || (portee === 'choix' && !choixPlan().length) ? null : imagePour(portee),
-      cotesManuelles: projet.cotesManuelles[portee === 'choix' ? 'choix:' + choixPlan().join(',') : portee] || [], masques: [...vue.masques], feuille: numero || '1/1',
+      ...pl, moduleId: fab ? portee : null, modules: choix,
+      image: pl.perspective === false || (portee === 'choix' && !choix.length) ? null : imagePour(portee, choix, pl.eclate),
+      decalages: pl.eclate ? vue.decalagesEclate(pl.eclate, fab) : null,
+      niveaux: pl.niveaux, cotesManuelles: pl.cotes.ajout, cotesMasquees: pl.cotes.masquees, cotesPlacees: pl.cotes.placees, cotesTextes: pl.cotes.textes,
+      masques: [...vue.masques], feuille: numero || `${projet.plans.indexOf(pl) + 1}/${projet.plans.length}`,
     },
   });
 }
+function majBoutonsNiveaux() {
+  const n = planActif().niveaux;
+  [1, 2, 3].forEach((i) => $('#pl-n' + i)?.classList.toggle('actif', n[i - 1] !== false));
+}
 function dessinerPlan(recentrer) {
-  if (!['projet', 'choix'].includes(optionsPlan.portee) && !projet.modules.some((m) => m.id === optionsPlan.portee)) optionsPlan.portee = 'projet';
-  feuilleCourante = feuillePour(optionsPlan.portee);
+  const pl = planActif();
+  if (!porteeValide(pl)) pl.portee = 'projet';
+  feuilleCourante = feuillePour(pl);
+  pl.echelleCalc = feuilleCourante.echelle;
   $('#feuille').innerHTML = feuilleCourante.svg;
+  if (coteSel) $(`#feuille .cote[data-cote="${CSS.escape(coteSel)}"]`)?.classList.add('sel');
   if (recentrer || !zoom.init) ajusterZoom(); else appliquerZoom();
+  majBoutonsNiveaux();
+  const note = $('#pl-ech-note');
+  if (note) note.textContent = !pl.echelle ? `Choisie automatiquement : 1:${feuilleCourante.echelle}` : feuilleCourante.echelle !== pl.echelle ? `1:${pl.echelle} ne tient pas sur la feuille : 1:${feuilleCourante.echelle} utilisée` : '';
+  listePlans();
 }
 function ajusterZoom() {
   const w = $('#feuille-wrap').clientWidth, h = $('#feuille-wrap').clientHeight;
@@ -25754,6 +26056,19 @@ function zoomer(f, cx, cy) {
 $('#pl-zp').onclick = () => zoomer(1.25);
 $('#pl-zm').onclick = () => zoomer(0.8);
 $('#pl-z0').onclick = () => ajusterZoom();
+[1, 2, 3].forEach((i) => ($('#pl-n' + i).onclick = () => {
+  const pl = planActif();
+  pl.niveaux = [...pl.niveaux]; pl.niveaux[i - 1] = pl.niveaux[i - 1] === false;
+  histoire.nom = `Cotes niveau ${i}`; sauver(); dessinerPlan();
+}));
+$('#pl-retablir').onclick = () => {
+  const c = planActif().cotes;
+  c.masquees = []; c.placees = {}; c.textes = {};
+  planActif().niveaux = [true, true, true];
+  coteSel = null;
+  histoire.nom = 'Cotes automatiques rétablies'; sauver(); panneauPlans(); dessinerPlan();
+  $('#pl-aide').textContent = 'Cotes automatiques rétablies (les cotes ajoutées à la main sont gardées).';
+};
 $('#feuille-wrap').addEventListener('wheel', (e) => {
   e.preventDefault();
   const r = $('#feuille-wrap').getBoundingClientRect();
@@ -25761,14 +26076,85 @@ $('#feuille-wrap').addEventListener('wheel', (e) => {
 }, { passive: false });
 let glisse = null;
 $('#feuille-wrap').addEventListener('pointerdown', (e) => {
+  const g = e.target.closest?.('#feuille .cote');
+  if (g && e.button === 0 && !outil) { dragCote = { g, x0: e.clientX, y0: e.clientY, p0: pointPapier(e), bouge: false }; return; }
   if (outil && e.button === 0) return;
-  glisse = { x: e.clientX, y: e.clientY, zx: zoom.x, zy: zoom.y };
+  glisse = { x: e.clientX, y: e.clientY, zx: zoom.x, zy: zoom.y, bouge: false };
 });
 window.addEventListener('pointermove', (e) => {
-  if (glisse) { zoom.x = glisse.zx + e.clientX - glisse.x; zoom.y = glisse.zy + e.clientY - glisse.y; appliquerZoom(); }
+  if (dragCote) {
+    if (Math.hypot(e.clientX - dragCote.x0, e.clientY - dragCote.y0) > 3) dragCote.bouge = true;
+    if (dragCote.bouge) {
+      const p = pointPapier(e), h = dragCote.g.dataset.sens === 'h';
+      dragCote.d = h ? p.y - dragCote.p0.y : p.x - dragCote.p0.x;
+      dragCote.g.setAttribute('transform', h ? `translate(0 ${dragCote.d})` : `translate(${dragCote.d} 0)`);
+      dragCote.g.classList.add('sel');
+    }
+    return;
+  }
+  if (glisse) { if (Math.hypot(e.clientX - glisse.x, e.clientY - glisse.y) > 3) glisse.bouge = true; zoom.x = glisse.zx + e.clientX - glisse.x; zoom.y = glisse.zy + e.clientY - glisse.y; appliquerZoom(); }
   if (outil === 'cote' && clicsCote.length) apercuCote(e);
 });
-window.addEventListener('pointerup', () => (glisse = null));
+window.addEventListener('pointerup', () => {
+  if (dragCote) {
+    const { g, bouge, d } = dragCote;
+    dragCote = null;
+    const id = g.dataset.cote;
+    if (bouge && id) {
+      const v = feuilleCourante.vues.find((x) => x.id === g.dataset.vue);
+      if (v) {
+        const l = +g.dataset.l + d, pos = g.dataset.sens === 'h' ? v.V(l) : v.U(l);
+        if (id.startsWith('man:')) { const c = planActif().cotes.ajout[+id.slice(4)]; if (c) c.pos = pos; }
+        else planActif().cotes.placees[id] = pos;
+        histoire.nom = 'Cote déplacée'; sauver();
+      }
+    }
+    if (bouge) dessinerPlan();
+    choisirCote(id); // sans redessiner sur un simple clic : le double-clic garde sa cible
+    return;
+  }
+  if (glisse && !glisse.bouge && !outil && coteSel) { choisirCote(null); }
+  glisse = null;
+});
+function choisirCote(id) {
+  coteSel = id || null;
+  document.querySelectorAll('#feuille .cote.sel').forEach((x) => x.classList.remove('sel'));
+  if (coteSel) $(`#feuille .cote[data-cote="${CSS.escape(coteSel)}"]`)?.classList.add('sel');
+  $('#pl-aide').textContent = coteSel ? 'Cote choisie : glisser pour la déplacer · double-clic pour changer le texte · Suppr pour l’effacer' : '';
+}
+function effacerCote(id) {
+  if (!id) return;
+  const c = planActif().cotes;
+  if (id.startsWith('man:')) c.ajout.splice(+id.slice(4), 1);
+  else { if (!c.masquees.includes(id)) c.masquees.push(id); delete c.placees[id]; delete c.textes[id]; }
+  coteSel = null;
+  histoire.nom = 'Cote effacée'; sauver(); dessinerPlan();
+  $('#pl-aide').textContent = id.startsWith('man:') ? 'Cote effacée.' : 'Cote automatique effacée (« Rétablir » la remet).';
+}
+// double-clic sur une cote : texte imposé (vide = la vraie mesure)
+$('#feuille-wrap').addEventListener('dblclick', (e) => {
+  const g = e.target.closest?.('#feuille .cote');
+  if (!g || outil) return;
+  const id = g.dataset.cote, c = planActif().cotes, man = id.startsWith('man:') ? c.ajout[+id.slice(4)] : null;
+  const r = $('#feuille-wrap').getBoundingClientRect();
+  const inp = document.createElement('input');
+  inp.className = 'pl-texte-cote';
+  inp.placeholder = 'texte (vide = mesure)';
+  inp.value = man ? man.texte ?? '' : c.textes[id] ?? '';
+  Object.assign(inp.style, { left: e.clientX - r.left - 60 + 'px', top: e.clientY - r.top - 34 + 'px' });
+  $('#feuille-wrap').append(inp); inp.focus(); inp.select();
+  let fini = false;
+  const fin = (ok) => {
+    if (fini) return; fini = true; inp.remove();
+    if (!ok) return;
+    const v = inp.value.trim();
+    if (man) { if (v) man.texte = v; else delete man.texte; } else if (v) c.textes[id] = v; else delete c.textes[id];
+    histoire.nom = 'Texte de cote'; sauver(); dessinerPlan();
+  };
+  inp.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') fin(true); if (ev.key === 'Escape') fin(false); };
+  inp.onpointerdown = (ev) => ev.stopPropagation();
+  inp.onblur = () => fin(true);
+});
 
 function choisirOutil(o) {
   outil = outil === o ? null : o;
@@ -25776,7 +26162,8 @@ function choisirOutil(o) {
   $('#pl-cote').classList.toggle('actif', outil === 'cote');
   $('#pl-gomme').classList.toggle('actif', outil === 'gomme');
   $('#feuille-wrap').classList.toggle('outil', !!outil);
-  $('#pl-aide').textContent = outil === 'cote' ? '1er point (s’accroche aux angles)…' : outil === 'gomme' ? 'Clique sur une cote orange pour l’effacer.' : '';
+  $('#feuille-wrap').classList.toggle('gomme', outil === 'gomme');
+  $('#pl-aide').textContent = outil === 'cote' ? '1er point (s’accroche aux angles)…' : outil === 'gomme' ? 'Clique sur une cote (automatique ou ajoutée) pour l’effacer.' : '';
   document.querySelector('#feuille .apercu')?.remove();
 }
 $('#pl-cote').onclick = () => choisirOutil('cote');
@@ -25801,18 +26188,10 @@ function accrocher(v, p) {
 $('#feuille-wrap').addEventListener('click', (e) => {
   if (!outil || !feuilleCourante) return;
   const p = pointPapier(e);
-  const liste = (projet.cotesManuelles[cleFeuille()] ||= []);
+  const liste = planActif().cotes.ajout;
   if (outil === 'gomme') {
-    let iBest = -1, dmin = 3;
-    liste.forEach((c, i) => {
-      const v = feuilleCourante.vues.find((x) => x.id === c.vue);
-      if (!v) return;
-      const d = c.sens === 'h'
-        ? (p.x >= Math.min(v.X(c.a[0]), v.X(c.b[0])) - 2 && p.x <= Math.max(v.X(c.a[0]), v.X(c.b[0])) + 2 ? Math.abs(p.y - v.Y(c.pos)) : 99)
-        : (p.y >= Math.min(v.Y(c.a[1]), v.Y(c.b[1])) - 2 && p.y <= Math.max(v.Y(c.a[1]), v.Y(c.b[1])) + 2 ? Math.abs(p.x - v.X(c.pos)) : 99);
-      if (d < dmin) { dmin = d; iBest = i; }
-    });
-    if (iBest >= 0) { liste.splice(iBest, 1); sauver(); dessinerPlan(); }
+    const g = e.target.closest?.('#feuille .cote');
+    if (g) effacerCote(g.dataset.cote);
     return;
   }
   const v = clicsCote[0]?.vue ? feuilleCourante.vues.find((x) => x.id === clicsCote[0].vue) : vueSous(p);
@@ -25825,7 +26204,7 @@ $('#feuille-wrap').addEventListener('click', (e) => {
   const [a, b] = clicsCote.map((c) => c.pt);
   const sens = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]) ? 'h' : 'v';
   liste.push({ vue: v.id, a, b, sens, pos: sens === 'h' ? v.V(p.y) : v.U(p.x) });
-  sauver();
+  histoire.nom = 'Cote ajoutée'; sauver();
   clicsCote = [];
   $('#pl-aide').textContent = 'Cote ajoutée. 1er point de la suivante… (Échap pour finir)';
   dessinerPlan();
@@ -25842,14 +26221,17 @@ function apercuCote(e) {
   svg.appendChild(g);
 }
 
-function imprimer(portees) {
-  const n = portees.length;
-  const [a, b] = FORMATS[optionsPlan.format];
-  const [L, H] = optionsPlan.orientation === 'portrait' ? [b, a] : [a, b];
+function imprimer(plans) {
+  const n = plans.length;
+  if (!n) return;
+  // chaque feuille garde son format ; la page d'impression prend celui de la première
+  const dims = (pl) => { const [a, b] = FORMATS[pl.format || 'A3']; return pl.orientation === 'portrait' ? [b, a] : [a, b]; };
+  const [L, H] = dims(plans[0]);
   $('#style-page').textContent = `@page { size: ${L}mm ${H}mm; margin: 0 }`;
-  $('#impression').innerHTML = portees.map((p, i) => feuillePour(p, `${i + 1}/${n}`).svg).join('');
+  $('#impression').innerHTML = plans.map((p, i) => feuillePour(p, `${i + 1}/${n}`).svg).join('');
   setTimeout(() => window.print(), 100);
 }
+
 
 // ---------- Fiche de débit (onglet)
 const filtreFiche = { module: '', materiau: '' };
