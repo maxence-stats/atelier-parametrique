@@ -1,0 +1,34 @@
+import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
+const b = await chromium.launch({executablePath:'/usr/bin/google-chrome'});
+const p = await b.newPage({viewport:{width:1536,height:730}});
+const errs=[]; p.on('pageerror',e=>errs.push(e.message)); p.on('console',m=>{if(m.type()==='error')errs.push(m.text())});
+await p.route(/^https?:\/\/(?!localhost)/, r=>r.abort());
+await p.goto(process.argv[2]); await p.waitForTimeout(2500);
+await p.evaluate(()=>localStorage.clear()); await p.reload(); await p.waitForTimeout(2500);
+await p.click('[data-onglet="croquis"]'); await p.waitForTimeout(800);
+const z = await p.locator('#vue-croquis canvas').boundingBox(); const cx=z.x+z.width/2, cy=z.y+z.height/2;
+const E=(f)=>p.evaluate(f);
+const trace = async (pts) => { await p.mouse.move(...pts[0]); await p.mouse.down(); for (const q of pts.slice(1)) await p.mouse.move(...q,{steps:6}); await p.mouse.up(); await p.waitForTimeout(150); };
+console.log('bouton Couleur', await p.locator('.cq-perso span').textContent(), await p.locator('.cq-perso').isVisible());
+await trace([[cx-200,cy-100],[cx-50,cy-100],[cx-50,cy+50],[cx-200,cy+50],[cx-198,cy-98]]);
+await trace(Array.from({length:25},(_,i)=>[cx+100+50*Math.cos(i/24*6.283), cy+50*Math.sin(i/24*6.283)]));
+const taille = () => E(()=>window.__croquis3d.d.traits.map(t=>{const xs=t.pts.map(q=>q[0]);return Math.round(Math.max(...xs)-Math.min(...xs));}).join(','));
+console.log('largeurs avant', await taille());
+await p.click('[data-o="fleche"]');
+await trace([[cx-260,cy-160],[cx+200,cy+120]]);
+console.log('choisis (fenêtre)', await E(()=>window.__croquis3d.sel.size));
+await p.waitForTimeout(200);
+console.log('cadre', await p.locator('.cq-cadre').isVisible());
+const h = await p.locator('.cq-poignee[data-k="2"]').boundingBox();
+const hx=h.x+h.width/2, hy=h.y+h.height/2;
+await p.mouse.move(hx,hy); await p.mouse.down();
+const lab=[]; for (let i=1;i<=8;i++){ await p.mouse.move(hx+i*20, hy+i*12); lab.push(await p.locator('.cq-echelle').textContent()); }
+await p.mouse.up(); await p.waitForTimeout(200);
+console.log('étiquette', lab.at(-1), 'largeurs après', await taille());
+await p.screenshot({path:'/tmp/cq/s19.png'});
+await p.click('[data-a="annuler"]'); await p.waitForTimeout(200);
+console.log('annuler', await taille());
+// fenêtre de droite à gauche qui touche seulement le rond
+await p.click('[data-o="fleche"]'); await trace([[cx+170,cy-10],[cx+130,cy+10]]);
+console.log('croisée', await E(()=>[...window.__croquis3d.sel].join(',')));
+console.log('erreurs', errs); await b.close();

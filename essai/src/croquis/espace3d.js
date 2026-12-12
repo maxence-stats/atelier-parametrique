@@ -32,8 +32,18 @@ html.sombre .cq-style { background: rgba(38,40,44,.94); }
 .cq-recentes { display: flex; gap: 4px; align-items: center; } .cq-recentes:empty { display: none; }
 .cq-recentes button { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(127,127,127,.35); background: var(--c); cursor: pointer; padding: 0; }
 .cq-recentes button.actif { outline: 3px solid #c8773c; outline-offset: 1px; }
-.cq-perso { width: 30px; height: 30px; border-radius: 50%; border: 2px dashed rgba(127,127,127,.6); background: conic-gradient(#e0574f, #f2c94c, #4caf6a, #4ea3ff, #9b6bd6, #e0574f); cursor: pointer; padding: 0; position: relative; }
+.cq-perso { height: 36px; padding: 0 12px 0 6px; border-radius: 10px; border: 0; background: rgba(200,119,60,.18); color: inherit; cursor: pointer; position: relative; display: flex; align-items: center; gap: 6px; font: 600 13px var(--police, sans-serif); }
+.cq-perso i { width: 24px; height: 24px; border-radius: 50%; background: conic-gradient(#e0574f, #f2c94c, #4caf6a, #4ea3ff, #9b6bd6, #e0574f); }
 .cq-perso input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; border: 0; padding: 0; }
+.cq-cadre { position: absolute; border: 1.5px dashed #4ea3ff; pointer-events: none; }
+.cq-cadre[hidden] { display: none; }
+.cq-poignee { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 6px; background: #fff; border: 2.5px solid #4ea3ff; pointer-events: auto; touch-action: none; cursor: nwse-resize; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+.cq-poignee[data-k="1"], .cq-poignee[data-k="3"] { cursor: nesw-resize; }
+html.sombre .cq-poignee { background: #2a2c30; }
+.cq-echelle { position: absolute; top: -34px; left: 0; padding: 3px 8px; border-radius: 7px; background: #4ea3ff; color: #fff; font: 600 13px var(--mono, monospace); white-space: nowrap; }
+.cq-echelle:empty { display: none; }
+.cq-fenetre { position: absolute; border: 1.5px solid #4ea3ff; background: rgba(78,163,255,.1); pointer-events: none; }
+.cq-fenetre.croise { border-style: dashed; background: rgba(76,175,106,.1); border-color: #4caf6a; }
 .cq-reglage { display: none; align-items: center; gap: 6px; font-size: 12.5px; color: inherit; }
 .cq-reglage input[type=range] { width: 120px; height: 30px; accent-color: #c8773c; }
 .cq-reglage b { min-width: 34px; font: 600 12.5px var(--mono, monospace); }
@@ -374,7 +384,7 @@ export function croquisVide() {
   return { plans: [{ id: 'P1', nom: 'Face', o: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0] }], actif: 'P1', traits: [], compteur: 1 };
 }
 
-export const VERSION_CROQUIS = '12/12 22:15';
+export const VERSION_CROQUIS = '12/12 22:45';
 const ICONES = {
   extruder: '<path d="M4 15l8 4 8-4-8-4z"/><path d="M12 11V3"/><path d="M9 6l3-3 3 3"/>',
   libre: '<path d="M4 18c3-1 4-6 7-7s4 3 7 1"/><path d="M4 6l4-2 4 2-4 2z"/><path d="M16 4v6M13 7h6"/>',
@@ -477,7 +487,7 @@ export class EspaceCroquis {
         <span class="cq-ep">${[1, 2, 3].map((w) => `<button data-w="${w}" title="Épaisseur ${['fine', 'moyenne', 'épaisse'][w - 1]}"><i style="height:${w * 2}px"></i></button>`).join('')}</span>
         <span class="cq-couls">${COULEURS.map((c) => `<button data-coul="${c}" title="Couleur" style="--c:${c === 'auto' ? 'var(--cq-encre)' : c}"></button>`).join('')}</span>
         <span class="cq-recentes"></span>
-        <label class="cq-perso" title="Ma couleur (gardée dans les récentes)"><input type="color" value="#c8773c"></label>
+        <label class="cq-perso" title="Choisir ma couleur (gardée dans les récentes)"><i></i><span>Couleur</span><input type="color" value="#c8773c"></label>
         <span class="cq-reglage cq-r-stab">Épaisseur <input type="range" data-r="lg" min="6" max="140" step="1"><b data-rv="lg"></b></span>
         <span class="cq-reglage cq-r-stab">Opacité <input type="range" data-r="o" min="10" max="100" step="5"><b data-rv="o"></b></span>
         <span class="cq-reglage cq-r-gomme">Taille gomme <input type="range" data-r="gomme" min="4" max="90" step="1"><b data-rv="gomme"></b></span>
@@ -588,7 +598,7 @@ export class EspaceCroquis {
     this.majCurseur?.();
     if (this.scene) { this.dessinerCoins(); this.dessinerPlan(); this.rendre(); }
     if (o !== 'fleche' && this.sel?.size) { this.sel.clear(); this.majChoix(); this.rafraichir(); }
-    this.message({ fleche: 'Touche un trait pour le choisir, puis Supprimer. Touche le vide pour tout lâcher.', main: 'Glisse le stylet pour décaler la vue.', crayon: 'Dessine sur le plan. Bouton du bas (clic droit) ou Espace : décaler · Alt : tourner · molette : zoom.', gomme: 'Gomme trait : touche un trait, il part en entier.', gommefine: 'Gomme : frotte, seule la partie touchée s’efface.', pinceau: 'Pinceau : trait large et transparent dans la couleur choisie.', remplir: 'Stabilo : colorie en bandes libres. Une simple touche dans une forme fermée la remplit (ou colore un volume).', persp: 'Dessine le volume en perspective : traits droits, ils suivent X, Y ou Z et s’accrochent aux coins. Commence au sol ou sur un coin.', libre: 'Dessine dans l’espace : le trait part face à la vue, à la profondeur du trait ou du volume touché.', arete: 'Trace l’arête (un trait droit) : la face suivante va pivoter dessus.', extruder: 'Survole : ce qui devient vert est extrudable. Touche puis glisse : vers le haut d’un côté, vers le bas de l’autre.' }[o]);
+    this.message({ fleche: 'Touche un trait, ou trace une fenêtre autour (de droite à gauche : tout ce qui est touché). Coins du cadre bleu = échelle.', main: 'Glisse le stylet pour décaler la vue.', crayon: 'Dessine sur le plan. Bouton du bas (clic droit) ou Espace : décaler · Alt : tourner · molette : zoom.', gomme: 'Gomme trait : touche un trait, il part en entier.', gommefine: 'Gomme : frotte, seule la partie touchée s’efface.', pinceau: 'Pinceau : trait large et transparent dans la couleur choisie.', remplir: 'Stabilo : colorie en bandes libres. Une simple touche dans une forme fermée la remplit (ou colore un volume).', persp: 'Dessine le volume en perspective : traits droits, ils suivent X, Y ou Z et s’accrochent aux coins. Commence au sol ou sur un coin.', libre: 'Dessine dans l’espace : le trait part face à la vue, à la profondeur du trait ou du volume touché.', arete: 'Trace l’arête (un trait droit) : la face suivante va pivoter dessus.', extruder: 'Survole : ce qui devient vert est extrudable. Touche puis glisse : vers le haut d’un côté, vers le bas de l’autre.' }[o]);
   }
   message(t) { this.info.textContent = t || ''; }
 
@@ -747,7 +757,7 @@ export class EspaceCroquis {
   }
   rendre() {
     if (this.attente) return;
-    this.attente = requestAnimationFrame(() => { this.attente = 0; this.camera.lookAt(this.cible); this.renderer.render(this.scene, this.camera); });
+    this.attente = requestAnimationFrame(() => { this.attente = 0; this.camera.lookAt(this.cible); this.renderer.render(this.scene, this.camera); this.majCadreChoix(); });
   }
 
   // ---------- caméra ----------
@@ -884,7 +894,7 @@ export class EspaceCroquis {
       if (e.button === 5 || (e.buttons & 32)) { this.geste = { type: 'gommefine', modifie: false }; this.gommerFin(e); return; } // bout gomme du stylet = gomme de dessin
       if (e.button !== 0) return;
       if (this.dec) { this.geste = { type: 'decal', x0: e.clientX, y0: e.clientY, v0: this.dec.dist }; return; }
-      if (this.outil === 'fleche') { this.choisirSous(e); return; }
+      if (this.outil === 'fleche') { this.geste = { type: 'fenetre', x0: e.clientX, y0: e.clientY, ev: { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey } }; return; }
       if (this.outil === 'extruder') { this.debutExtrusion(e); return; }
       if (this.outil === 'gomme') { this.geste = { type: 'gomme', effaces: new Set() }; this.gommer(e); return; }
       if (this.outil === 'gommefine') { this.geste = { type: 'gommefine', modifie: false }; this.gommerFin(e); return; }
@@ -934,6 +944,7 @@ export class EspaceCroquis {
       if (g.type === 'tourner') { this.tourner(e.clientX - g.x, e.clientY - g.y); g.x = e.clientX; g.y = e.clientY; return; }
       if (g.type === 'decaler') { this.decaler(e.clientX - g.x, e.clientY - g.y); g.x = e.clientX; g.y = e.clientY; return; }
       if (g.type === 'gomme') { this.gommer(e); return; }
+      if (g.type === 'fenetre') { if (Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > 6) g.bouge = true; if (g.bouge) this.majFenetre(g, e); return; }
       if (g.type === 'gommefine') { for (const c of e.getCoalescedEvents?.() || [e]) this.gommerFin(c, true); this.rafraichir(); return; }
       if (g.type === 'extruder') { this.tirerExtrusion(e); return; }
       if (g.type === 'decal') { this.tirerDecalage(e, g); return; }
@@ -953,6 +964,7 @@ export class EspaceCroquis {
       const g = this.geste; this.geste = null;
       if (!g) return;
       if (g.type === 'trait') this.finirTrait(g);
+      if (g.type === 'fenetre') { if (g.bouge) this.finirFenetre(g, e); else this.choisirSous(g.ev); }
       if (g.type === 'extruder' && g.bouge) this.changer?.('Croquis : épaisseur');
       if (g.type === 'gommefine' && g.modifie) this.changer?.('Croquis : gommer');
       if (g.type === 'gomme' && this.gommeRemplis && !g.effaces.size) { this.gommeRemplis = false; this.changer?.('Croquis : effacer'); }
@@ -1590,12 +1602,127 @@ export class EspaceCroquis {
     else this.sel.add(t.id);
     this.majChoix(); this.rafraichir();
   }
+  // ---------- sélection par fenêtre (gauche → droite : entièrement dedans ; droite → gauche : touché) ----------
+  majFenetre(g, e) {
+    let f = this.hote.querySelector('.cq-fenetre');
+    if (!f) { f = document.createElement('div'); f.className = 'cq-fenetre'; this.hote.appendChild(f); }
+    const r = this.hote.getBoundingClientRect();
+    if (!e) { f.remove(); return; }
+    f.classList.toggle('croise', e.clientX < g.x0);
+    Object.assign(f.style, { left: Math.min(g.x0, e.clientX) - r.left + 'px', top: Math.min(g.y0, e.clientY) - r.top + 'px', width: Math.abs(e.clientX - g.x0) + 'px', height: Math.abs(e.clientY - g.y0) + 'px' });
+  }
+  pointsEcranDe(id) {
+    const z = this.zone.getBoundingClientRect(), out = [];
+    const l = this.groupeTraits.children.find((o) => o.userData.trait?.id === id);
+    if (l) for (const X of l.userData.pts) { const [x, y] = this.versEcran(X.clone().add(l.position)); out.push([x + z.left, y + z.top]); }
+    const m = this.groupeVolumes.children.find((o) => o.isMesh && o.userData.volume?.id === id);
+    if (m) { m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox; for (let i = 0; i < 8; i++) { const P = new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(m.matrixWorld); const [x, y] = this.versEcran(P); out.push([x + z.left, y + z.top]); } }
+    return out;
+  }
+  finirFenetre(g, e) {
+    this.majFenetre(g, null);
+    const x0 = Math.min(g.x0, e.clientX), x1 = Math.max(g.x0, e.clientX), y0 = Math.min(g.y0, e.clientY), y1 = Math.max(g.y0, e.clientY), croise = e.clientX < g.x0;
+    const dedans = ([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    if (!g.ev.shiftKey) this.sel.clear();
+    const ids = [...this.d.traits.filter((t) => !t.segs).map((t) => t.id), ...(this.d.volumes || []).map((v) => v.id)];
+    for (const id of ids) { const P = this.pointsEcranDe(id); if (P.length && (croise ? P.some(dedans) : P.every(dedans))) this.sel.add(id); }
+    this.majChoix(); this.rafraichir();
+  }
+  // ---------- cadre de la sélection, poignées aux coins = mise à l'échelle ----------
+  majCadreChoix() {
+    let c = this.hote.querySelector('.cq-cadre');
+    if (!c) {
+      c = document.createElement('div'); c.className = 'cq-cadre'; c.hidden = true;
+      c.innerHTML = '<div class="cq-echelle"></div>' + [0, 1, 2, 3].map((k) => `<div class="cq-poignee" data-k="${k}" title="Tirer pour agrandir / réduire"></div>`).join('');
+      this.hote.appendChild(c);
+      c.querySelectorAll('.cq-poignee').forEach((h) => {
+        h.addEventListener('pointerdown', (e) => { e.stopPropagation(); h.setPointerCapture(e.pointerId); this.debutEchelle(+h.dataset.k, e); });
+        h.addEventListener('pointermove', (e) => { if (this.ech) this.tirerEchelle(e); });
+        const fin = () => { if (this.ech) this.finirEchelle(); };
+        h.addEventListener('pointerup', fin); h.addEventListener('pointercancel', fin);
+      });
+    }
+    if (this.ech) return;
+    const ok = this.outil === 'fleche' && this.sel?.size && !this.dec;
+    const P = ok ? [...this.sel].flatMap((id) => this.pointsEcranDe(id)) : [];
+    if (!P.length) { c.hidden = true; return; }
+    const r = this.hote.getBoundingClientRect();
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    x0 -= 8; y0 -= 8; x1 += 8; y1 += 8;
+    this.cadreEcran = { x0, y0, x1, y1, P };
+    c.hidden = false;
+    Object.assign(c.style, { left: x0 - r.left + 'px', top: y0 - r.top + 'px', width: x1 - x0 + 'px', height: y1 - y0 + 'px' });
+    const pos = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    c.querySelectorAll('.cq-poignee').forEach((h) => { const [a, b] = pos[+h.dataset.k]; h.style.left = a * 100 + '%'; h.style.top = b * 100 + '%'; });
+  }
+  debutEchelle(k, e) {
+    const C = this.cadreEcran; if (!C) return;
+    const coins = [[C.x0, C.y0], [C.x1, C.y0], [C.x1, C.y1], [C.x0, C.y1]], opp = coins[(k + 2) % 4];
+    // point fixe : le point de la sélection le plus proche du coin opposé (il ne bouge pas)
+    const d = this.d, ids = new Set(this.sel);
+    for (const v of d.volumes || []) if (ids.has(v.id)) { ids.add(v.trait); (v.trous || []).forEach((h) => ids.add(h)); }
+    for (const t of d.traits) if (t.segs?.length && t.segs.every((id) => ids.has(id))) ids.add(t.id);
+    let F = null, dm = Infinity;
+    const z = this.zone.getBoundingClientRect();
+    for (const id of ids) {
+      const l = this.groupeTraits.children.find((o) => o.userData.trait?.id === id);
+      for (const X of l?.userData.pts || []) { const [x, y] = this.versEcran(X); const dd = Math.hypot(x + z.left - opp[0], y + z.top - opp[1]); if (dd < dm) { dm = dd; F = X.clone(); } }
+    }
+    if (!F) return;
+    const [ax, ay] = this.versEcran(F);
+    this.ech = { ids, F, ecranA: [ax + z.left, ay + z.top], d0: Math.max(10, Math.hypot(coins[k][0] - ax - z.left, coins[k][1] - ay - z.top)), avant: JSON.stringify({ traits: d.traits, plans: d.plans, volumes: d.volumes || [] }), k: 1 };
+  }
+  tirerEchelle(e) {
+    const E = this.ech; if (!E) return;
+    let k = Math.max(0.02, Math.hypot(e.clientX - E.ecranA[0], e.clientY - E.ecranA[1]) / E.d0);
+    k = Math.round(k * 100) / 100;
+    if (k === E.k) return;
+    E.k = k; this.appliquerEchelle();
+    const lab = this.hote.querySelector('.cq-echelle'); if (lab) lab.textContent = `× ${k.toFixed(2)}`;
+  }
+  appliquerEchelle() {
+    const E = this.ech, k = E.k, d = this.d, F = E.F;
+    const av = JSON.parse(E.avant);
+    d.traits = av.traits; d.plans = av.plans; d.volumes = av.volumes;
+    const sc = (X) => F.clone().add(X.clone().sub(F).multiplyScalar(k));
+    const nouveauxPlans = new Map();
+    const planEchelle = (p) => {
+      if (nouveauxPlans.has(p.id)) return nouveauxPlans.get(p.id);
+      const o2 = sc(V(p.o));
+      let q = p;
+      if (o2.distanceTo(V(p.o)) > 0.05) {
+        q = d.plans.find((x) => x !== p && !x.libre === !p.libre && V(x.u).distanceTo(V(p.u)) < 1e-6 && V(x.v).distanceTo(V(p.v)) < 1e-6 && V(x.o).distanceTo(o2) < 0.05);
+        if (!q) { q = { id: this.nouvelId('P'), nom: p.nom, o: A(o2), u: p.u.slice(), v: p.v.slice() }; if (p.libre) q.libre = true; d.plans.push(q); }
+      }
+      nouveauxPlans.set(p.id, q); return q;
+    };
+    for (const t of d.traits) {
+      if (!E.ids.has(t.id) || t.arete) continue;
+      if (t.p3) { t.p3 = t.p3.map((P) => A(sc(V(P)))); continue; }
+      const p = d.plans.find((x) => x.id === t.plan); if (!p) continue;
+      const q = planEchelle(p);
+      t.plan = q.id;
+      // coordonnées dans le plan : même repère u, v ; l'origine a bougé de (o2 - o)
+      const R = this.repere(p);
+      t.pts = t.pts.map(([a, b]) => { const X = sc(R.o.clone().addScaledVector(R.u, a).addScaledVector(R.v, b)).sub(V(q.o)); return [r1(X.dot(R.u)), r1(X.dot(R.v))]; });
+      if (t.lg) t.lg = Math.max(0.5, r1(t.lg * k));
+      this.cache?.delete(t);
+    }
+    for (const v of d.volumes || []) if (E.ids.has(v.trait)) v.ep = r1(v.ep * k);
+    this.rafraichir();
+  }
+  finirEchelle() {
+    const E = this.ech; this.ech = null;
+    const lab = this.hote.querySelector('.cq-echelle'); if (lab) lab.textContent = '';
+    if (E && E.k !== 1) this.changer?.('Croquis : échelle');
+    this.rendre();
+  }
   majChoix() {
     const b = this.hote.querySelector('[data-a="suppr"]');
     if (b) b.disabled = !this.sel.size;
     const mt = this.hote.querySelector('.cq-matiere'); if (mt) mt.hidden = this.outil !== 'fleche' || !(this.d.volumes || []).some((v) => this.sel.has(v.id));
     const c = this.hote.querySelector('.cq-copie'); if (c) c.hidden = !this.sel.size || !!this.dec || this.outil !== 'fleche';
-    if (this.outil === 'fleche') this.message(this.sel.size ? `${this.sel.size} objet${this.sel.size > 1 ? 's' : ''} choisi${this.sel.size > 1 ? 's' : ''} : touche Supprimer.` : 'Touche un trait pour le choisir, puis Supprimer.');
+    if (this.outil === 'fleche') this.message(this.sel.size ? `${this.sel.size} objet${this.sel.size > 1 ? 's' : ''} choisi${this.sel.size > 1 ? 's' : ''} : tire un coin du cadre bleu pour changer l’échelle, ou Supprimer.` : 'Touche un trait, ou trace une fenêtre autour, pour choisir.');
   }
   supprimerChoix() {
     if (!this.sel.size) return;
