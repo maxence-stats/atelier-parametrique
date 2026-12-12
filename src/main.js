@@ -3063,6 +3063,33 @@ $('#pl-retablir').onclick = () => {
   histoire.nom = 'Cotes automatiques rétablies'; sauver(); panneauPlans(); dessinerPlan();
   $('#pl-aide').textContent = 'Cotes automatiques rétablies (les cotes ajoutées à la main sont gardées).';
 };
+// Modèle 3D : Ctrl+molette, Ctrl +/−, +/− (molette de la tablette) zooment la vue sous le curseur, jamais la page du navigateur.
+// On renvoie une molette simple à la vue : même zoom que la molette de la souris (vers le curseur).
+let souris3d = null;
+window.addEventListener('pointermove', (e) => { if (onglet === '3d') souris3d = { x: e.clientX, y: e.clientY }; }, { passive: true });
+const vue3dSous = (x, y) => { const el = document.elementFromPoint(x, y); return vue.vues?.find((v) => v.div.contains(el)); };
+function zoom3d(deltaY, x, y) {
+  let v = x !== undefined ? vue3dSous(x, y) : null;
+  if (!v) { v = vue.vueActive || vue.vues?.find((w) => w.type === 'perspective'); if (!v) return; const r = v.div.getBoundingClientRect(); const dans = souris3d && souris3d.x >= r.left && souris3d.x <= r.right && souris3d.y >= r.top && souris3d.y <= r.bottom; x = dans ? souris3d.x : r.left + r.width / 2; y = dans ? souris3d.y : r.top + r.height / 2; }
+  v.div.dispatchEvent(new WheelEvent('wheel', { deltaY, deltaMode: 0, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+}
+window.addEventListener('wheel', (e) => {
+  if (onglet !== '3d' || !(e.ctrlKey || e.metaKey)) return;
+  e.preventDefault(); e.stopPropagation();
+  const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+  const sur = vue3dSous(e.clientX, e.clientY);
+  zoom3d(Math.sign(d) * Math.min(Math.abs(d), 200) || 0, sur ? e.clientX : undefined, sur ? e.clientY : undefined);
+}, { passive: false, capture: true });
+window.addEventListener('keydown', (e) => {
+  if (onglet !== '3d') return;
+  const k = e.key, c = e.code, champ = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && !!e.target.value;
+  const plus = k === '+' || k === '=' || c === 'NumpadAdd' || c === 'Equal', moins = k === '-' || k === '_' || c === 'NumpadSubtract' || c === 'Minus';
+  if (!plus && !moins) return;
+  if (!(e.ctrlKey || e.metaKey) && (champ || e.altKey || /TEXTAREA|SELECT/.test(e.target.tagName))) return;
+  e.preventDefault(); e.stopPropagation();
+  zoom3d(plus ? -100 : 100);
+}, { capture: true });
+
 // Molette (et Ctrl+molette, Ctrl +/−, +/− envoyés par la molette de la tablette) : zoom de la feuille sous le curseur,
 // jamais le zoom du navigateur ni l'échelle du plan
 let sourisPlan = null;

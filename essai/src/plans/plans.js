@@ -156,6 +156,8 @@ class Vue {
     const e = { u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity };
     for (const it of this.items) { e.u0 = Math.min(e.u0, it.u0); e.u1 = Math.max(e.u1, it.u1); e.v0 = Math.min(e.v0, it.v0); e.v1 = Math.max(e.v1, it.v1); }
     if (def.sol) e.v0 = Math.min(e.v0, 0);
+    // le sol passe sous l'objet : à 0, ou plus bas si une pièce descend sous 0 (jamais d'objet qui rentre dans le sol)
+    this.solV = def.sol ? e.v0 : 0;
     this.ext = e;
     this.cotes = []; // { a:[u,v], b:[u,v], pos (u ou v réel), sens:'h'|'v', texte?, man? }
     this.extra = []; // fonctions (ctx) => svg supplémentaires
@@ -193,7 +195,7 @@ class Vue {
       s += `<rect ${att} fill="#fff"/><rect ${att} fill="url(#h-${h})"/><rect ${att} class="coupe" fill="none"/>`;
     }
     if (this.sol) {
-      const x0 = X(this.ext.u0) - 6, x1 = X(this.ext.u1) + 6, y = Y(0);
+      const x0 = X(this.ext.u0) - 6, x1 = X(this.ext.u1) + 6, y = Y(this.solV);
       s += `<line x1="${r2(x0)}" y1="${r2(y)}" x2="${r2(x1)}" y2="${r2(y)}" class="sol"/>`;
       for (let x = x0; x < x1 - 1; x += 2) s += `<line x1="${r2(x)}" y1="${r2(y + 1.6)}" x2="${r2(x + 1.6)}" y2="${r2(y)}" class="hl"/>`;
     }
@@ -613,10 +615,10 @@ function vuesImplantation(plat, filtre, options) {
   face.chaine(xs, 'h', 'bas', 7);
   if (xsH.length) face.chaine(xsH, 'h', 'haut', 6);
   face.chaine([face.ext.u0, face.ext.u1], 'h', 'bas', 14, undefined, 3);
-  const ys = [0];
+  const ys = [face.solV];
   for (const { module: m, gen } of plat.modules) if (filtre({ moduleId: m.id, id: '' })) ys.push(m.position[1], m.position[1] + gen.encombrement.hauteur);
   face.chaine(ys, 'v', 'droite', 7);
-  face.chaine([0, face.ext.v1], 'v', 'gauche', 7, undefined, 3);
+  face.chaine([face.solV, face.ext.v1], 'v', 'gauche', 7, undefined, 3);
   face.chaineDetail('h', 'bas'); face.chaineDetail('v', 'droite');
   face.marges = { ...marges, h: 15 };
 
@@ -644,12 +646,12 @@ function vuesImplantation(plat, filtre, options) {
   const gauche = new Vue({ id: 'gauche', titre: 'VUE DE GAUCHE', axes: 'gauche', boites: bs, sol: true });
   gauche.murVisible = !isole;
   if (!isole) gauche.mur = (v) => {
-    const x = v.X(0), y0 = v.Y(v.ext.v1) - 4, y1 = v.Y(0);
+    const x = v.X(0), y0 = v.Y(v.ext.v1) - 4, y1 = v.Y(v.solV);
     return `<rect x="${r2(x - 4)}" y="${r2(y0)}" width="4" height="${r2(y1 - y0)}" fill="url(#h-mur)" class="coupe"/>`;
   };
   if (!isole) gauche.ext.u0 = Math.min(gauche.ext.u0, 0) - 45;
   gauche.chaine([isole ? gauche.ext.u0 : 0, gauche.ext.u1], 'h', 'bas', 7, undefined, 3);
-  gauche.chaine([0, gauche.ext.v1], 'v', 'droite', 7, undefined, 3);
+  gauche.chaine([gauche.solV, gauche.ext.v1], 'v', 'droite', 7, undefined, 3);
   gauche.chaineDetail('h', 'bas'); gauche.chaineDetail('v', 'droite');
   gauche.marges = { ...marges, h: 15 }; // même hauteur que l'élévation : les deux sols sont sur la même ligne
 
@@ -692,9 +694,9 @@ function vuesFabrication(plat, mp, filtre, options) {
   face.chaine([xg + e, xd - e], 'h', 'bas', 10, undefined, 2);
   face.chaine([xg, xd], 'h', 'bas', 14, undefined, 3);
   const ysEt = (gen.yEtageres || []).map((y) => y + oy);
-  face.chaine([0, oy + y0, oy + y0 + e, ...ysEt.flatMap((y) => [y - e / 2, y + e / 2]), oy + y0 + H - e, oy + y0 + H, ...(p.plan ? [oy + y0 + H + p.epPlan] : [])], 'v', 'droite', 7, undefined, 1);
-  face.chaine([0, oy + y0, oy + y0 + H, ...(p.plan ? [oy + y0 + H + p.epPlan] : [])], 'v', 'droite', 10, undefined, 2);
-  face.chaine([0, face.ext.v1], 'v', 'gauche', 7, undefined, 3);
+  face.chaine([face.solV, oy + y0, oy + y0 + e, ...ysEt.flatMap((y) => [y - e / 2, y + e / 2]), oy + y0 + H - e, oy + y0 + H, ...(p.plan ? [oy + y0 + H + p.epPlan] : [])], 'v', 'droite', 7, undefined, 1);
+  face.chaine([face.solV, oy + y0, oy + y0 + H, ...(p.plan ? [oy + y0 + H + p.epPlan] : [])], 'v', 'droite', 10, undefined, 2);
+  face.chaine([face.solV, face.ext.v1], 'v', 'gauche', 7, undefined, 3);
   face.extra.push((v) => {
     let s = '';
     for (const it of v.items) {
@@ -725,8 +727,8 @@ function vuesFabrication(plat, mp, filtre, options) {
   const zs = [zAr, ...(p.fond === 'rainure' ? [zAr + 16, zAr + 24] : []), zAvC, ...(p.porte ? [zAvC + 2, zAvC + 2 + p.epPorte] : [])];
   coupeA.chaine(zs.map((z) => sgn * z), 'h', 'bas', 7, undefined, 1);
   coupeA.chaine([coupeA.ext.u0, coupeA.ext.u1], 'h', 'bas', 14, undefined, 3);
-  coupeA.chaine([0, oy + y0, oy + y0 + e, ...ysEt, oy + y0 + H - e, oy + y0 + H], 'v', vueDroite ? 'droite' : 'gauche', 7, undefined, 1);
-  coupeA.chaine([0, coupeA.ext.v1], 'v', vueDroite ? 'droite' : 'gauche', 14, undefined, 3);
+  coupeA.chaine([coupeA.solV, oy + y0, oy + y0 + e, ...ysEt, oy + y0 + H - e, oy + y0 + H], 'v', vueDroite ? 'droite' : 'gauche', 7, undefined, 1);
+  coupeA.chaine([coupeA.solV, coupeA.ext.v1], 'v', vueDroite ? 'droite' : 'gauche', 14, undefined, 3);
   if (charnieres.length) {
     const yP0 = oy + y0 + p.jeu, yP1 = oy + y0 + H - p.jeu;
     const ysCh = charnieres.filter((o) => Math.abs(o.monde[0] - xA) < 1).map((o) => o.monde[1]);
