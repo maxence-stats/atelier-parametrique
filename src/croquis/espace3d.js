@@ -314,7 +314,7 @@ export function regulariser(pts, ferme) {
 }
 
 const COULEURS = ['auto', '#e0574f', '#e8913a', '#f2c94c', '#4caf6a', '#4ea3ff', '#9b6bd6', '#8a6a4f'];
-const LARGEURS = { 1: 1.6, 2: 2.8, 3: 4.6 };
+const LARGEURS = { 1: 0.8, 2: 1.4, 3: 2.2 };
 const MATIERES = [['blanc', 'Blanc'], ['bois', 'Bois'], ['beton', 'Béton'], ['metal', 'Métal'], ['couleur', 'Couleur']];
 // textures dessinées une fois (pas d'image à charger)
 let TEXTURES = null;
@@ -338,7 +338,7 @@ export function croquisVide() {
   return { plans: [{ id: 'P1', nom: 'Face', o: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0] }], actif: 'P1', traits: [], compteur: 1 };
 }
 
-export const VERSION_CROQUIS = '12/12 01:00';
+export const VERSION_CROQUIS = '12/12 21:30';
 const ICONES = {
   extruder: '<path d="M4 15l8 4 8-4-8-4z"/><path d="M12 11V3"/><path d="M9 6l3-3 3 3"/>',
   libre: '<path d="M4 18c3-1 4-6 7-7s4 3 7 1"/><path d="M4 6l4-2 4 2-4 2z"/><path d="M16 4v6M13 7h6"/>',
@@ -543,7 +543,7 @@ export class EspaceCroquis {
   materiauTrait(t, actif) {
     if (!t.c && !t.w && !t.pinceau) return this.materiau(actif ? 'trait' : 'autre');
     const s = this.sombre(), col = t.c ? new THREE.Color(t.c).getHex() : s ? 0xeceae4 : 0x1f2023;
-    const lw = t.pinceau ? 7 + 6 * (t.w || 2) : LARGEURS[t.w || 2], op = t.pinceau ? (actif ? 0.42 : 0.3) : actif ? 1 : 0.55;
+    const lw = t.pinceau ? 4 + 4 * (t.w || 2) : LARGEURS[t.w || 2], op = t.pinceau ? (actif ? 0.42 : 0.3) : actif ? 1 : 0.55;
     const k = `t-${col}-${lw}-${op}`;
     if (this.mats[k]) return this.mats[k];
     const m = new LineMaterial({ color: col, linewidth: lw, transparent: op < 1, opacity: op, worldUnits: false, depthWrite: !t.pinceau });
@@ -554,16 +554,16 @@ export class EspaceCroquis {
     const s = this.sombre(), k = cle + (s ? '-s' : '-c');
     if (this.mats[k]) return this.mats[k];
     const st = {
-      trait: { color: s ? 0xeceae4 : 0x1f2023, linewidth: 2.4, opacity: 1 },
-      autre: { color: s ? 0xeceae4 : 0x1f2023, linewidth: 1.8, opacity: 0.45 },
-      arete: { color: 0xd98a4e, linewidth: 2.2, opacity: 1, dashed: true },
-      direct: { color: s ? 0xffffff : 0x000000, linewidth: 2.6, opacity: 1 },
-      gomme: { color: 0xe0574f, linewidth: 3, opacity: 1 },
-      choisi: { color: 0x4ea3ff, linewidth: 3.4, opacity: 1 },
-      'axe-x': { color: 0xe0574f, linewidth: 3.6, opacity: 1 },
-      'axe-y': { color: 0x4caf6a, linewidth: 3.6, opacity: 1 },
-      'axe-z': { color: 0x4ea3ff, linewidth: 3.6, opacity: 1 },
-      'axe-libre': { color: 0xb0aca4, linewidth: 3.6, opacity: 1 },
+      trait: { color: s ? 0xeceae4 : 0x1f2023, linewidth: 1.4, opacity: 1 },
+      autre: { color: s ? 0xeceae4 : 0x1f2023, linewidth: 1.1, opacity: 0.45 },
+      arete: { color: 0xd98a4e, linewidth: 1.6, opacity: 1, dashed: true },
+      direct: { color: s ? 0xffffff : 0x000000, linewidth: 1.5, opacity: 1 },
+      gomme: { color: 0xe0574f, linewidth: 2, opacity: 1 },
+      choisi: { color: 0x4ea3ff, linewidth: 2.2, opacity: 1 },
+      'axe-x': { color: 0xe0574f, linewidth: 2.4, opacity: 1 },
+      'axe-y': { color: 0x4caf6a, linewidth: 2.4, opacity: 1 },
+      'axe-z': { color: 0x4ea3ff, linewidth: 2.4, opacity: 1 },
+      'axe-libre': { color: 0xb0aca4, linewidth: 2.4, opacity: 1 },
     }[cle];
     const m = new LineMaterial({ color: st.color, linewidth: st.linewidth, transparent: st.opacity < 1, opacity: st.opacity, dashed: !!st.dashed, dashSize: 14, gapSize: 9, worldUnits: false });
     m.resolution.set(this.l || 1, this.h || 1);
