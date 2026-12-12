@@ -45,9 +45,10 @@ function appliquerStandards() {
 appliquerStandards();
 const sauverStandards = () => { try { localStorage.setItem(CLE_STD, JSON.stringify(standards)); } catch {} };
 
+// À l'ouverture : page vide (voulu par Maxence). Le dernier projet reste repris par Fichier › Reprendre le dernier projet.
 let projet;
-try { projet = JSON.parse(localStorage.getItem(CLE)); } catch { projet = null; }
-if (!projet || !projet.modules) { projet = nouveauProjet(); ajouterModule(projet, 'caisson-bas'); }
+try { const avant = JSON.parse(localStorage.getItem(CLE)); if (avant?.modules && (avant.modules.length || avant.esquisse?.entites?.length || avant.croquis?.traits?.length)) localStorage.setItem(CLE + '-precedent', JSON.stringify(avant)); } catch {}
+projet = nouveauProjet(); projet.cartouche.projet = '';
 function preparerProjet() {
   projet.cotesManuelles ||= {};
   projet.biblio ||= {};
@@ -2571,9 +2572,16 @@ const ACTIONS = {
   sauversous: () => enregistrerFichier(true),
   ouvrir: () => ouvrirFichier(),
   stl: () => exporterSTL(),
+  reprendre: () => {
+    let p = null; try { p = JSON.parse(localStorage.getItem(CLE + '-precedent')); } catch {}
+    if (!p?.modules) { aide('Aucun projet précédent à reprendre.'); return; }
+    chargerProjet(p);
+    fichierProjet = null; photoEnregistree = null;
+    if (FS) fichierRetenu().then((h) => { if (h) { fichierProjet = h; photoEnregistree = histoire.etapes[histoire.pos]?.etat; } majTitre(); }); else majTitre();
+  },
   nouveau: () => {
     if (!confirm('Nouveau projet ? Le projet actuel sera remplacé : enregistre-le d’abord (Fichier › Enregistrer, ou Ctrl+S).')) return;
-    chargerProjet(nouveauProjet());
+    const p = nouveauProjet(); p.cartouche.projet = ''; chargerProjet(p);
     fichierProjet = null; photoEnregistree = null; retenirFichier(null); majTitre();
   },
 };
@@ -4117,9 +4125,9 @@ document.querySelectorAll('.onglet').forEach((b) => (b.onclick = () => changerOn
 initBarre3d();
 initCAD();
 recalculer(true);
-{ let h = null; try { h = JSON.parse(localStorage.getItem(CLE_HIST)); } catch {} histoire.depart(h); }
+histoire.depart(null); // page vide : pas d'historique de l'ancien projet
 // le dernier fichier enregistré ou ouvert est retenu : Ctrl+S réécrit dedans (Chrome redemande l'accès une fois)
-if (FS) fichierRetenu().then((h) => { if (h && !fichierProjet) { fichierProjet = h; photoEnregistree = histoire.etapes[histoire.pos]?.etat; majTitre(); } });
+// (le fichier retenu n'est rattaché qu'avec « Reprendre le dernier projet », pour que Ctrl+S n'écrase pas l'ancien fichier avec la page vide)
 chargerModeles();
 chargerClipper().then(() => { if (projet.modules.some((m) => m.params.trous?.length || Object.values(m.surcharges || {}).some((x) => x?.decoupes?.length))) recalculer(false); }).catch(() => {});
 
